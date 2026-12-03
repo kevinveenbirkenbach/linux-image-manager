@@ -7,8 +7,10 @@ updates:
       - "/lim/image"
     schedule:
       interval: "weekly"
-    open-pull-requests-limit: 0
     groups:
+      pip:
+        applies-to: version-updates
+        patterns: ["*"]
       pip-security:
         applies-to: security-updates
         patterns: ["*"]

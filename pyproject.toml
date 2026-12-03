@@ -30,6 +30,7 @@ include = ["lim*"]
 [tool.setuptools.package-data]
 lim = [
   "distributions.yml",
+  "pins.yml",
   "configuration/packages/**/*.txt",
   "configuration/initcpio/*",
   "configuration/initramfs-tools/*",
@@ -62,6 +63,9 @@ ignore = [
 ]
 
 [tool.ruff.lint.per-file-ignores]
+".github/scripts/*" = [
+    "S310",    # the update bot fetches fixed GitHub and Arch Linux ARM URLs
+]
 "tests/*" = [
     "S101",    # pytest asserts
     "ANN",     # test signatures need no annotations

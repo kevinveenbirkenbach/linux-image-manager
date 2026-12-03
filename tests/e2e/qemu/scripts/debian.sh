@@ -6,7 +6,7 @@ set -euo pipefail
 : "${REPO_ROOT:?set REPO_ROOT}"
 : "${PASSPHRASE:?set PASSPHRASE}"
 : "${SSH_PUBKEY:?set SSH_PUBKEY}"
-SUITE="${DEBIAN_SUITE:-bookworm}"  # nocheck: clean.default-value -- optional manual override; the harness never sets it
+SUITE="${DEBIAN_SUITE:-stable}"  # nocheck: clean.default-value -- optional manual override; the harness never sets it
 MIRROR="${DEBIAN_MIRROR:-http://deb.debian.org/debian}"  # nocheck: clean.default-value -- optional manual override; the harness never sets it
 MAPPER_NAME="cryptroot"
 DEBIAN_CHROOT_PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin

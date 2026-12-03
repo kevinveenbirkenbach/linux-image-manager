@@ -1,0 +1,30 @@
+alarm_signature_not_before:
+  aarch64: 1785934511
+  armv7: 1785939415
+manjaro_arm_rpi4:
+  images:
+    gnome:
+      image: Manjaro-ARM-gnome-rpi4-23.02.img.xz
+      sha256: null
+  tag: '23.02'
+moode:
+  images:
+    lite:
+      image: moode-r651-iso.zip
+      sha256: null
+  tag: r651prod
+retroflag:
+  commit: fb69441f66a94c68b8362e5f9e79ce9cc50a671d
+  sha256: db1763202939248f3dfbe681b82fe75c96f9f417a6e5bc9ca95ea5cb936fa8bf
+retropie:
+  images:
+    rpi1_zero:
+      image: retropie-buster-4.8-rpi1_zero.img.gz
+      sha256: null
+    rpi2_3_zero2w:
+      image: retropie-buster-4.8-rpi2_3_zero2w.img.gz
+      sha256: null
+    rpi4_400:
+      image: retropie-buster-4.8-rpi4_400.img.gz
+      sha256: null
+  tag: '4.8'

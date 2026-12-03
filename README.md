@@ -85,7 +85,7 @@ lim --type chroot
 main.py               # entry point (the `lim` alias)
 lim/
   cli.py              # argument parsing and command dispatch
-  catalog.py          # read-only access to distributions.yml
+  catalog.py          # read-only access to distributions.yml and pins.yml
   core/               # runner, device, LUKS bookkeeping, UI and errors
   storage/            # single drive and RAID1 encryption setups
   image/              # image setup, backup, chroot
@@ -94,12 +94,23 @@ lim/
   image/initramfs/    # mkinitcpio and initramfs-tools Tor unlock backends
   data/               # encfs lock/unlock and data import/export
   distributions.yml   # single point of truth for the image catalog
+  pins.yml            # upstream releases, digests and signature floors the update bot refreshes
   configuration/      # package collections used during image setup
 tests/unit/           # unit tests (all external commands mocked)
 tests/e2e/            # Tor onion unlock end-to-end tests (rootless + QEMU, opt-in)
 tests/e2e/qemu/       # full virtualized build+boot+unlock harness
 tests/lint/           # architecture guards (e.g. max file length)
+tests/bot/            # tests of the update bot
+.github/scripts/      # update bot (refresh_pins.py)
 ```
+
+## Automatic Updates 🤖
+
+- **Dependabot** bumps the GitHub Actions and Python dependencies weekly.
+- **refresh-pins** (weekly) moves *lim/pins.yml* to the newest upstream release of moOde, RetroPie, Manjaro ARM and the RetroFlag shutdown script, with their sha256 digests, and raises the Arch Linux ARM signature floors after verifying the new signature.
+- **auto-merge** squash-merges these bot pull requests once the *tests* workflow passes on their exact head.
+- CI runs the newest Python 3, and the QEMU test builds Debian *stable*; the runner image stays pinned.
+- Still pinned by hand, as their upstreams publish no machine-readable releases: TorBox, Android-x86, Manjaro Architect, and new Manjaro GNOME versions. Raspberry Pi OS always downloads the upstream *latest* image.
 
 ## Configuration & Customization 🔧
 

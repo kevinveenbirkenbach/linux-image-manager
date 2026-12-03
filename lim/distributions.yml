@@ -5,29 +5,29 @@
 arch_rpi_images:
   "1":
     image: ArchLinuxARM-rpi-armv7-latest.tar.gz
+    architecture: armv7
     luks_memory_cost: "64000"
     signing_key_fingerprint: &archlinuxarm_build_system 68B3537F39A313B3E574D06777193F152BDBE6A6
-    signature_not_before: &armv7_signed 1785939415
   "2":
     image: ArchLinuxARM-rpi-armv7-latest.tar.gz
+    architecture: armv7
     luks_memory_cost: "128000"
     signing_key_fingerprint: *archlinuxarm_build_system
-    signature_not_before: *armv7_signed
   "3b":
     image: ArchLinuxARM-rpi-aarch64-latest.tar.gz
+    architecture: aarch64
     luks_memory_cost: "128000"
     signing_key_fingerprint: *archlinuxarm_build_system
-    signature_not_before: &aarch64_signed 1785934511
   "3b+":
     image: ArchLinuxARM-rpi-aarch64-latest.tar.gz
+    architecture: aarch64
     luks_memory_cost: "128000"
     signing_key_fingerprint: *archlinuxarm_build_system
-    signature_not_before: *aarch64_signed
   "4":
     image: ArchLinuxARM-rpi-aarch64-latest.tar.gz
+    architecture: aarch64
     luks_memory_cost: "256000"
     signing_key_fingerprint: *archlinuxarm_build_system
-    signature_not_before: *aarch64_signed
 
 manjaro_gnome_releases:
   "20":
@@ -41,31 +41,22 @@ manjaro_gnome_releases:
     url: https://download.manjaro.org/gnome/22.1.3/
     image: manjaro-gnome-22.1.3-230529-linux61.iso
   "24":
+    checksum: d6ccfbfccea732857bd60d33925852a639f08e570336f68e179479fa99df3866
     url: https://download.manjaro.org/gnome/24.2.1/
     image: manjaro-gnome-24.2.1-241216-linux612.iso
   "25":
+    checksum: 32de572a89b8951970e1ed2eaf90c0f2e997503e7ed4ef6cc0d5a8ed1e0f321b
     url: https://download.manjaro.org/gnome/25.0.10/
     image: manjaro-gnome-25.0.10-251013-linux612.iso
-  # At the moment just optimized for Raspberry Pi 4.
   raspberrypi:
-    url: https://github.com/manjaro-arm/rpi4-images/releases/download/23.02/
-    image: Manjaro-ARM-gnome-rpi4-23.02.img.xz
     luks_memory_cost: "256000"
     raspberry_pi_version: "4"
 
 retropie_images:
-  "1":
-    checksum: 95a6f84453df36318830de7e8507170e
-    image: retropie-buster-4.8-rpi1_zero.img.gz
-  "2":
-    checksum: 224e64d8820fc64046ba3850f481c87e
-    image: retropie-buster-4.8-rpi2_3_zero2w.img.gz
-  "3":
-    checksum: 224e64d8820fc64046ba3850f481c87e
-    image: retropie-buster-4.8-rpi2_3_zero2w.img.gz
-  "4":
-    checksum: b5daa6e7660a99c246966f3f09b4014b
-    image: retropie-buster-4.8-rpi4_400.img.gz
+  "1": rpi1_zero
+  "2": rpi2_3_zero2w
+  "3": rpi2_3_zero2w
+  "4": rpi4_400
 
 # Raspberry Pi OS. The "_latest" endpoints 302-redirect to the current release;
 # image is only the local filename (must end .img.xz for decompress_command).

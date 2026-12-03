@@ -1,4 +1,5 @@
 import hashlib
+import shlex
 
 import pytest
 
@@ -82,8 +83,15 @@ class TestChangePasswords:
         answers("it's secret", "it's secret")
         raspberry._change_passwords(tmp_path, "administrator")
         script = next(text for _, cmd, text in fake_runner.calls if cmd[0] == "chroot" and text)
-        assert "'administrator:it'\"'\"'s secret' 'root:it'\"'\"'s secret' | chpasswd" in script
-        assert "echo" not in script
+        line = next(line for line in script.splitlines() if "chpasswd" in line)
+        assert shlex.split(line) == [
+            "printf",
+            "%s\\n",
+            "administrator:it's secret",
+            "root:it's secret",
+            "|",
+            "chpasswd",
+        ]
 
     def test_empty_password_skips_the_change(self, tmp_path, answers, fake_runner):
         answers("")
@@ -93,19 +101,24 @@ class TestChangePasswords:
 
 class TestRetroFlag:
     PINNED = "print('safe shutdown')\n"
+    URL = "https://raw.example/SafeShutdown_gpi.py"
 
     @pytest.fixture
     def pinned(self, tmp_path, session, monkeypatch):
         session.working_folder = tmp_path / "work"
         session.working_folder.mkdir()
         digest = hashlib.sha256(self.PINNED.encode()).hexdigest()
-        monkeypatch.setattr(retroflag, "SCRIPT_SHA256", digest)
+        monkeypatch.setattr(
+            retroflag.catalog,
+            "retroflag_script",
+            lambda: {"url": self.URL, "sha256": digest},
+        )
         return session.working_folder / "SafeShutdown.py"
 
     def test_verified_script_is_installed_without_remote_code(self, session, pinned, fake_runner):
         pinned.write_text(self.PINNED)
         retroflag.install_shutdown_script(session)
-        assert fake_runner.find("wget", retroflag.SCRIPT_URL)
+        assert fake_runner.find("wget", self.URL)
         script = next(text for _, cmd, text in fake_runner.calls if cmd[0] == "chroot" and text)
         assert "print('safe shutdown')" in script
         assert "| bash" not in script

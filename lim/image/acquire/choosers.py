@@ -3,6 +3,8 @@ from lim.core import runner, ui
 from lim.core.errors import LimError
 from lim.image.plan import ImagePlan
 
+ARCH_DOWNLOAD_URL = "http://os.archlinuxarm.org/os/"
+
 
 def _choose(prompt: str, options: list[str]) -> str:
     ui.info(f"{prompt}:")
@@ -23,7 +25,7 @@ def choose_arch(plan: ImagePlan) -> None:
         raise LimError(f"Version {version} isn't supported.")
     plan.raspberry_pi_version = version
     plan.boot_size = "+500M"
-    plan.base_download_url = "http://os.archlinuxarm.org/os/"
+    plan.base_download_url = ARCH_DOWNLOAD_URL
     plan.image_name = entry["image"]
     plan.luks_memory_cost = entry["luks_memory_cost"]
     plan.signing_key_fingerprint = entry["signing_key_fingerprint"]
@@ -56,9 +58,10 @@ def choose_manjaro(plan: ImagePlan) -> None:
 
 def choose_moode(plan: ImagePlan) -> None:
     plan.boot_size = "+200M"
-    plan.image_checksum = "185cbc9a4994534bb7a4bc2744c78197"
-    plan.base_download_url = "https://github.com/moode-player/moode/releases/download/r651prod/"
-    plan.image_name = "moode-r651-iso.zip"
+    entry = catalog.release_image("moode", "lite")
+    plan.image_checksum = entry["checksum"]
+    plan.base_download_url = entry["url"]
+    plan.image_name = entry["image"]
 
 
 def choose_retropie(plan: ImagePlan) -> None:
@@ -68,7 +71,7 @@ def choose_retropie(plan: ImagePlan) -> None:
     if entry is None:
         raise LimError(f"Version {version} isn't supported.")
     plan.raspberry_pi_version = version
-    plan.base_download_url = "https://github.com/RetroPie/RetroPie-Setup/releases/download/4.8/"
+    plan.base_download_url = entry["url"]
     plan.image_checksum = entry["checksum"]
     plan.image_name = entry["image"]
 

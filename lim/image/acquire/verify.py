@@ -60,17 +60,22 @@ def _pinned_signature_times(lines: list[list[str]], fingerprint: str) -> list[in
     ]
 
 
-def _signature_problem(status: str, fingerprint: str, not_before: int) -> str | None:
+def signature_time(status: str, fingerprint: str) -> int | None:
+    times = _pinned_signature_times(_status_lines(status), fingerprint)
+    return max(times) if times else None
+
+
+def signature_problem(status: str, fingerprint: str, not_before: int) -> str | None:
     lines = _status_lines(status)
     rejected = sorted({fields[0] for fields in lines if fields[0] in REJECTED_STATUS})
     if rejected:
         return f"gpg reports {', '.join(rejected)}"
     if not any(fields[0] == "GOODSIG" for fields in lines):
         return "gpg reports no good signature"
-    times = _pinned_signature_times(lines, fingerprint)
-    if not times:
+    signed = signature_time(status, fingerprint)
+    if signed is None:
         return f"it carries no valid signature of the pinned key {fingerprint}"
-    if max(times) < not_before:
+    if signed < not_before:
         return f"its signature predates the pinned floor {not_before} (older release?)"
     return None
 
@@ -101,7 +106,7 @@ def verify_signature(
         ["gpg", "--status-fd", "1", "--verify", str(signature_path), str(image_path)],
         error_msg=f"Signature verification failed: gpg rejected the signature of {image_path}.",
     )
-    problem = _signature_problem(status, fingerprint, not_before)
+    problem = signature_problem(status, fingerprint, not_before)
     if problem is not None:
         raise LimError(f"Signature verification failed for {image_path}: {problem}.")
     ui.info("Signature verification succeeded.")
@@ -143,7 +148,7 @@ def verify_image(plan: ImagePlan) -> None:
         if plan.signature_not_before is None:
             raise LimError(
                 f'The catalog pins a signing key for "{plan.image_name}" but no '
-                "signature_not_before; set it in lim/distributions.yml."
+                "signature_not_before; set it in lim/pins.yml."
             )
         verify_signature(
             plan.download_url,

@@ -5,6 +5,17 @@ import yaml
 from lim import config
 
 CATALOG_PATH = config.CATALOG_PATH
+PINS_PATH = config.PINS_PATH
+GITHUB_RELEASE_URL = "https://github.com/{repository}/releases/download/{tag}/"
+RELEASE_REPOSITORIES = {
+    "manjaro_arm_rpi4": "manjaro-arm/rpi4-images",
+    "moode": "moode-player/moode",
+    "retropie": "RetroPie/RetroPie-Setup",
+}
+RETROFLAG_REPOSITORY = "RetroFlag/retroflag-picase"
+RETROFLAG_URL = (
+    "https://raw.githubusercontent.com/" + RETROFLAG_REPOSITORY + "/{commit}/SafeShutdown_gpi.py"
+)
 
 
 @cache
@@ -13,16 +24,52 @@ def _load() -> dict:
         return yaml.safe_load(handle)
 
 
+@cache
+def pins() -> dict:
+    with PINS_PATH.open() as handle:
+        return yaml.safe_load(handle)
+
+
+def release_image(source: str, key: str) -> dict[str, str]:
+    pin = pins()[source]
+    image = pin["images"][key]
+    return {
+        "url": GITHUB_RELEASE_URL.format(repository=RELEASE_REPOSITORIES[source], tag=pin["tag"]),
+        "image": image["image"],
+        "checksum": image["sha256"],
+    }
+
+
 def arch_rpi_images() -> dict[str, dict[str, str]]:
-    return _load()["arch_rpi_images"]
+    floors = pins()["alarm_signature_not_before"]
+    return {
+        version: {**entry, "signature_not_before": floors[entry["architecture"]]}
+        for version, entry in _load()["arch_rpi_images"].items()
+    }
 
 
 def manjaro_gnome_releases() -> dict[str, dict[str, str]]:
-    return _load()["manjaro_gnome_releases"]
+    releases = dict(_load()["manjaro_gnome_releases"])
+    releases["raspberrypi"] = {
+        **releases["raspberrypi"],
+        **release_image("manjaro_arm_rpi4", "gnome"),
+    }
+    return releases
 
 
 def retropie_images() -> dict[str, dict[str, str]]:
-    return _load()["retropie_images"]
+    return {
+        version: release_image("retropie", variant)
+        for version, variant in _load()["retropie_images"].items()
+    }
+
+
+def retroflag_script() -> dict[str, str]:
+    retroflag = pins()["retroflag"]
+    return {
+        "url": RETROFLAG_URL.format(commit=retroflag["commit"]),
+        "sha256": retroflag["sha256"],
+    }
 
 
 def raspios_images() -> dict[str, dict[str, str]]:

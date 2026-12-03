@@ -45,16 +45,19 @@ class TestDistributionChoosers:
     def test_manjaro_gnome_25(self, plan, answers):
         answers("gnome", "25")
         choosers.choose_manjaro(plan)
-        assert plan.image_name == "manjaro-gnome-25.0.10-251013-linux612.iso"
-        assert plan.base_download_url == "https://download.manjaro.org/gnome/25.0.10/"
-        assert plan.image_checksum is None
+        entry = catalog.manjaro_gnome_releases()["25"]
+        assert plan.image_name == entry["image"]
+        assert plan.base_download_url == entry["url"]
+        assert plan.image_checksum == entry["checksum"]
 
     def test_manjaro_raspberrypi_release_sets_rpi_version(self, plan, answers):
         answers("gnome", "raspberrypi")
         choosers.choose_manjaro(plan)
+        entry = catalog.manjaro_gnome_releases()["raspberrypi"]
         assert plan.raspberry_pi_version == "4"
         assert plan.luks_memory_cost == "256000"
-        assert plan.image_name == "Manjaro-ARM-gnome-rpi4-23.02.img.xz"
+        assert plan.image_name == entry["image"]
+        assert plan.image_checksum == entry["checksum"]
 
     def test_manjaro_unknown_flavour_raises(self, plan, answers):
         answers("kde")
@@ -64,8 +67,9 @@ class TestDistributionChoosers:
     def test_retropie_rpi3_shares_rpi2_image(self, plan, answers):
         answers("3")
         choosers.choose_retropie(plan)
-        assert plan.image_name == "retropie-buster-4.8-rpi2_3_zero2w.img.gz"
-        assert plan.image_checksum == "224e64d8820fc64046ba3850f481c87e"
+        assert plan.image_name == catalog.retropie_images()["2"]["image"]
+        assert plan.image_checksum == catalog.retropie_images()["2"]["checksum"]
+        assert plan.base_download_url == catalog.retropie_images()["2"]["url"]
 
     def test_unknown_distribution_raises(self, plan, answers):
         answers("gentoo")
