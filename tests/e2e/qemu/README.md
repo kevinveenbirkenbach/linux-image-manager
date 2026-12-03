@@ -15,7 +15,7 @@ a booted machine.
 ## Why a virtio machine and not an emulated Raspberry Pi
 
 QEMU's `raspi3b`/`raspi4b` machines do not emulate the Pi's USB-gadget
-Ethernet — exactly the network path the Pi images use in the initramfs
+Ethernet, exactly the network path the Pi images use in the initramfs
 (`g_ether`/`smsc95xx`/`lan78xx`). Without early networking there is no Tor and
 no unlock, so emulating the literal board is pointless here. Instead we
 reproduce the same *software stack* (same HOOKS chain, same tor hook, same
@@ -27,24 +27,28 @@ CPU architecture.
 
 | Stage | File | Privilege |
 |---|---|---|
-| Build encrypted image (Arch) | `build_image.sh` | **root** (loop, cryptsetup, chroot) |
-| Build encrypted image (Debian) | `build_image_debian.sh` | **root** (debootstrap, loop, cryptsetup, chroot) |
+| Build encrypted image (Arch) | `build/arch.sh` | **root** (loop, cryptsetup, chroot) |
+| Build encrypted image (Debian) | `build/debian.sh` | **root** (debootstrap, loop, cryptsetup, chroot) |
 | Tor network | `tor_net.py` | rootless |
 | Boot + unlock | `boot_unlock.py` | rootless (QEMU user-mode net) |
 | Orchestration | `harness.py` | mixed (uses `sudo` for the build only) |
-| Pure command builders | `config.py` | none — unit-tested offline |
+| Pure command builders | `config.py` | none (unit-tested offline) |
+| Shared build steps | `build/steps.sh` | sourced by both build scripts |
 
 ## Keeping the host rootless
 
-Only `build_image.sh` needs root (there is no rootless dm-crypt). To keep your
+Only `build/arch.sh` needs root (there is no rootless dm-crypt). To keep your
 host unprivileged, run the whole harness **inside a throwaway VM** that has
 `/dev/kvm`, and drive it from there. QEMU itself, the tor client and the unlock
 are rootless: user-mode networking (`-netdev user`) needs no tap device, and a
 Tor onion service needs no inbound port forward (its rendezvous is outbound
 from both ends).
 
-When run directly on the host, `harness.py` invokes the build via `sudo -E`
-and then `chown`s the artifacts back so rootless QEMU can read them.
+When run directly on the host, `harness.py` invokes the build via
+`sudo -n --preserve-env=<build vars>` (sudo-rs ignores `-E`) and then
+`chown`s the artifacts back so rootless QEMU can read them. Build variables
+outside that list (`DEBIAN_SUITE`, `DEBIAN_MIRROR`) only take effect when the
+build script runs as root directly.
 
 ## Requirements
 
@@ -64,11 +68,11 @@ network access to a Debian mirror. The guest uses the initramfs-tools backend
 `LIM_E2E_TRANSPORT` (default `direct`) selects how the passphrase reaches the
 guest's dropbear:
 
-- **direct** — QEMU forwards a host port to the guest's dropbear (`:22`) and the
+- **direct**: QEMU forwards a host port to the guest's dropbear (`:22`) and the
   passphrase is delivered over a plain SSH. Deterministic; it verifies the whole
   LUKS-unlock stack (cryptsetup-initramfs + dropbear-initramfs + cryptroot-unlock
   + LUKS + boot). This is what CI/`make` runs.
-- **tor** — the full onion path: the guest publishes its onion and the host
+- **tor**: the full onion path: the guest publishes its onion and the host
   reaches it through Tor. Representative of production but **flaky over public
   Tor inside QEMU** (fresh guest Tor + user-mode net make the onion rendezvous
   unreliable), so it is opt-in. The onion transport itself is covered
@@ -97,13 +101,13 @@ Environment knobs: `LIM_E2E_ARCH` (`x86_64` default, or `aarch64`),
 For a fully private loop the **guest image** must trust the same authorities as
 the host client. `ChutneyNetwork.test_network_conf()` distils the
 `TestingTorNetwork`/`DirAuthority` lines (rewriting `127.0.0.1` to the QEMU
-user-net host alias `10.0.2.2`) into a file, which `build_image.sh` appends to
+user-net host alias `10.0.2.2`) into a file, which `build/arch.sh` appends to
 the baked-in torrc via `TOR_TEST_NETWORK_CONF`. The offline onion key
-generation is unaffected — it never touches the network either way.
+generation is unaffected; it never touches the network either way.
 
 ## What runs in CI without any of this
 
 The pure logic (`config.py`, the env parser, the chutney torrc parsing) and the
-drift guards that keep `build_image.sh` aligned with what the harness expects
+drift guards that keep `build/arch.sh` aligned with what the harness expects
 are covered by [`test_qemu_harness_unit.py`](../test_qemu_harness_unit.py),
-which runs in the normal `pytest` suite — no QEMU, root, or network.
+which runs in the normal `pytest` suite with no QEMU, root, or network.

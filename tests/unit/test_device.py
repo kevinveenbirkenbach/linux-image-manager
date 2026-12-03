@@ -1,8 +1,8 @@
 import pytest
 
-from lim import device
-from lim.device import Device
-from lim.errors import LimError
+from lim.core import device
+from lim.core.device import Device
+from lim.core.errors import LimError
 
 
 class TestPartitionNaming:

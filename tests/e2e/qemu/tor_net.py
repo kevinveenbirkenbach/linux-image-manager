@@ -1,29 +1,13 @@
-"""Tor network providers for the QEMU unlock harness.
-
-Two interchangeable ways to give the harness a working SOCKS port that can
-reach the guest's onion service:
-
-* PublicTorClient - a local tor client on the public network (default, both
-  the guest's baked-in torrc and this client use the real Tor authorities).
-* ChutneyNetwork - a private, deterministic, offline Tor network via the
-  official `chutney` tool. Fully private operation also needs the image
-  built against the same authorities; test_network_conf() emits the file
-  build_image.sh consumes for that (see README.md).
-
-Both expose ``socks_port``, ``start()`` and ``stop()``.
-"""
-
 import subprocess
 import time
 from pathlib import Path
 
-BOOTSTRAP_TIMEOUT = 300  # public Tor bootstrap can stall on slow guards
-_GUEST_HOST_ALIAS = "10.0.2.2"  # QEMU user-net alias for the host's 127.0.0.1
+BOOTSTRAP_TIMEOUT = 300
+_GUEST_HOST_ALIAS = "10.0.2.2"
+_LOG_TAIL_LINES = 8
 
 
 class PublicTorClient:
-    """A throwaway tor client bootstrapped against the public network."""
-
     def __init__(self, work_dir: Path, socks_port: int) -> None:
         self.socks_port = socks_port
         self.test_network_conf: Path | None = None
@@ -35,8 +19,6 @@ class PublicTorClient:
     def start(self) -> None:
         self._data.mkdir(parents=True, exist_ok=True)
         self._data.chmod(0o700)
-        # An empty -f keeps the system /etc/tor/torrc (User tor, ...) out of
-        # this rootless client, which would otherwise refuse to start.
         empty_torrc = self._work_dir / "tor-client-torrc"
         empty_torrc.write_text("")
         self._process = subprocess.Popen(
@@ -50,7 +32,6 @@ class PublicTorClient:
                 str(self._data),
                 "--Log",
                 f"notice file {self._log}",
-                # HS-level log so onion descriptor fetch / rendezvous is visible.
                 "--Log",
                 f"[rend]info file {self._work_dir / 'tor-client-hs.log'}",
             ],
@@ -66,14 +47,11 @@ class PublicTorClient:
         try:
             self._process.wait(timeout=15)
         except subprocess.TimeoutExpired:
-            # Never leak a tor holding the fixed SOCKS port into the next run.
             self._process.kill()
             self._process.wait(timeout=5)
 
 
 class ChutneyNetwork:
-    """A private Tor network managed by the chutney tool."""
-
     def __init__(self, chutney_path: Path, work_dir: Path, network: str) -> None:
         self._chutney = chutney_path
         self._network = network
@@ -97,12 +75,6 @@ class ChutneyNetwork:
         self.test_network_conf = self._emit_network_conf(client_torrc)
 
     def _emit_network_conf(self, client_torrc: Path) -> Path:
-        """Distil the authority/test-network lines the guest image needs.
-
-        127.0.0.1 authority addresses are rewritten to the QEMU user-net host
-        alias so the guest's initramfs tor can reach them through user-mode
-        networking.
-        """
         wanted = ("TestingTorNetwork", "DirAuthority", "DirServer", "AlternateDirAuthority")
         lines = [
             line.replace("127.0.0.1", _GUEST_HOST_ALIAS)
@@ -130,10 +102,10 @@ def _wait_for_bootstrap(log_path: Path, process: subprocess.Popen) -> None:
     raise RuntimeError(f"tor client did not bootstrap in time.\n{_log_tail(log_path)}")
 
 
-def _log_tail(log_path: Path, lines: int = 8) -> str:
+def _log_tail(log_path: Path) -> str:
     if not log_path.is_file():
         return "(no tor log written)"
-    tail = log_path.read_text().splitlines()[-lines:]
+    tail = log_path.read_text().splitlines()[-_LOG_TAIL_LINES:]
     return "tor log:\n  " + "\n  ".join(tail)
 
 

@@ -1,0 +1,2 @@
+class LimError(Exception):
+    pass

@@ -1,16 +1,12 @@
-"""Shared path derivation for encrypted storage setups."""
-
 from dataclasses import dataclass
 
-from lim import device as device_module
-from lim import ui
-from lim.device import Device
+from lim.core import device as device_module
+from lim.core import ui
+from lim.core.device import Device
 
 
 @dataclass(frozen=True)
 class StorageTarget:
-    """An encrypted drive plus all derived mapper/mount/partition paths."""
-
     device: Device
 
     @property

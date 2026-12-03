@@ -86,11 +86,12 @@ main.py               # entry point (the `lim` alias)
 lim/
   cli.py              # argument parsing and command dispatch
   catalog.py          # read-only access to distributions.yml
-  device.py           # block device selection, dd, blkid helpers
-  luks.py             # LUKS keyfiles, crypttab/fstab bookkeeping
-  runner.py           # subprocess wrapper used by all modules
+  core/               # runner, device, LUKS bookkeeping, UI and errors
   storage/            # single drive and RAID1 encryption setups
-  image/              # image setup, backup, chroot, verification
+  image/              # image setup, backup, chroot
+  image/acquire/      # image selection, download, verification, transfer
+  image/security/     # encryption, host key pinning, remote unlock
+  image/initramfs/    # mkinitcpio and initramfs-tools Tor unlock backends
   data/               # encfs lock/unlock and data import/export
   distributions.yml   # single point of truth for the image catalog
   configuration/      # package collections used during image setup
@@ -134,7 +135,7 @@ useful behind NAT/CGNAT where no port forwarding is possible.
 
 **Security note:** the onion private key is stored in the initramfs on the
 unencrypted boot partition. Anyone with physical access to the SD card can
-read it and impersonate the onion service — treat the address as
+read it and impersonate the onion service, so treat the address as
 non-secret. Access control remains the SSH public key
 (`/etc/dropbear/root_key`), exactly as with the direct unlock.
 
@@ -149,7 +150,7 @@ pytest
 ### Tor unlock end-to-end test
 
 `tests/e2e/test_tor_unlock_e2e.py` reproduces the operator-visible half of the
-Tor decryption process **rootless** — no block devices, no `cryptsetup`, no
+Tor decryption process **rootless**: no block devices, no `cryptsetup`, no
 `chroot`. It generates the v3 onion keys offline (exactly as `lim.image.tor`
 does inside the image), starts a real Tor onion service from a torrc mirroring
 the baked-in one, then connects to the `.onion` address through Tor and
@@ -170,8 +171,8 @@ is not covered by this rootless test.
 
 ### Full virtualized unlock (QEMU)
 
-For the *whole* process — build an encrypted image, boot it, run the real
-initramfs Tor+dropbear chain, and unlock it — `tests/e2e/qemu/` drives a QEMU
+For the *whole* process (build an encrypted image, boot it, run the real
+initramfs Tor+dropbear chain, and unlock it), `tests/e2e/qemu/` drives a QEMU
 virtual machine end to end and asserts the real system booted only after the
 passphrase was delivered over Tor. It is opt-in (`LIM_E2E_QEMU=1`) and needs
 QEMU, `arch-install-scripts`, `cryptsetup`, `tor` and `ncat`; the build stage
@@ -179,8 +180,8 @@ needs root (ideally inside a throwaway VM to keep the host rootless). A private,
 offline Tor network via [chutney](https://gitlab.torproject.org/tpo/core/chutney)
 is supported. See [tests/e2e/qemu/README.md](tests/e2e/qemu/README.md).
 
-The harness's pure logic and drift guards run in the normal suite
-(`test_qemu_harness_unit.py`) — no QEMU, root, or network needed.
+The harness's pure logic runs in the normal suite
+(`test_qemu_harness_unit.py`); it needs no QEMU, root, or network.
 
 ## License 📜
 

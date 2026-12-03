@@ -1,6 +1,4 @@
 #!/usr/bin/env python3
-"""Entry point for the Linux Image Manager (lim)."""
-
 import sys
 from pathlib import Path
 

@@ -1,7 +1,7 @@
 import pytest
 
-from lim import luks
-from lim.errors import LimError
+from lim.core import luks
+from lim.core.errors import LimError
 
 LUKS_DUMP = """\
 LUKS header information
@@ -49,7 +49,6 @@ def test_create_luks_key_and_update_crypttab(tmp_path, fake_runner):
     expected_entry = f"encrypteddrive-sda UUID=1234-abcd-5678 {keyfile} luks"
     assert expected_entry in crypttab.read_text().splitlines()
 
-    # A second run must not duplicate the crypttab entry.
     luks.create_luks_key_and_update_crypttab(
         "encrypteddrive-sda",
         "/dev/sda1",

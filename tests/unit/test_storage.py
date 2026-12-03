@@ -1,7 +1,7 @@
 import pytest
 
-from lim import device
-from lim.device import Device
+from lim.core import device
+from lim.core.device import Device
 from lim.storage import raid1, single_drive
 from lim.storage.common import StorageTarget
 
@@ -21,8 +21,8 @@ def test_storage_target_derives_all_paths():
 
 
 def test_single_drive_setup_command_sequence(fake_runner, answers, block_devices, monkeypatch):
-    monkeypatch.setattr("lim.system.real_user", lambda: "kevin")
-    answers("sdb", "N")  # device name, skip overwrite
+    monkeypatch.setattr("lim.core.system.real_user", lambda: "kevin")
+    answers("sdb", "N")
 
     single_drive.setup()
 

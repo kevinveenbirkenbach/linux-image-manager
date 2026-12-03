@@ -2,9 +2,10 @@ from pathlib import Path
 
 import pytest
 
-from lim import config, system
+from lim import config
+from lim.core import system
+from lim.core.errors import LimError
 from lim.data import sync
-from lim.errors import LimError
 
 
 @pytest.fixture

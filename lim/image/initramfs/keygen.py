@@ -1,22 +1,12 @@
-"""Offline Tor onion key generation, shared by every initramfs backend.
-
-``tor --DisableNetwork 1`` writes a v3 onion service's keys without touching
-the network, so the same stable ``.onion`` address can be baked into the
-initramfs whether the distro uses mkinitcpio or initramfs-tools.
-"""
-
 from pathlib import Path
 
-from lim import ui
-from lim.errors import LimError
+from lim.core import ui
+from lim.core.errors import LimError
 from lim.image.session import chroot_bash
 
-# Staged relative to the mounted image root.
 ONION_STAGING_DIR = "etc/tor/initramfs-onion"
 TORRC_STAGING_PATH = "etc/tor/initramfs-torrc"
 
-# An empty -f torrc keeps the image's /etc/tor/torrc (User tor, ...) out of the
-# keygen run, which would otherwise fail as non-root inside the chroot.
 _KEYGEN_SCRIPT = f"""
 mkdir -p /{ONION_STAGING_DIR}
 chmod 0700 /{ONION_STAGING_DIR}
@@ -38,11 +28,6 @@ rm -rf /tmp/tor-keygen-data /tmp/tor-keygen-torrc
 
 
 def generate_onion_keys(root: Path) -> str:
-    """Generate the onion keys offline in the chroot; return the .onion address.
-
-    Idempotent: existing keys are kept so the address stays stable across
-    re-runs.
-    """
     hostname_path = root / ONION_STAGING_DIR / "hostname"
     if hostname_path.is_file():
         ui.info("Onion keys already exist, keeping the existing address.")

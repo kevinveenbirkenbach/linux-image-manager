@@ -22,8 +22,8 @@ Upgrade notes:
 **✨ New**
 
 - Guided setup wizard, now the default command: *lim* with no *--type* (or
-  *lim --type guided*) asks everything up front — distribution, target device,
-  hostname, login user + SSH key, password — then builds an encrypted,
+  *lim --type guided*) asks everything up front (distribution, target device,
+  hostname, login user + SSH key, password), then builds an encrypted,
   Tor-remote-unlockable image unattended.
 - Debian / Raspberry Pi OS remote LUKS unlock. The initramfs unlock stack is
   now distro-agnostic behind an *InitramfsBackend* abstraction: *mkinitcpio*

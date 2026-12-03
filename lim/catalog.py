@@ -1,5 +1,3 @@
-"""Read-only access to the image catalog (distributions.yml in the package)."""
-
 from functools import cache
 
 import yaml

@@ -6,17 +6,17 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from lim import runner, ui
-from lim.errors import LimError
+from lim.core import runner, ui
+from lim.core.errors import LimError
+
+
+def _failure(cmd: list[str], error_msg: str | None) -> LimError:
+    if error_msg is None:
+        return LimError(f"Command failed: {' '.join(cmd)}")
+    return LimError(error_msg)
 
 
 class FakeRunner:
-    """Records every command instead of executing it.
-
-    ``outputs``/``success_by_fragment``/``failures`` map a substring of the
-    joined command to the canned behavior.
-    """
-
     def __init__(self):
         self.calls: list[tuple[str, list, str | None]] = []
         self.outputs: dict[str, str] = {}
@@ -28,16 +28,16 @@ class FakeRunner:
         joined = " ".join(cmd)
         return any(fragment in joined for fragment in self.failures)
 
-    def run(self, cmd, *, sudo=False, input_text=None, check=True, error_msg=None):
+    def run(self, cmd, **options):
         cmd = [str(part) for part in cmd]
-        self.calls.append(("run", cmd, input_text))
-        self.sudo_log.append((cmd, sudo))
+        self.calls.append(("run", cmd, options.get("input_text")))
+        self.sudo_log.append((cmd, bool(options.get("sudo"))))
         returncode = 1 if self._fails(cmd) else 0
-        if check and returncode != 0:
-            raise LimError(error_msg or f"Command failed: {' '.join(cmd)}")
+        if options.get("check") is not False and returncode != 0:
+            raise _failure(cmd, options.get("error_msg"))
         return subprocess.CompletedProcess(cmd, returncode)
 
-    def output(self, cmd, *, sudo=False, check=True, error_msg=None):
+    def output(self, cmd, **_options):
         cmd = [str(part) for part in cmd]
         self.calls.append(("output", cmd, None))
         joined = " ".join(cmd)
@@ -60,7 +60,7 @@ class FakeRunner:
         self.calls.append(("pipeline", cmds, None))
         for cmd in cmds:
             if self._fails(cmd):
-                raise LimError(error_msg or "Pipeline failed")
+                raise _failure(cmd, error_msg)
 
     def sync_disks(self):
         self.calls.append(("run", ["sync"], None))
@@ -69,7 +69,6 @@ class FakeRunner:
         return [cmd for _, cmd, _ in self.calls]
 
     def find(self, *fragments: str) -> list[list[str]]:
-        """All recorded commands whose joined form contains every fragment."""
         result = []
         for command in self.commands():
             joined = " ".join(
@@ -93,7 +92,6 @@ def fake_runner(monkeypatch):
 
 @pytest.fixture
 def answers(monkeypatch):
-    """Feed scripted answers to ui.ask (and thereby ui.confirm)."""
     queue: list[str] = []
 
     def fake_ask(prompt: str) -> str:

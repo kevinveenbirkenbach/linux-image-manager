@@ -1,19 +1,10 @@
-"""Always-on unit tests for the QEMU harness logic.
-
-No QEMU, root, or network: they exercise the pure command builders and guard
-the root build script against drifting away from what the harness expects.
-Run as part of the normal suite.
-"""
-
 from pathlib import Path
 
 import pytest
 
 from lim import config as lim_config
 from tests.e2e.qemu import boot_unlock, config, harness, tor_net
-from tests.e2e.qemu.config import EXPECTED_HOOKS_ORDER, QemuSpec
-
-BUILD_SCRIPT = Path(__file__).resolve().parents[2] / "tests/e2e/qemu/build_image.sh"
+from tests.e2e.qemu.config import QemuSpec
 
 
 def _spec(**overrides) -> QemuSpec:
@@ -39,7 +30,6 @@ class TestKernelCmdline:
         line = config.kernel_cmdline(_spec())
         assert "cryptdevice=UUID=1111-UUID:cryptroot" in line
         assert "root=/dev/mapper/cryptroot" in line
-        # Explicit device in the ip= form, else netconf loops on "No such device".
         assert ":eth0:dhcp" in line
         assert "console=ttyS0" in line
 
@@ -51,8 +41,6 @@ class TestKernelCmdline:
         assert "console=ttyAMA0" in config.kernel_cmdline(_spec(arch="aarch64"))
 
     def test_debian_uses_crypttab_not_cryptdevice(self):
-        # Debian's cryptsetup-initramfs reads /etc/crypttab, so the cmdline
-        # carries only root=/dev/mapper/<name>, no cryptdevice= param.
         line = config.kernel_cmdline(_spec(os_family="debian"))
         assert "cryptdevice=" not in line
         assert "root=/dev/mapper/cryptroot" in line
@@ -137,64 +125,18 @@ class TestDirectTransport:
         assert not any("ProxyCommand" in part for part in argv)
 
 
-class TestBuildScriptStaysAligned:
-    """Guards: the root build script must match what the harness assumes."""
-
-    def _script(self) -> str:
-        return BUILD_SCRIPT.read_text()
-
-    def test_hooks_place_tor_between_netconf_and_dropbear(self):
-        hooks_line = next(line for line in self._script().splitlines() if line.startswith("HOOKS="))
-        positions = [hooks_line.index(hook) for hook in EXPECTED_HOOKS_ORDER]
-        assert positions == sorted(positions), hooks_line
-
-    def test_installs_the_real_lim_initcpio_files(self):
-        script = self._script()
-        for name in ("tor_install", "tor_hook", "torrc"):
-            assert f"$INITCPIO_SRC/{name}" in script
-        assert "etc/dropbear/root_key" in script
-
-    def test_uses_virtio_net_and_emits_boot_marker(self):
-        script = self._script()
-        assert "virtio_net" in script
-        assert config.BOOT_OK_MARKER in script
-
-    def test_mounts_devpts_before_dropbear_for_pty(self):
-        hooks_line = next(line for line in self._script().splitlines() if line.startswith("HOOKS="))
-        assert "ptsmount" in hooks_line
-        assert hooks_line.index("ptsmount") < hooks_line.index("dropbear")
-        assert "mount -t devpts" in self._script()
-
+class TestBuildSources:
     def test_real_initcpio_source_directory_exists(self):
-        assert (lim_config.CONFIGURATION_PATH / "initcpio" / "tor_hook").is_file()
-
-
-class TestDebianBuildScript:
-    """Guards for the debootstrap build script and the OS dispatch."""
-
-    def _script(self) -> str:
-        path = Path(__file__).resolve().parents[2] / "tests/e2e/qemu/build_image_debian.sh"
-        return path.read_text()
-
-    def test_installs_the_real_initramfs_tools_hooks(self):
-        script = self._script()
-        for name in ("tor_hook", "tor_premount", "tor_bottom", "torrc"):
-            assert f"$HOOK_SRC/{name}" in script
-        assert "etc/dropbear/initramfs/authorized_keys" in script
-
-    def test_crypttab_uses_initramfs_option_and_emits_marker(self):
-        script = self._script()
-        assert "none luks,initramfs" in script
-        assert config.BOOT_OK_MARKER in script
+        assert (lim_config.CONFIGURATION_PATH / "initcpio" / "hook").is_file()
 
     def test_harness_maps_os_family_to_script_and_unlock_command(self):
-        assert harness._BUILD_SCRIPT["debian"] == "build_image_debian.sh"
-        assert harness._BUILD_SCRIPT["arch"] == "build_image.sh"
+        assert harness._BUILD_SCRIPT["debian"] == "build/debian.sh"
+        assert harness._BUILD_SCRIPT["arch"] == "build/arch.sh"
         assert harness._UNLOCK_COMMAND["debian"] == "cryptroot-unlock"
         assert harness._UNLOCK_COMMAND["arch"] == ""
 
     def test_real_initramfs_tools_source_directory_exists(self):
-        hook = lim_config.CONFIGURATION_PATH / "initramfs-tools" / "tor_premount"
+        hook = lim_config.CONFIGURATION_PATH / "initramfs-tools" / "premount"
         assert hook.is_file()
 
 

@@ -1,5 +1,3 @@
-"""Opt-in, needs Docker: LIM_E2E_DOCKER=1 pytest tests/e2e/test_distro_hostkeys_e2e.py -v."""
-
 import os
 import shutil
 import subprocess

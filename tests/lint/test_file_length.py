@@ -1,5 +1,3 @@
-"""Architecture guard: keep modules small (KISS/SRP)."""
-
 from pathlib import Path
 
 MAX_LINES = 250

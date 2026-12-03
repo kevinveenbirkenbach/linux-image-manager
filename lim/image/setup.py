@@ -1,16 +1,10 @@
-"""Interactive Linux image setup: download, verify, transfer, configure.
-
-Reference for encrypted Raspberry Pi images:
-https://wiki.polaire.nl/doku.php?id=archlinux-raspberry-encrypted
-"""
-
 import pwd
 from pathlib import Path
 
-from lim import device as device_module
-from lim import system, ui
-from lim.errors import LimError
-from lim.image import choosers, transfer, verify
+from lim.core import device as device_module
+from lim.core import system, ui
+from lim.core.errors import LimError
+from lim.image.acquire import choosers, transfer, verify
 from lim.image.plan import ImagePlan
 from lim.image.raspberry import configure_raspberry_image
 from lim.image.session import ImageSession
@@ -53,7 +47,7 @@ def _choose_and_verify_image(plan: ImagePlan) -> None:
                 "Should the system be remotely unlockable via a Tor onion service?"
             )
         ui.info("Generating os-image...")
-        transfer.download_image(plan)
+        transfer.download_image(plan, force_prompt=True)
     else:
         choosers.choose_local_image(plan)
 

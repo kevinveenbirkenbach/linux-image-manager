@@ -1,5 +1,3 @@
-"""The image setup plan collected from the user's answers."""
-
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -12,9 +10,6 @@ class ImagePlan:
     distribution: str | None = None
     base_download_url: str | None = None
     image_name: str | None = None
-    # Direct download URL when it cannot be derived as base_download_url + image_name
-    # (Raspberry Pi OS ships behind a "_latest" redirect but must land under a
-    # .img.xz name so decompress_command recognises it).
     source_url: str | None = None
     image_checksum: str | None = None
     boot_size: str = ""

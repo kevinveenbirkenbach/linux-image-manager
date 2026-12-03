@@ -1,6 +1,5 @@
-"""Lock/unlock the encfs-encrypted data directory."""
-
-from lim import config, runner, ui
+from lim import config
+from lim.core import runner, ui
 
 
 def unlock() -> None:

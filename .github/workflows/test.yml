@@ -5,51 +5,52 @@ on:
   pull_request:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
+  quality:
+    uses: infinito-nexus/quality/.github/workflows/quality.yml@51ac36ccacec8a8dc13fcf3c348d53ba7dfabf55 # v1.5.0
+
   lint:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/ruff-action@v3
+    uses: infinito-nexus/quality/.github/workflows/tool.yml@51ac36ccacec8a8dc13fcf3c348d53ba7dfabf55 # v1.5.0
+    with:
+      tool: ruff
+      args: check .
 
   pytest:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - &python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
-      # tor lets the deterministic offline onion-keygen test run (it validates
-      # the real production keygen path); that test needs no network.
-      - run: sudo apt-get update && sudo apt-get install -y tor
-      - run: pip install pytest pyyaml
-      - run: make test
+      - &tor
+        run: sudo apt-get update && sudo apt-get install -y tor
+      - &pytest
+        run: pip install pytest pyyaml
+      - run: make test PYTHON=python
 
   tor-network-e2e:
-    # The live onion round-trip depends on the public Tor network, so it is
-    # informational (continue-on-error) rather than a blocking merge gate.
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     continue-on-error: true
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - run: sudo apt-get update && sudo apt-get install -y tor
-      - run: pip install pytest pyyaml
-      - run: LIM_E2E_TOR=1 make test-tor PYTHON=python
+      - *checkout
+      - *python
+      - *tor
+      - *pytest
+      - run: make test-tor PYTHON=python
 
   qemu-e2e-debian:
-    # Full build -> boot -> LUKS-unlock in QEMU, deterministic via the direct
-    # transport (debootstrap works on Ubuntu; no Tor). Heavy (root, loop,
-    # cryptsetup, and TCG when the runner has no /dev/kvm).
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
+      - *checkout
+      - *python
       - run: sudo apt-get update && sudo apt-get install -y qemu-system-x86 debootstrap cryptsetup
-      - run: pip install pytest pyyaml
+      - *pytest
       - run: make test-qemu-debian PYTHON=python

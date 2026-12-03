@@ -1,27 +1,14 @@
-"""initramfs-tools backend (Debian / Raspberry Pi OS).
-
-Debian does not use mkinitcpio; the LUKS unlock stack is cryptsetup-initramfs
-(reads /etc/crypttab, option ``initramfs``) + dropbear-initramfs (serves the
-passphrase prompt over SSH). Raspberry Pi OS ships without an initramfs, so we
-enable one in config.txt and regenerate with update-initramfs.
-
-NOTE: the exact dropbear-initramfs key path, the boot-partition mount point
-(/boot vs /boot/firmware) and the initramfs enable knob vary across Raspberry
-Pi OS releases; verify on the target release. This path is not exercised by the
-QEMU harness yet.
-"""
-
 import re
 from pathlib import Path
 
-from lim import config, fsutil, packages, runner, ui
+from lim import config, packages
+from lim.core import fsutil, runner, ui
 from lim.image.initramfs import keygen
 from lim.image.initramfs.base import InitramfsBackend
 from lim.image.plan import ImagePlan
 from lim.image.session import ImageSession, chroot_bash, install_packages
 
-# Numeric IP, not a hostname: the initramfs has no DNS resolver.
-_DEFAULT_NTP = "162.159.200.123"
+_NTP_SERVER_IP = "162.159.200.123"
 _DROPBEAR_KEY_DIRS = ("etc/dropbear/initramfs", "etc/dropbear-initramfs")
 
 
@@ -30,7 +17,6 @@ class InitramfsToolsBackend(InitramfsBackend):
         return "server/luks-debian"
 
     def install_authorized_key(self, root: Path, authorized_keys: Path) -> None:
-        # dropbear-initramfs (bookworm) reads /etc/dropbear/initramfs/authorized_keys.
         target = root / "etc/dropbear/initramfs/authorized_keys"
         ui.info(f"Adding {authorized_keys} to {target}...")
         runner.run(
@@ -44,26 +30,23 @@ class InitramfsToolsBackend(InitramfsBackend):
             plan.distribution, root, " ".join(packages.get_packages("server/tor-debian"))
         )
         source_dir = config.CONFIGURATION_PATH / "initramfs-tools"
-        for source, target, mode in (
-            (source_dir / "tor_hook", root / "etc/initramfs-tools/hooks/tor", "0755"),
+        return self.install_tor_files(
+            root,
             (
-                source_dir / "tor_premount",
-                root / "etc/initramfs-tools/scripts/init-premount/tor",
-                "0755",
+                (source_dir / "hook", root / "etc/initramfs-tools/hooks/tor", "0755"),
+                (
+                    source_dir / "premount",
+                    root / "etc/initramfs-tools/scripts/init-premount/tor",
+                    "0755",
+                ),
+                (
+                    source_dir / "bottom",
+                    root / "etc/initramfs-tools/scripts/init-bottom/tor",
+                    "0755",
+                ),
+                (source_dir / "torrc", root / keygen.TORRC_STAGING_PATH, "0644"),
             ),
-            (
-                source_dir / "tor_bottom",
-                root / "etc/initramfs-tools/scripts/init-bottom/tor",
-                "0755",
-            ),
-            (source_dir / "torrc", root / keygen.TORRC_STAGING_PATH, "0644"),
-        ):
-            ui.info(f"Installing {target}...")
-            runner.run(["install", "-D", "-m", mode, str(source), str(target)], sudo=True)
-        onion_address = keygen.generate_onion_keys(root)
-        ui.success(f"Onion unlock address: {onion_address}")
-        ui.info(f"Unlock later with: torsocks ssh root@{onion_address}")
-        return onion_address
+        )
 
     def register_encrypted_root(self, plan: ImagePlan, session: ImageSession, root: Path) -> None:
         fstab_path = root / "etc/fstab"
@@ -72,24 +55,18 @@ class InitramfsToolsBackend(InitramfsBackend):
             "  defaults,noatime  0  1"
         )
         ui.info(f"Configuring {fstab_path}...")
-        # A stock image already mounts / by PARTUUID; drop it so the mapper wins.
         fsutil.drop_fstab_mount("/", fstab_path)
         fsutil.ensure_line_in_file(fstab_line, fstab_path)
 
         crypttab_path = root / "etc/crypttab"
-        # `initramfs` bakes the mapping into the initramfs so cryptsetup-initramfs
-        # unlocks the root before the pivot.
         crypttab_line = (
             f"{session.root_mapper_name} UUID={session.root_partition_uuid} none luks,initramfs"
         )
         ui.info(f"Configuring {crypttab_path}...")
         fsutil.ensure_line_in_file(crypttab_line, crypttab_path)
 
-    def configure_initramfs(self, plan: ImagePlan, root: Path) -> None:  # noqa: ARG002
+    def configure_initramfs(self, _plan: ImagePlan, root: Path) -> None:
         ui.info("Regenerating the Debian initramfs (update-initramfs)...")
-        # Create for all installed kernels when none exists yet (Raspberry Pi OS
-        # ships without one), else update the existing one. `-k all` avoids the
-        # build host's `uname -r` leaking into the chroot.
         chroot_bash(
             root,
             "update-initramfs -c -k all 2>/dev/null || update-initramfs -u -k all",
@@ -113,7 +90,7 @@ class InitramfsToolsBackend(InitramfsBackend):
         if "net.ifnames=0" not in text:
             text = f"{text} net.ifnames=0"
         if plan.tor_unlock and "tor_ntp=" not in text:
-            text = f"{text} tor_ntp={_DEFAULT_NTP}"
+            text = f"{text} tor_ntp={_NTP_SERVER_IP}"
         cmdline_txt.write_text(text + "\n")
         ui.info(f"Content of {cmdline_txt}:{cmdline_txt.read_text()}")
 

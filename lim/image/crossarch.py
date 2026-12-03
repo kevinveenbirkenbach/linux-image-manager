@@ -1,16 +1,12 @@
-"""Ensure the host can chroot into a foreign-architecture image (qemu binfmt)."""
-
 import platform
 import shutil
 from pathlib import Path
 
-from lim import runner, ui
-from lim.errors import LimError
+from lim.core import runner, ui
+from lim.core.errors import LimError
 
-# Building natively needs no qemu; on these the chroot runs directly.
 _NATIVE_ARM = ("aarch64", "armv7l", "armv6l", "arm64")
 
-# Repo-based installs only; AUR helpers refuse to run from this root process.
 _BINFMT_INSTALLERS = {
     "apt-get": ["apt-get", "install", "-y", "qemu-user-static", "binfmt-support"],
     "dnf": ["dnf", "install", "-y", "qemu-user-static"],
@@ -32,7 +28,6 @@ def qemu_binfmt_enabled() -> bool:
 
 
 def auto_enable() -> bool:
-    """Install qemu-user-static via the host package manager and register binfmt."""
     command = next((cmd for tool, cmd in _BINFMT_INSTALLERS.items() if shutil.which(tool)), None)
     if command is None:
         ui.warning("No supported host package manager found (apt-get/dnf/zypper/pacman).")
@@ -43,11 +38,6 @@ def auto_enable() -> bool:
 
 
 def ensure_ready() -> None:
-    """Make foreign-arch chroot work, or fail with actionable guidance.
-
-    Called before the target is erased, so a host that cannot run the image's
-    binaries aborts early instead of mid-build with a cryptic "Exec format error".
-    """
     if platform.machine() in _NATIVE_ARM:
         return
     if qemu_binfmt_enabled():

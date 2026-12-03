@@ -1,10 +1,4 @@
-"""Encrypted Btrfs RAID1 across two drives.
-
-See https://balaskas.gr/btrfs/raid1.html and
-https://mutschler.eu/linux/install-guides/ubuntu-btrfs-raid1/
-"""
-
-from lim import luks, runner, ui
+from lim.core import luks, runner, ui
 from lim.storage.common import StorageTarget, select_storage_target
 
 
@@ -57,10 +51,20 @@ def mount_on_boot() -> None:
 
     first, second = _select_pair()
 
-    luks.create_luks_key_and_update_crypttab(first.mapper_name, first.device.path)
+    luks.create_luks_key_and_update_crypttab(
+        first.mapper_name,
+        first.device.path,
+        key_directory=luks.LUKS_KEY_DIRECTORY,
+        crypttab_path=luks.CRYPTTAB_PATH,
+    )
     ui.info(f'Creating mount folder under "{first.mount_path}"...')
     runner.run(["mkdir", "-vp", first.mount_path], sudo=True)
-    luks.create_luks_key_and_update_crypttab(second.mapper_name, second.device.path)
-    luks.update_fstab(first.mapper_path, first.mount_path)
+    luks.create_luks_key_and_update_crypttab(
+        second.mapper_name,
+        second.device.path,
+        key_directory=luks.LUKS_KEY_DIRECTORY,
+        crypttab_path=luks.CRYPTTAB_PATH,
+    )
+    luks.update_fstab(first.mapper_path, first.mount_path, fstab_path=luks.FSTAB_PATH)
 
     ui.success("Installation finished. Please restart :)")

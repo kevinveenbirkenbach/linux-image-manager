@@ -1,11 +1,9 @@
-"""Tests against the real runner module (no fake) using harmless commands."""
-
 import subprocess
 
 import pytest
 
-from lim import runner, ui
-from lim.errors import LimError
+from lim.core import runner, ui
+from lim.core.errors import LimError
 
 MISSING = "lim-definitely-missing-binary-x"
 
@@ -59,7 +57,7 @@ class TestMissingBinaries:
         with pytest.raises(LimError, match="Command not found"):
             runner.pipeline(["sleep", "60"], [MISSING])
         assert len(spawned) == 1
-        assert spawned[0].poll() is not None  # killed and reaped, not running
+        assert spawned[0].poll() is not None
         assert spawned[0].stdout.closed
 
     def test_run_prefers_explicit_error_message(self):
@@ -87,6 +85,6 @@ class TestHappyPath:
         assert runner.succeeds(["false"]) is False
 
     def test_pipeline_runs_and_checks_every_member(self):
-        runner.pipeline(["echo", "x"], ["cat"])  # must not raise
+        runner.pipeline(["echo", "x"], ["cat"])
         with pytest.raises(LimError, match="Pipeline failed"):
             runner.pipeline(["false"], ["cat"])

@@ -1,9 +1,7 @@
-"""Create an image backup from a memory device into a file."""
-
 from pathlib import Path
 
-from lim import device as device_module
-from lim import runner, ui
+from lim.core import device as device_module
+from lim.core import runner, ui
 
 
 def run_backup() -> None:

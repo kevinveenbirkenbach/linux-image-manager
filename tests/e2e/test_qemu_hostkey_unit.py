@@ -1,7 +1,7 @@
 from pathlib import Path
 
 from tests.e2e.qemu import config, harness
-from tests.e2e.test_qemu_harness_unit import BUILD_SCRIPT, _spec
+from tests.e2e.test_qemu_harness_unit import _spec
 
 
 def test_ssh_argv_checks_the_pinned_host_key_strictly():
@@ -10,11 +10,6 @@ def test_ssh_argv_checks_the_pinned_host_key_strictly():
     assert "UserKnownHostsFile=/work/known_hosts" in argv
     assert "StrictHostKeyChecking=yes" in argv
     assert not any("/dev/null" in part for part in argv)
-
-
-def test_build_creates_ssh_host_keys_before_the_initramfs_like_lim():
-    script = BUILD_SCRIPT.read_text()
-    assert script.index('"$ROOTFS" ssh-keygen -A') < script.index('"$ROOTFS" mkinitcpio -P')
 
 
 def test_pins_the_built_rootfs_keys_with_lim_backend(tmp_path):

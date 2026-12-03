@@ -3,11 +3,12 @@ import pwd
 
 import pytest
 
-from lim import runner
-from lim.image import hostkeys, unlock, wizard
+from lim.core import runner
+from lim.image import wizard
 from lim.image.plan import ImagePlan
+from lim.image.security import hostkeys, unlock
 from tests.e2e import ssh_harness
-from tests.e2e.ssh_harness import PASSPHRASE, FakeInitramfs
+from tests.e2e.ssh_harness import UNLOCK_PHRASE, FakeInitramfs
 
 pytestmark = pytest.mark.skipif(
     None in (ssh_harness.SSH, ssh_harness.SSHD, ssh_harness.SSH_KEYGEN),
@@ -56,7 +57,7 @@ def test_pinned_key_unlocks(tmp_path, operator, answers, monkeypatch):
         result = _remote_unlock(monkeypatch, operator, server, operator["env"])
         assert result.returncode == 0, result.stderr
         assert "UNLOCKED" in result.stdout
-        assert server.passphrase_received() == PASSPHRASE
+        assert server.passphrase_received() == UNLOCK_PHRASE
 
 
 def test_impostor_is_refused_before_the_passphrase_prompt(tmp_path, operator, answers, monkeypatch):
@@ -77,7 +78,7 @@ def test_generated_ssh_config_block_pins_the_key(tmp_path, operator):
         argv = ssh_harness.hermetic(["ssh", "boot.pi"], server.port, operator["key"], config)
         result = ssh_harness.deliver(argv, operator["env"])
         assert result.returncode == 0, result.stderr
-        assert server.passphrase_received() == PASSPHRASE
+        assert server.passphrase_received() == UNLOCK_PHRASE
     with FakeInitramfs(tmp_path / "impostor", operator["pub"]) as impostor:
         argv = ssh_harness.hermetic(["ssh", "boot.pi"], impostor.port, operator["key"], config)
         result = ssh_harness.deliver(argv, operator["env"])
@@ -99,4 +100,4 @@ def test_manual_target_asks_once_then_stays_trusted(tmp_path, operator, answers,
         second = _remote_unlock(monkeypatch, operator, server, env)
         assert second.returncode == 0, second.stderr
         assert asked.read_text().splitlines() == ["asked"], first.stderr
-        assert server.passphrase_received() == PASSPHRASE
+        assert server.passphrase_received() == UNLOCK_PHRASE

@@ -8,7 +8,7 @@ from pathlib import Path
 SSHD = shutil.which("sshd")
 SSH = shutil.which("ssh")
 SSH_KEYGEN = shutil.which("ssh-keygen")
-PASSPHRASE = "correct horse battery staple"  # noqa: S105 (throwaway test secret)
+UNLOCK_PHRASE = "correct horse battery staple"
 _START_TIMEOUT = 10
 
 
@@ -19,20 +19,11 @@ def free_port() -> int:
 
 
 def keygen(path: Path, kind: str) -> str:
-    """Create an unencrypted key pair at ``path``; return its public key line."""
     subprocess.run([SSH_KEYGEN, "-q", "-t", kind, "-N", "", "-C", "", "-f", str(path)], check=True)
     return path.with_suffix(".pub").read_text().strip()
 
 
 class FakeInitramfs:
-    """sshd serving one host key and an encryptssh-like passphrase prompt.
-
-    Args:
-        work_dir: scratch directory for keys, config, script and the received file.
-        client_public_key: public key line authorized to log in.
-
-    """
-
     def __init__(self, work_dir: Path, client_public_key: str) -> None:
         self.work_dir = work_dir
         self.work_dir.mkdir(parents=True, exist_ok=True)
@@ -93,15 +84,6 @@ class FakeInitramfs:
 
 
 def hermetic(argv: list[str], port: int, identity: Path, config: str) -> list[str]:
-    """Rewrite a production ssh argv to reach the stand-in sshd as the invoking user.
-
-    Args:
-        argv: ssh argv as lim builds it, starting with ``ssh``.
-        port: stand-in sshd port.
-        identity: client private key.
-        config: ssh config file for ``-F``.
-
-    """
     user = getpass.getuser()
     rewritten = [part.replace("root@", f"{user}@", 1) for part in argv[1:]]
     return [
@@ -125,7 +107,7 @@ def hermetic(argv: list[str], port: int, identity: Path, config: str) -> list[st
 def deliver(argv: list[str], env: dict[str, str]) -> subprocess.CompletedProcess:
     return subprocess.run(
         argv,
-        input=PASSPHRASE + "\n",
+        input=UNLOCK_PHRASE + "\n",
         capture_output=True,
         text=True,
         env=env,

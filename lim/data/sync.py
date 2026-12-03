@@ -1,14 +1,12 @@
-"""Import personal data from the system into the encrypted store, or export it back."""
-
 import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from lim import config, runner, system, ui
+from lim import config
+from lim.core import runner, system, ui
+from lim.core.errors import LimError
 from lim.data import crypt
-from lim.errors import LimError
 
-# Paths relative to $HOME; trailing "/" marks a directory tree.
 BACKUP_ITEMS = [
     ".ssh/",
     ".gitconfig",
@@ -38,12 +36,10 @@ def build_sync_plan(
     data_path: Path,
     backup_folder: Path,
 ) -> list[SyncOperation]:
-    """One rsync operation per existing backup item; missing sources are skipped."""
     operations = []
     for item in BACKUP_ITEMS:
         is_directory = item.endswith("/")
         system_path = home / item
-        # The store mirrors the absolute system path below DATA_PATH.
         data_path_item = Path(f"{data_path}{system_path}")
         if mode == "export":
             source, destination = data_path_item, system_path
@@ -101,7 +97,7 @@ def ensure_unlocked() -> None:
         crypt.unlock()
 
 
-def import_from_system(mode: str = "import") -> None:
+def _sync(mode: str) -> None:
     ensure_unlocked()
     backup_folder = config.BACKUP_PATH / mode / time.strftime("%Y%m%d%H%M%S")
     backup_folder.mkdir(parents=True, exist_ok=True)
@@ -109,8 +105,12 @@ def import_from_system(mode: str = "import") -> None:
     execute_sync_plan(operations)
 
 
+def import_from_system() -> None:
+    _sync("import")
+
+
 def export_to_system() -> None:
-    import_from_system(mode="export")
+    _sync("export")
     user = system.real_user()
     home = system.real_home()
     ui.info("Setting right permissions for imported files...")
@@ -120,7 +120,6 @@ def export_to_system() -> None:
             child.chmod(0o700 if child.is_dir() else 0o600)
     except OSError as exc:
         raise LimError(f"Failed to set correct ssh permissions: {exc}") from exc
-    # Best effort without privilege escalation, like the original script.
     chowned = runner.run(["chown", "-R", f"{user}:{user}", str(home)], check=False)
     if chowned.returncode != 0:
         ui.warning(f'Not all files could be owned by user "{user}"...')

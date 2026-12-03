@@ -1,7 +1,7 @@
 import pytest
 
-from lim import fsutil
-from lim.errors import LimError
+from lim.core import fsutil
+from lim.core.errors import LimError
 
 
 def test_replace_in_file_replaces_all_occurrences(tmp_path):
@@ -54,4 +54,4 @@ def test_drop_fstab_mount_is_noop_when_absent(tmp_path):
     target.write_text("PARTUUID=aa-01  /boot  vfat  defaults  0  2\n")
     fsutil.drop_fstab_mount("/", target)
     assert target.read_text() == "PARTUUID=aa-01  /boot  vfat  defaults  0  2\n"
-    fsutil.drop_fstab_mount("/", tmp_path / "missing")  # no crash
+    fsutil.drop_fstab_mount("/", tmp_path / "missing")

@@ -1,7 +1,5 @@
-"""Mount an image and open an interactive shell inside it."""
-
-from lim import device as device_module
-from lim import runner, ui
+from lim.core import device as device_module
+from lim.core import runner, ui
 from lim.image.session import ImageSession
 
 

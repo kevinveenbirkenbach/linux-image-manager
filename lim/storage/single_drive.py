@@ -1,10 +1,7 @@
-"""Single-drive LUKS + Btrfs storage: setup, mount, umount, mount-on-boot."""
-
-from lim import device as device_module
-from lim import luks, runner, system, ui
+from lim.core import device as device_module
+from lim.core import luks, runner, system, ui
 from lim.storage.common import select_storage_target
 
-# fdisk answer sequences; empty lines accept the defaults.
 CREATE_GPT_TABLE_INPUT = "g\nw\n"
 CREATE_PARTITION_INPUT = "n\n\n\n\np\nw\n"
 
@@ -78,7 +75,12 @@ def mount_on_boot() -> None:
     print("Automount encrypted storages")
     target = select_storage_target()
 
-    luks.create_luks_key_and_update_crypttab(target.mapper_name, target.partition_path)
-    luks.update_fstab(target.mapper_path, target.mount_path)
+    luks.create_luks_key_and_update_crypttab(
+        target.mapper_name,
+        target.partition_path,
+        key_directory=luks.LUKS_KEY_DIRECTORY,
+        crypttab_path=luks.CRYPTTAB_PATH,
+    )
+    luks.update_fstab(target.mapper_path, target.mount_path, fstab_path=luks.FSTAB_PATH)
 
     ui.success("Installation finished. Please restart :)")

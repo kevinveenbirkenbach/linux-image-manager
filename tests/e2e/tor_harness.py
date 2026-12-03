@@ -1,11 +1,3 @@
-"""Rootless helpers to stand up a real Tor onion service and reach it.
-
-These reproduce, without root/block-devices/chroot, what the "tor"
-mkinitcpio hook does at LUKS-decryption time: generate v3 onion keys
-offline, run a real Tor onion service that forwards the virtual port 22
-to a local "dropbear", and let a client reach that service through Tor.
-"""
-
 import socket
 import struct
 import subprocess
@@ -13,9 +5,6 @@ import threading
 import time
 from pathlib import Path
 
-# Matches lim.image.initramfs.keygen._KEYGEN_SCRIPT: an empty -f torrc keeps the host's
-# /etc/tor/torrc out of the run, --DisableNetwork 1 makes the keys appear
-# without ever touching the network.
 KEYGEN_TIMEOUT = 30
 BOOTSTRAP_TIMEOUT = 180
 ONION_CONNECT_TIMEOUT = 90
@@ -28,11 +17,6 @@ def free_port() -> int:
 
 
 def generate_onion_keys(onion_dir: Path, data_dir: Path) -> str:
-    """Create v3 onion keys offline; return the .onion hostname.
-
-    Mirrors lim.image.initramfs.keygen._KEYGEN_SCRIPT, run directly on the host instead
-    of inside the image chroot (the tor invocation is identical).
-    """
     onion_dir.mkdir(parents=True, exist_ok=True)
     onion_dir.chmod(0o700)
     empty_torrc = data_dir.parent / "keygen-torrc"
@@ -75,12 +59,6 @@ def generate_onion_keys(onion_dir: Path, data_dir: Path) -> str:
 
 
 def start_onion_service(torrc_path: Path, socks_port: int, log_path: Path) -> subprocess.Popen:
-    """Start Tor with the given torrc (service side) plus a SOCKS port.
-
-    The torrc carries the HiddenServiceDir/HiddenServicePort just like the
-    baked-in image torrc; --SocksPort lets the same instance also act as the
-    client's entry point so the test needs only one bootstrap.
-    """
     return subprocess.Popen(
         [
             "tor",
@@ -108,7 +86,7 @@ def wait_bootstrapped(log_path: Path, process: subprocess.Popen) -> None:
 
 
 def _socks5_handshake(sock: socket.socket, onion_host: str, onion_port: int) -> None:
-    sock.sendall(b"\x05\x01\x00")  # VER, 1 method, no-auth
+    sock.sendall(b"\x05\x01\x00")
     if sock.recv(2) != b"\x05\x00":
         raise RuntimeError("SOCKS5 handshake rejected.")
     host = onion_host.encode()
@@ -119,16 +97,14 @@ def _socks5_handshake(sock: socket.socket, onion_host: str, onion_port: int) -> 
     if len(header) < 2 or header[1] != 0x00:
         code = header[1] if len(header) >= 2 else -1
         raise RuntimeError(f"SOCKS5 CONNECT failed (reply code {code}).")
-    # Drain the bound-address tail so the stream starts at real payload.
     atyp = header[3]
     tail = {0x01: 4, 0x04: 16}.get(atyp)
-    if tail is None:  # domain name
+    if tail is None:
         tail = sock.recv(1)[0]
     sock.recv(tail + 2)
 
 
 def socks5_connect(socks_port: int, onion_host: str, onion_port: int) -> socket.socket:
-    """Open a stream to onion_host:onion_port through Tor's SOCKS5 proxy."""
     sock = socket.create_connection(("127.0.0.1", socks_port), timeout=30)
     try:
         _socks5_handshake(sock, onion_host, onion_port)
@@ -139,13 +115,6 @@ def socks5_connect(socks_port: int, onion_host: str, onion_port: int) -> socket.
 
 
 class FakeDropbear:
-    r"""Stand-in for the initramfs dropbear+cryptsetup unlock endpoint.
-
-    Accepts one connection on 127.0.0.1:<port>, reads a passphrase line, and
-    replies "UNLOCKED\n" — the observable proof that a passphrase delivered
-    over the onion connection reached the unlock shell.
-    """
-
     def __init__(self, port: int) -> None:
         self.port = port
         self.received: bytes | None = None
@@ -175,11 +144,6 @@ class FakeDropbear:
 
 
 def write_test_torrc(path: Path, data_dir: Path, onion_dir: Path, backend_port: int) -> None:
-    """Write a torrc mirroring the baked-in one, with test-writable paths.
-
-    The virtual onion port stays 22 (as in production); only the loopback
-    backend and the data/key directories move to rootless temp locations.
-    """
     path.write_text(
         f"DataDirectory {data_dir}\n"
         f"HiddenServiceDir {onion_dir}\n"

@@ -1,16 +1,11 @@
-"""mkinitcpio backend (Arch Linux ARM / Manjaro ARM).
-
-See https://gist.github.com/gea0/4fc2be0cb7a74d0e7cc4322aed710d38 and
-https://gist.github.com/EnigmaCurry/2f9bed46073da8e38057fe78a61e7994
-"""
-
 from pathlib import Path
 
-from lim import catalog, config, fsutil, packages, runner, ui
+from lim import catalog, config, packages
+from lim.core import fsutil, runner, ui
+from lim.image import session as image_session
 from lim.image.initramfs import keygen
 from lim.image.initramfs.base import InitramfsBackend
 from lim.image.plan import ImagePlan
-from lim.image.session import ImageSession, chroot_bash, install_packages
 
 MKINITCPIO_HOOKS_PREFIX = (
     "base udev autodetect microcode modconf kms keyboard keymap consolefont block"
@@ -30,21 +25,22 @@ class MkinitcpioBackend(InitramfsBackend):
 
     def install_tor_unlock(self, plan: ImagePlan, root: Path) -> str:
         ui.info("Setting up remote unlock via Tor onion service...")
-        install_packages(plan.distribution, root, " ".join(packages.get_packages("server/tor")))
+        image_session.install_packages(
+            plan.distribution, root, " ".join(packages.get_packages("server/tor"))
+        )
         source_dir = config.CONFIGURATION_PATH / "initcpio"
-        for source, target in (
-            (source_dir / "tor_install", root / "etc/initcpio/install/tor"),
-            (source_dir / "tor_hook", root / "etc/initcpio/hooks/tor"),
-            (source_dir / "torrc", root / keygen.TORRC_STAGING_PATH),
-        ):
-            ui.info(f"Installing {target}...")
-            runner.run(["install", "-D", "-m", "0644", str(source), str(target)], sudo=True)
-        onion_address = keygen.generate_onion_keys(root)
-        ui.success(f"Onion unlock address: {onion_address}")
-        ui.info(f"Unlock later with: torsocks ssh root@{onion_address}")
-        return onion_address
+        return self.install_tor_files(
+            root,
+            (
+                (source_dir / "install", root / "etc/initcpio/install/tor", "0644"),
+                (source_dir / "hook", root / "etc/initcpio/hooks/tor", "0644"),
+                (source_dir / "torrc", root / keygen.TORRC_STAGING_PATH, "0644"),
+            ),
+        )
 
-    def register_encrypted_root(self, plan: ImagePlan, session: ImageSession, root: Path) -> None:
+    def register_encrypted_root(
+        self, plan: ImagePlan, session: image_session.ImageSession, root: Path
+    ) -> None:
         fstab_path = root / "etc/fstab"
         fstab_line = (
             f"UUID={session.root_partition_uuid}  / {plan.root_filesystem}"
@@ -61,8 +57,6 @@ class MkinitcpioBackend(InitramfsBackend):
         ui.info(f"Content of {crypttab_path}:{crypttab_path.read_text()}")
 
     def configure_initramfs(self, plan: ImagePlan, root: Path) -> None:
-        # Concerning mkinitcpio warnings, see
-        # https://gist.github.com/imrvelj/c65cd5ca7f5505a65e59204f5a3f7a6d
         mkinitcpio_path = root / "etc/mkinitcpio.conf"
         ui.info(f"Configuring {mkinitcpio_path}...")
         additional_modules = catalog.mkinitcpio_modules_by_rpi().get(plan.raspberry_pi_version)
@@ -81,13 +75,15 @@ class MkinitcpioBackend(InitramfsBackend):
         )
         ui.info(f"Content of {mkinitcpio_path}:{mkinitcpio_path.read_text()}")
         ui.info("Generating mkinitcpio...")
-        chroot_bash(root, "ssh-keygen -A\nmkinitcpio -vP")
+        image_session.chroot_bash(root, "ssh-keygen -A\nmkinitcpio -vP")
 
     def host_public_keys(self, root: Path) -> list[str]:
         paths = (root / f"etc/ssh/ssh_host_{kind}_key.pub" for kind in DROPBEAR_KEY_TYPES)
         return [path.read_text().strip() for path in paths if path.is_file()]
 
-    def configure_bootloader(self, plan: ImagePlan, session: ImageSession, root: Path) -> None:
+    def configure_bootloader(
+        self, plan: ImagePlan, session: image_session.ImageSession, root: Path
+    ) -> None:
         cryptdevice = (
             f"cryptdevice=UUID={session.root_partition_uuid}:{session.root_mapper_name} "
             f"root={session.root_mapper_path}"
@@ -102,21 +98,15 @@ class MkinitcpioBackend(InitramfsBackend):
                 'rw rootwait smsc95xx.macaddr="${usbethaddr}"',
                 f"setenv bootargs console=ttyS1,115200 console=tty0 "
                 f"ip=::::{hostname}:eth0:dhcp {cryptdevice} rw rootwait "
-                # Concerning issues with network adapter names, see
-                # https://forum.iobroker.net/topic/40542/raspberry-pi4-kein-eth0-mehr/16
                 'smsc95xx.macaddr="${usbethaddr}" net.ifnames=0 biosdevname=0',
                 boot_txt_path,
             )
             ui.info(f"Content of {boot_txt_path}:{boot_txt_path.read_text()}")
             ui.info("Generating...")
-            chroot_bash(root, "cd /boot/ && ./mkscr || exit 1")
+            image_session.chroot_bash(root, "cd /boot/ && ./mkscr || exit 1")
         else:
             cmdline_txt_path = session.boot_mount_path / "cmdline.txt"
             ui.info(f"Configuring {cmdline_txt_path}...")
-            # Firmware-boot boards (e.g. RPi4 cmdline.txt) need the same early
-            # networking as the boot.txt branch, or the initramfs netconf hook
-            # brings up no interface and remote unlock (dropbear + tor) is
-            # unreachable — the onion never even publishes.
             hostname = (root / "etc/hostname").read_text().strip()
             fsutil.replace_in_file(
                 "root=/dev/mmcblk0p2",

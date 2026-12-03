@@ -1,12 +1,10 @@
-"""Raspberry-Pi-specific configuration of a freshly transferred image."""
-
 from pathlib import Path
 
-from lim import device as device_module
-from lim import fsutil, runner, ui
-from lim.errors import LimError
-from lim.image.encryption import configure_encryption
+from lim.core import device as device_module
+from lim.core import fsutil, runner, ui
+from lim.core.errors import LimError
 from lim.image.plan import ImagePlan
+from lim.image.security.encryption import configure_encryption
 from lim.image.session import ImageSession, chroot_bash, install_packages
 
 ADMINISTRATOR_USERNAME = "administrator"
@@ -49,16 +47,12 @@ def _ensure_image_mounted(session: ImageSession) -> None:
         session.decrypt_root()
         session.mount_partitions()
     if session.boot_partition_uuid is None:
-        # Partitions were mounted by an earlier run; fetch what mount_partitions
-        # would have provided so fstab/crypttab never see a None UUID.
         session.read_partition_uuids()
 
 
 def _seed_boot_uuid(session: ImageSession) -> None:
     fstab_path = session.root_mount_path / "etc/fstab"
     if "/dev/mmcblk0p1" not in fstab_path.read_text():
-        # PARTUUID=/LABEL= based images (e.g. RetroPie, Manjaro ARM) have
-        # nothing to seed — that is a valid state, not an error.
         ui.info(f"{fstab_path} does not reference /dev/mmcblk0p1. Skipping UUID seeding.")
         return
     ui.info(f"Seeding UUID to {fstab_path} to avoid path conflicts...")
@@ -67,7 +61,6 @@ def _seed_boot_uuid(session: ImageSession) -> None:
 
 
 def _select_target_user(root: Path) -> tuple[str, str]:
-    """Return (default username, target username), renaming the home on request."""
     target_home_path = root / "home"
     home_entries = sorted(path.name for path in target_home_path.iterdir())
     if not home_entries:
@@ -154,7 +147,6 @@ def _run_retropie_procedures(session: ImageSession, public_key_path: str) -> Non
 
 
 def _configure_users_and_keys(session: ImageSession) -> tuple[str, Path]:
-    """Handle user rename, sudo rights and SSH key; return (public key path, authorized_keys)."""
     root = session.root_mount_path
     ui.info("Define target paths...")
     default_username, target_username = _select_target_user(root)

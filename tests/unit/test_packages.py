@@ -1,7 +1,7 @@
 import pytest
 
 from lim import config, packages
-from lim.errors import LimError
+from lim.core.errors import LimError
 
 
 @pytest.fixture

@@ -1,17 +1,15 @@
-"""Command line interface: `lim --type <command>`."""
-
 import argparse
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from lim import system, ui
+from lim.core import system, ui
+from lim.core.errors import LimError
 from lim.data import crypt, sync
-from lim.errors import LimError
 from lim.image import backup, chroot
 from lim.image import setup as image_setup
-from lim.image import unlock as image_unlock
 from lim.image import wizard as image_wizard
+from lim.image.security import unlock as image_unlock
 from lim.storage import raid1, single_drive
 
 
@@ -126,13 +124,13 @@ def build_parser() -> argparse.ArgumentParser:
     ]
     parser = argparse.ArgumentParser(
         prog="lim",
-        description="Linux Image Manager — manages Linux images and encrypted storage.",
+        description="Linux Image Manager: manages Linux images and encrypted storage.",
         epilog="\n".join(epilog_lines),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument(
         "--type",
-        default="guided",
+        default="guided",  # nocheck: clean.default-value -- optional CLI flag, documented default
         choices=list(COMMANDS.keys()),
         help="Command to execute (default: guided).",
     )

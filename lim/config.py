@@ -1,9 +1,3 @@
-"""Package and repository paths shared by all modules.
-
-Configuration and the image catalog ship inside the package so that
-wheel installs work; the encfs data store stays repository-relative.
-"""
-
 from pathlib import Path
 
 PACKAGE_ROOT = Path(__file__).resolve().parent

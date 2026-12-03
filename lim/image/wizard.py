@@ -1,26 +1,18 @@
-"""Guided setup: an encrypted, Tor-remote-unlockable Linux image on a device.
-
-All questions are asked up front (``_collect``); the build then runs unattended
-(``_execute``): pick a distribution and target block device (the internal SSD of
-a USB-booted Pi, or a spare stick to clone later), download the image, copy it
-into a LUKS container, create the login user, and bake the initramfs Tor onion
-unlock. Works for any distribution with an initramfs backend (Arch/Manjaro via
-mkinitcpio, Raspberry Pi OS/moode/RetroPie via initramfs-tools).
-"""
-
 import os
 import pwd
 import shlex
 from dataclasses import dataclass
 from pathlib import Path
 
-from lim import device as device_module
-from lim import ui
-from lim.errors import LimError
-from lim.image import choosers, crossarch, hostkeys, transfer, unlock
-from lim.image.encryption import configure_encryption
+from lim.core import device as device_module
+from lim.core import ui
+from lim.core.errors import LimError
+from lim.image import crossarch
+from lim.image.acquire import choosers, transfer
 from lim.image.initramfs import get_backend
 from lim.image.plan import ImagePlan
+from lim.image.security import hostkeys, unlock
+from lim.image.security.encryption import configure_encryption
 from lim.image.session import ImageSession, chroot_bash
 
 
@@ -43,8 +35,9 @@ def _intro() -> None:
 
 
 def _prepare_image_folder(plan: ImagePlan) -> str:
-    """Cache downloads under the invoking (sudo) user's home; return that user."""
-    host_user = os.environ.get("SUDO_USER") or "root"
+    host_user = (
+        os.environ.get("SUDO_USER") or "root"  # nocheck: clean.default-value -- not run via sudo
+    )
     try:
         home = Path(pwd.getpwnam(host_user).pw_dir)
     except KeyError:
@@ -77,20 +70,24 @@ def _ask_pubkey() -> Path:
 
 
 def _collect(plan: ImagePlan) -> _Answers | None:
-    """Ask everything up front so ``_execute`` can run without prompts."""
     _intro()
     if not ui.confirm("Continue?"):
         return None
     choosers.choose_linux_image(plan)
-    plan.root_filesystem = plan.root_filesystem or "ext4"
+    plan.root_filesystem = (
+        plan.root_filesystem or "ext4"  # nocheck: clean.default-value -- wizard formats ext4
+    )
     device = _select_target()
     hostname = ui.ask("Hostname for the system:").strip()
-    login_user = ui.ask("Login username to create on the system (default pi):").strip() or "pi"
+    login_user = (
+        ui.ask("Login username to create on the system (default pi):").strip()
+        or "pi"  # nocheck: clean.default-value -- prompt advertises pi
+    )
     login_password = ui.ask(f"Login password for {login_user} (empty for key-only login):")
     pubkey = _ask_pubkey()
     host_user = _prepare_image_folder(plan)
-    crossarch.ensure_ready()  # may install qemu; done here, before the erase in _execute
-    ui.success("All questions answered — the build now runs unattended.")
+    crossarch.ensure_ready()
+    ui.success("All questions answered: the build now runs unattended.")
     return _Answers(host_user, device, pubkey, hostname, login_user, login_password)
 
 
@@ -101,21 +98,14 @@ def _build_authorized_keys(session: ImageSession, pubkey: Path) -> Path:
 
 
 def _apply_system_config(session: ImageSession, hostname: str) -> str:
-    """Write the hostname and enable the post-boot SSH server; return the hostname."""
     root = session.root_mount_path
     if hostname:
         (root / "etc/hostname").write_text(hostname + "\n")
-    # RPi OS enables sshd on first boot when this marker exists on the boot fs.
     (session.boot_mount_path / "ssh").write_text("")
     return (root / "etc/hostname").read_text().strip()
 
 
 def _configure_login_user(session: ImageSession, user: str, password: str, pubkey: Path) -> None:
-    """Rename a stock default user to the chosen one (or create it); add sudo + key.
-
-    Renaming pi/alarm reuses the account (uid, sudoers) and leaves no lingering
-    default; a fresh useradd covers images without one (e.g. RPi OS Bookworm).
-    """
     key = shlex.quote(pubkey.read_text().strip())
     ui.info(f"Configuring login user {user}...")
     script = f"""\
@@ -142,7 +132,7 @@ chown -R "$target:$target" "/home/$target/.ssh"
 
 
 def _record_name(hostname: str) -> str:
-    return hostname or "device"
+    return hostname or "device"  # nocheck: clean.default-value -- an empty /etc/hostname is allowed
 
 
 def _pin_host_keys(

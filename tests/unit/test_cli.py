@@ -1,8 +1,9 @@
 import pytest
 
-from lim import cli, system
+from lim import cli
 from lim.cli import Command
-from lim.errors import LimError
+from lim.core import system
+from lim.core.errors import LimError
 
 
 @pytest.fixture(autouse=True)

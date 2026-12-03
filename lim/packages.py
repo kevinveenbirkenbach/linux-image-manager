@@ -1,11 +1,8 @@
-"""Reads package collections from configuration/packages/."""
-
 from lim import config
-from lim.errors import LimError
+from lim.core.errors import LimError
 
 
 def get_packages(*collections: str) -> list[str]:
-    """Package names from the given collections, comments stripped."""
     names: list[str] = []
     for collection in collections:
         path = config.PACKAGE_PATH / f"{collection}.txt"
