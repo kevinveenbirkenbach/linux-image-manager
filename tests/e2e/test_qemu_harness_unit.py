@@ -171,6 +171,10 @@ class TestOrchestratorGlue:
     def test_choose_accel_falls_back_to_tcg_for_foreign_arch(self):
         assert harness.choose_accel("riscv64") == "tcg"
 
+    def test_choose_accel_falls_back_to_tcg_without_kvm_access(self, monkeypatch):
+        monkeypatch.setattr(harness.os, "access", lambda _path, _mode: False)
+        assert harness.choose_accel(harness.DEFAULT_ARCH) == "tcg"
+
 
 class TestChutneyParsing:
     def test_parse_socks_port_picks_first_nonzero(self, tmp_path):

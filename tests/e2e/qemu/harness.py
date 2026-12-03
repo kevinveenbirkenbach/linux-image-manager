@@ -58,7 +58,7 @@ _PIN_DISTRIBUTION = {"arch": "arch", "debian": "raspios"}
 
 def choose_accel(arch: str) -> str:
     host = "x86_64" if platform.machine() in ("x86_64", "AMD64") else platform.machine()
-    if arch == host and Path("/dev/kvm").exists():
+    if arch == host and os.access("/dev/kvm", os.R_OK | os.W_OK):
         return "kvm"
     return "tcg"
 
