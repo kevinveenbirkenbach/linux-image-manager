@@ -51,7 +51,7 @@ def _free_port() -> int:
         return sock.getsockname()[1]
 
 
-_BUILD_SCRIPT = {"arch": "build/arch.sh", "debian": "build/debian.sh"}
+_BUILD_SCRIPT = {"arch": "scripts/arch.sh", "debian": "scripts/debian.sh"}
 _UNLOCK_COMMAND = {"arch": "", "debian": "cryptroot-unlock"}
 _PIN_DISTRIBUTION = {"arch": "arch", "debian": "raspios"}
 

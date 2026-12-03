@@ -1,3 +1,4 @@
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -129,11 +130,16 @@ class TestBuildSources:
     def test_real_initcpio_source_directory_exists(self):
         assert (lim_config.CONFIGURATION_PATH / "initcpio" / "hook").is_file()
 
-    def test_harness_maps_os_family_to_script_and_unlock_command(self):
-        assert harness._BUILD_SCRIPT["debian"] == "build/debian.sh"
-        assert harness._BUILD_SCRIPT["arch"] == "build/arch.sh"
-        assert harness._UNLOCK_COMMAND["debian"] == "cryptroot-unlock"
-        assert harness._UNLOCK_COMMAND["arch"] == ""
+    def test_every_os_family_maps_to_a_tracked_build_script(self):
+        qemu_dir = Path(harness.__file__).resolve().parent
+        tracked = subprocess.run(
+            ["git", "ls-files", "--error-unmatch", *harness._BUILD_SCRIPT.values()],
+            cwd=qemu_dir,
+            check=False,
+            capture_output=True,
+        )
+        assert set(harness._BUILD_SCRIPT) == set(harness._UNLOCK_COMMAND)
+        assert tracked.returncode == 0, tracked.stderr.decode()
 
     def test_real_initramfs_tools_source_directory_exists(self):
         hook = lim_config.CONFIGURATION_PATH / "initramfs-tools" / "premount"
