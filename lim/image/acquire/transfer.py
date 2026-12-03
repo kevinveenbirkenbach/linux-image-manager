@@ -110,12 +110,20 @@ def transfer_arch_image(plan: ImagePlan, session: ImageSession) -> None:
         ["bsdtar", "-xpf", str(plan.image_path), "-C", str(session.root_mount_path)],
         sudo=True,
     )
+    drop_stock_host_keys(session.root_mount_path)
     runner.sync_disks()
 
     ui.info("Boot files will be transfered to device...")
     boot_source = session.root_mount_path / "boot"
     for entry in sorted(boot_source.iterdir()):
         runner.run(["mv", "-v", str(entry), str(session.boot_mount_path)], sudo=True)
+
+
+def drop_stock_host_keys(root: Path) -> None:
+    stock_keys = [str(key) for key in sorted((root / "etc/ssh").glob("ssh_host_*"))]
+    if stock_keys:
+        ui.info("Removing the SSH host keys shipped in the image...")
+        runner.run(["rm", "-f", "--", *stock_keys], sudo=True)
 
 
 def _create_encrypted_layout(plan: ImagePlan, session: ImageSession) -> None:
@@ -177,6 +185,7 @@ def transfer_disk_image(plan: ImagePlan, session: ImageSession) -> None:
 
         ui.info("Copying the root filesystem into the encrypted container...")
         _copy_tree(str(source_root), str(session.root_mount_path), ["-aHAX"])
+        drop_stock_host_keys(session.root_mount_path)
         ui.info("Copying the boot partition...")
         _copy_tree(str(source_boot), str(session.boot_mount_path), ["-a"])
         runner.sync_disks()

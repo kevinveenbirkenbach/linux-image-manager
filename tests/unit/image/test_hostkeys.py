@@ -2,6 +2,7 @@ import os
 import pwd
 
 from lim.image import wizard
+from lim.image.acquire import transfer
 from lim.image.initramfs import mkinitcpio
 from lim.image.initramfs.initramfs_tools import InitramfsToolsBackend
 from lim.image.initramfs.mkinitcpio import MkinitcpioBackend
@@ -86,3 +87,19 @@ class TestBackendHostKeys:
         fake_runner.outputs = {"dropbearkey": f"Public key portion is:\n{RSA}\nFingerprint: x"}
         assert InitramfsToolsBackend().host_public_keys(tmp_path) == [RSA]
         assert fake_runner.find("chroot", "dropbearkey", "/etc/dropbear/initramfs/")
+
+
+class TestStockHostKeys:
+    def test_host_keys_shipped_in_the_image_are_removed(self, tmp_path, fake_runner):
+        ssh = tmp_path / "etc/ssh"
+        ssh.mkdir(parents=True)
+        (ssh / "ssh_host_ecdsa_key").write_text("stock")
+        (ssh / "ssh_host_ecdsa_key.pub").write_text(ECDSA)
+        (ssh / "sshd_config").write_text("")
+        transfer.drop_stock_host_keys(tmp_path)
+        assert fake_runner.find("rm", str(ssh / "ssh_host_ecdsa_key"), "ssh_host_ecdsa_key.pub")
+        assert not fake_runner.find("rm", "sshd_config")
+
+    def test_image_without_host_keys_needs_no_removal(self, tmp_path, fake_runner):
+        transfer.drop_stock_host_keys(tmp_path)
+        assert fake_runner.calls == []

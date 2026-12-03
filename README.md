@@ -106,9 +106,10 @@ tests/bot/            # tests of the update bot
 
 ## Automatic Updates 🤖
 
-- **Dependabot** bumps the GitHub Actions and Python dependencies weekly.
+- **Dependabot** bumps the GitHub Actions weekly and opens Python security updates; PyYAML is an open version range, so new releases need no bump.
 - **refresh-pins** (weekly) moves *lim/pins.yml* to the newest upstream release of moOde, RetroPie, Manjaro ARM and the RetroFlag shutdown script, with their sha256 digests, and raises the Arch Linux ARM signature floors after verifying the new signature.
 - **auto-merge** squash-merges these bot pull requests once the *tests* workflow passes on their exact head.
+- Trust: this is a deliberate maintainer decision. A new upstream release or RetroFlag script reaches the default branch without a human review; the sha256 pins then guarantee that every user gets exactly the content upstream published, and the RetroFlag script is only copied into the image, never run on the build host. Releases are cut by the maintainer after a security audit of the merged pins.
 - CI runs the newest Python 3, and the QEMU test builds Debian *stable*; the runner image stays pinned.
 - Still pinned by hand, as their upstreams publish no machine-readable releases: TorBox, Android-x86, Manjaro Architect, and new Manjaro GNOME versions. Raspberry Pi OS always downloads the upstream *latest* image.
 

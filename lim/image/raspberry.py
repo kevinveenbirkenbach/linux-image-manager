@@ -147,7 +147,7 @@ def _run_retropie_procedures(session: ImageSession, public_key_path: str) -> Non
     retroflag.install_shutdown_script(session)
 
 
-def _configure_users_and_keys(session: ImageSession) -> tuple[str, Path]:
+def _configure_users_and_keys(session: ImageSession, *, key_required: bool) -> tuple[str, Path]:
     root = session.root_mount_path
     ui.info("Define target paths...")
     default_username, target_username = _select_target_user(root)
@@ -163,6 +163,11 @@ def _configure_users_and_keys(session: ImageSession) -> tuple[str, Path]:
     )
     if public_key_path:
         configure_ssh_key(public_key_path, root, target_user_ssh_folder, target_authorized_keys)
+    elif key_required:
+        raise LimError(
+            "The encrypted system is unlocked over SSH, so it needs your public key; "
+            "run again and enter its path."
+        )
     else:
         ui.info("Skipped SSH-key copying..")
 
@@ -198,7 +203,9 @@ def configure_raspberry_image(plan: ImagePlan, session: ImageSession) -> None:
     root = session.root_mount_path
     _seed_boot_uuid(session)
 
-    public_key_path, target_authorized_keys = _configure_users_and_keys(session)
+    public_key_path, target_authorized_keys = _configure_users_and_keys(
+        session, key_required=plan.encrypt_system
+    )
 
     _configure_hostname(root)
 

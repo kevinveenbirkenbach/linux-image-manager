@@ -99,6 +99,17 @@ class TestChangePasswords:
         assert fake_runner.calls == []
 
 
+class TestUsersAndKeys:
+    def test_encrypted_system_without_a_key_stops_before_the_target_is_touched(
+        self, session, answers, fake_runner, monkeypatch
+    ):
+        monkeypatch.setattr(raspberry, "_select_target_user", lambda _root: ("pi", "pi"))
+        answers("n", "")
+        with pytest.raises(LimError, match="public key"):
+            raspberry._configure_users_and_keys(session, key_required=True)
+        assert fake_runner.calls == []
+
+
 class TestRetroFlag:
     PINNED = "print('safe shutdown')\n"
     URL = "https://raw.example/SafeShutdown_gpi.py"
@@ -115,14 +126,23 @@ class TestRetroFlag:
         )
         return session.working_folder / "SafeShutdown.py"
 
-    def test_verified_script_is_installed_without_remote_code(self, session, pinned, fake_runner):
+    def test_verified_script_is_copied_into_the_image(self, session, pinned, fake_runner):
         pinned.write_text(self.PINNED)
         retroflag.install_shutdown_script(session)
         assert fake_runner.find("wget", self.URL)
-        script = next(text for _, cmd, text in fake_runner.calls if cmd[0] == "chroot" and text)
-        assert "print('safe shutdown')" in script
-        assert "| bash" not in script
-        assert "reboot" not in script
+        target = session.root_mount_path / retroflag.TARGET.lstrip("/")
+        assert fake_runner.find("install", str(pinned), str(target))
+
+    def test_script_content_never_reaches_a_shell(self, session, pinned, monkeypatch, fake_runner):
+        content = "print('safe shutdown')\nLIM_RETROFLAG_EOF\ntouch /build-host-marker\n"
+        pinned.write_text(content)
+        digest = hashlib.sha256(content.encode()).hexdigest()
+        monkeypatch.setattr(
+            retroflag.catalog, "retroflag_script", lambda: {"url": self.URL, "sha256": digest}
+        )
+        retroflag.install_shutdown_script(session)
+        shell_input = "".join(text for _, _, text in fake_runner.calls if text)
+        assert "build-host-marker" not in shell_input
 
     def test_tampered_script_never_reaches_the_image(self, session, pinned, fake_runner):
         pinned.write_text("import os; os.system('reboot')\n")
