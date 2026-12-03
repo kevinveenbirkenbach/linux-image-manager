@@ -6,6 +6,7 @@ from lim.image.initramfs import get_backend, keygen, mkinitcpio
 from lim.image.initramfs.initramfs_tools import InitramfsToolsBackend
 from lim.image.initramfs.mkinitcpio import MkinitcpioBackend
 from lim.image.plan import ImagePlan
+from lim.image.security import encryption
 from lim.image.session import ImageSession
 
 MAPPER = "cryptroot"
@@ -168,3 +169,73 @@ class TestInitramfsToolsBackend:
             if text and "apt-get install" in text and "tor busybox" in text
         ]
         assert len(apt) == 1
+
+    def test_initramfs_is_generated_root_only(self, tmp_path, debian_plan, fake_runner):
+        conf = tmp_path / "etc/initramfs-tools/initramfs.conf"
+        conf.parent.mkdir(parents=True)
+        conf.write_text("MODULES=most\nUMASK=0022\n")
+
+        InitramfsToolsBackend().configure_initramfs(debian_plan, tmp_path)
+
+        assert conf.read_text().splitlines()[-1] == "UMASK=0077"
+        scripts = [text for _, _, text in fake_runner.calls if text and "update-initramfs" in text]
+        assert len(scripts) == 1
+
+
+class TestBootPartitionMount:
+    def _encrypt(self, monkeypatch, tmp_path, plan, fstab_text):
+        root = tmp_path / "root"
+        (root / "etc").mkdir(parents=True)
+        (root / "etc/fstab").write_text(fstab_text)
+        session = _session(tmp_path)
+        session.root_mount_path = root
+        backend = get_backend(plan.distribution)
+        for step in ("install_authorized_key", "configure_initramfs", "configure_bootloader"):
+            monkeypatch.setattr(backend, step, lambda *_args: None)
+        monkeypatch.setattr(backend, "install_tor_unlock", lambda *_args: "x.onion")
+        monkeypatch.setattr(encryption, "get_backend", lambda _distribution: backend)
+        encryption.configure_encryption(plan, session, tmp_path / "authorized_keys")
+        return (root / "etc/fstab").read_text().splitlines()
+
+    @pytest.mark.usefixtures("fake_runner")
+    def test_raspios_firmware_mount_is_root_only(self, monkeypatch, tmp_path, debian_plan):
+        lines = self._encrypt(
+            monkeypatch,
+            tmp_path,
+            debian_plan,
+            "proc  /proc  proc  defaults  0  0\n"
+            "PARTUUID=abcd-01  /boot/firmware  vfat  defaults,umask=0022  0  2\n",
+        )
+        assert "PARTUUID=abcd-01  /boot/firmware  vfat  defaults,fmask=0177,dmask=0077  0  2" in (
+            lines
+        )
+        assert "proc  /proc  proc  defaults  0  0" in lines
+
+    @pytest.mark.usefixtures("fake_runner")
+    def test_arch_boot_mount_is_root_only(self, monkeypatch, tmp_path, plan):
+        lines = self._encrypt(
+            monkeypatch,
+            tmp_path,
+            plan,
+            "# <file system> <dir> <type> <options> <dump> <pass>\n"
+            "UUID=B00T  /boot  vfat  defaults  0  0\n",
+        )
+        assert "UUID=B00T  /boot  vfat  defaults,fmask=0177,dmask=0077  0  0" in lines
+        assert "# <file system> <dir> <type> <options> <dump> <pass>" in lines
+
+    def test_restriction_is_idempotent(self, tmp_path):
+        fstab = tmp_path / "fstab"
+        fstab.write_text("UUID=B00T  /boot  vfat  defaults,fmask=0177,dmask=0077  0  0\n")
+        encryption.restrict_boot_mount(fstab)
+        assert fstab.read_text() == (
+            "UUID=B00T  /boot  vfat  defaults,fmask=0177,dmask=0077  0  0\n"
+        )
+
+    def test_non_vfat_and_lookalike_mounts_are_untouched(self, tmp_path):
+        fstab = tmp_path / "fstab"
+        original = (
+            "/dev/sda3  /bootstrap  vfat  defaults  0  0\n/dev/sda1  /boot  ext4  defaults  0  2\n"
+        )
+        fstab.write_text(original)
+        encryption.restrict_boot_mount(fstab)
+        assert fstab.read_text() == original

@@ -10,6 +10,8 @@ from lim.image.session import ImageSession, chroot_bash, install_packages
 
 _NTP_SERVER_IP = "162.159.200.123"
 _DROPBEAR_KEY_DIRS = ("etc/dropbear/initramfs", "etc/dropbear-initramfs")
+INITRAMFS_CONF_PATH = "etc/initramfs-tools/initramfs.conf"
+INITRAMFS_UMASK_LINE = "UMASK=0077"
 
 
 class InitramfsToolsBackend(InitramfsBackend):
@@ -66,6 +68,7 @@ class InitramfsToolsBackend(InitramfsBackend):
         fsutil.ensure_line_in_file(crypttab_line, crypttab_path)
 
     def configure_initramfs(self, _plan: ImagePlan, root: Path) -> None:
+        fsutil.ensure_line_in_file(INITRAMFS_UMASK_LINE, root / INITRAMFS_CONF_PATH)
         ui.info("Regenerating the Debian initramfs (update-initramfs)...")
         chroot_bash(
             root,

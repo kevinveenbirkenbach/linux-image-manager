@@ -20,6 +20,7 @@ def run_backup() -> None:
     ui.ask('Please confirm by pushing "Enter". To cancel use "Ctrl + C"')
 
     ui.info("Imagetransfer starts. This can take a while...")
+    runner.run(["install", "-m", "0600", "/dev/null", output_file], sudo=True)
     runner.run(
         ["dd", f"if={device.path}", f"of={output_file}", "bs=1M", "status=progress"],
         sudo=True,

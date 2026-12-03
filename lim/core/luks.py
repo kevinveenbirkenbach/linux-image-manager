@@ -25,11 +25,12 @@ def create_luks_key_and_update_crypttab(
     crypttab_path: Path,
 ) -> None:
     ui.info("Creating luks-key-directory...")
-    key_directory.mkdir(parents=True, exist_ok=True)
+    runner.run(["install", "-d", "-m", "0700", str(key_directory)], sudo=True)
     secret_key_path = key_directory / f"{mapper_name}.keyfile"
     ui.info(f"Generate secret key under: {secret_key_path}")
     if secret_key_path.exists():
         ui.warning("File already exists. Overwriting!")
+    runner.run(["install", "-m", "0600", "/dev/null", str(secret_key_path)], sudo=True)
     runner.run(
         ["dd", "if=/dev/urandom", f"of={secret_key_path}", "bs=512", "count=8"],
         sudo=True,

@@ -56,3 +56,25 @@ def test_create_luks_key_and_update_crypttab(tmp_path, fake_runner):
         crypttab_path=crypttab,
     )
     assert crypttab.read_text().splitlines().count(expected_entry) == 1
+
+
+def test_keyfile_is_created_root_only_before_the_key_is_written(tmp_path, fake_runner):
+    fake_runner.outputs["luksDump"] = LUKS_DUMP
+    key_dir = tmp_path / "luks-keys"
+    keyfile = key_dir / "encrypteddrive-sda.keyfile"
+
+    luks.create_luks_key_and_update_crypttab(
+        "encrypteddrive-sda",
+        "/dev/sda1",
+        key_directory=key_dir,
+        crypttab_path=tmp_path / "crypttab",
+    )
+
+    commands = fake_runner.commands()
+    create_dir = ["install", "-d", "-m", "0700", str(key_dir)]
+    create_key = ["install", "-m", "0600", "/dev/null", str(keyfile)]
+    write_key = fake_runner.find("dd", "if=/dev/urandom", f"of={keyfile}")[0]
+    assert commands.index(create_dir) < commands.index(create_key) < commands.index(write_key)
+    assert (create_dir, True) in fake_runner.sudo_log
+    assert (create_key, True) in fake_runner.sudo_log
+    assert not key_dir.exists()

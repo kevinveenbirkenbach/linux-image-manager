@@ -6,6 +6,41 @@ from lim.image.initramfs import get_backend
 from lim.image.plan import ImagePlan
 from lim.image.session import ImageSession, install_packages
 
+BOOT_MASK_OPTIONS = ("fmask=0177", "dmask=0077")
+_MASK_OPTION_PREFIXES = ("umask=", "fmask=", "dmask=")
+_OPTIONS_FIELD = 3
+
+
+def _is_vfat_boot_entry(fields: list[str]) -> bool:
+    mount_point = fields[1]
+    return fields[2] == "vfat" and (mount_point == "/boot" or mount_point.startswith("/boot/"))
+
+
+def restrict_boot_mount(fstab_path: Path) -> None:
+    lines = fstab_path.read_text().splitlines()
+    restricted = False
+    for index, line in enumerate(lines):
+        fields = line.split()
+        if (
+            line.lstrip().startswith("#")
+            or len(fields) <= _OPTIONS_FIELD
+            or not _is_vfat_boot_entry(fields)
+        ):
+            continue
+        options = [
+            option
+            for option in fields[_OPTIONS_FIELD].split(",")
+            if not option.startswith(_MASK_OPTION_PREFIXES)
+        ]
+        fields[_OPTIONS_FIELD] = ",".join([*options, *BOOT_MASK_OPTIONS])
+        lines[index] = "  ".join(fields)
+        restricted = True
+    if not restricted:
+        ui.warning(f"{fstab_path} mounts no vfat /boot partition; nothing to restrict.")
+        return
+    ui.info(f"Restricting the boot partition mount to root in {fstab_path}...")
+    fstab_path.write_text("".join(f"{line}\n" for line in lines))
+
 
 def configure_encryption(
     plan: ImagePlan, session: ImageSession, authorized_keys: Path
@@ -27,6 +62,7 @@ def configure_encryption(
         onion_address = backend.install_tor_unlock(plan, root)
 
     backend.register_encrypted_root(plan, session, root)
+    restrict_boot_mount(root / "etc/fstab")
     backend.configure_initramfs(plan, root)
     backend.configure_bootloader(plan, session, root)
     return onion_address
