@@ -51,6 +51,6 @@ jobs:
     steps:
       - *checkout
       - *python
-      - run: sudo apt-get update && sudo apt-get install -y qemu-system-x86 debootstrap cryptsetup
+      - run: sudo apt-get update && sudo apt-get install -y qemu-system-x86 debootstrap cryptsetup tor
       - *pytest
       - run: make test-qemu-debian PYTHON=python
