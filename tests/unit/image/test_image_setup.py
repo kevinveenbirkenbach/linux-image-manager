@@ -1,7 +1,8 @@
 import pytest
 
+from lim import catalog
 from lim.core.errors import LimError
-from lim.image import raspberry
+from lim.image import raspberry, setup
 from lim.image.acquire import choosers, transfer
 from lim.image.plan import ImagePlan
 from lim.image.session import install_packages
@@ -19,6 +20,10 @@ class TestDistributionChoosers:
         assert plan.image_name == "ArchLinuxARM-rpi-aarch64-latest.tar.gz"
         assert plan.luks_memory_cost == "256000"
         assert plan.raspberry_pi_version == "4"
+        assert (
+            plan.signing_key_fingerprint
+            == (catalog.arch_rpi_images()["4"]["signing_key_fingerprint"])
+        )
         assert plan.download_url == (
             "http://os.archlinuxarm.org/os/ArchLinuxARM-rpi-aarch64-latest.tar.gz"
         )
@@ -74,6 +79,20 @@ class TestDistributionChoosers:
         answers("arch", "1")
         choosers.choose_linux_image(plan)
         assert plan.distribution == "arch"
+
+
+class TestImageFlowVerification:
+    def test_unverifiable_image_aborts_by_default(self, tmp_path, plan, answers, fake_runner):
+        plan.image_folder = tmp_path
+        answers("windows", "local.iso", "")
+        with pytest.raises(LimError, match="cannot be verified"):
+            setup._choose_and_verify_image(plan)
+
+    def test_confirmed_unverifiable_image_continues(self, tmp_path, plan, answers, fake_runner):
+        plan.image_folder = tmp_path
+        answers("windows", "local.iso", "y")
+        setup._choose_and_verify_image(plan)
+        assert plan.verification_waived is True
 
 
 class TestPartitionInput:

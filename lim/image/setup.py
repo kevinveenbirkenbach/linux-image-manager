@@ -51,13 +51,8 @@ def _choose_and_verify_image(plan: ImagePlan) -> None:
     else:
         choosers.choose_local_image(plan)
 
-    ui.info("Verifying image...")
-    ui.info("Verifying checksum...")
-    if plan.image_checksum is None and plan.download_url is not None:
-        plan.image_checksum = verify.resolve_checksum(plan.download_url)
-    verify.verify_checksum(plan.image_path, plan.image_checksum)
-    if plan.download_url is not None:
-        verify.verify_signature(plan.download_url, plan.image_path, plan.image_folder)
+    verify.confirm_unverified(plan)
+    verify.verify_image(plan)
 
 
 def run_setup() -> None:

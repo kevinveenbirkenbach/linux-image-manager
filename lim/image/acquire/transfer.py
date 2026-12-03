@@ -8,6 +8,11 @@ from lim.image.acquire import loopimg
 from lim.image.plan import DEFAULT_BOOT_SIZE, ImagePlan
 from lim.image.session import ImageSession
 
+MKFS_FORCE_FLAG_BY_FILESYSTEM = {
+    "btrfs": "-f",
+    "ext4": "-F",
+}
+
 
 def download_image(plan: ImagePlan, *, force_prompt: bool) -> None:
     if force_prompt and ui.confirm("Should the image download be forced?"):
@@ -72,6 +77,13 @@ def _luks_format_root(plan: ImagePlan, session: ImageSession) -> None:
     runner.run([*luks_format, session.root_partition_path], sudo=True)
 
 
+def format_root(plan: ImagePlan, session: ImageSession) -> None:
+    force_flag = MKFS_FORCE_FLAG_BY_FILESYSTEM.get(plan.root_filesystem)
+    if force_flag is None:
+        raise LimError(f'Root filesystem "{plan.root_filesystem}" isn\'t supported.')
+    runner.run([f"mkfs.{plan.root_filesystem}", force_flag, session.root_mapper_path], sudo=True)
+
+
 def transfer_arch_image(plan: ImagePlan, session: ImageSession) -> None:
     boot_size = plan.boot_size or DEFAULT_BOOT_SIZE
     ui.info(f"The boot partition will be set to {boot_size}.")
@@ -90,7 +102,7 @@ def transfer_arch_image(plan: ImagePlan, session: ImageSession) -> None:
         session.decrypt_root()
 
     ui.info("Format root partition...")
-    runner.run([f"mkfs.{plan.root_filesystem}", "-f", session.root_mapper_path], sudo=True)
+    format_root(plan, session)
     session.mount_partitions()
 
     ui.info("Root files will be transfered to device...")
@@ -117,7 +129,7 @@ def _create_encrypted_layout(plan: ImagePlan, session: ImageSession) -> None:
     runner.run(["mkfs.vfat", session.boot_partition_path], sudo=True)
     _luks_format_root(plan, session)
     session.decrypt_root()
-    runner.run([f"mkfs.{plan.root_filesystem}", "-F", session.root_mapper_path], sudo=True)
+    format_root(plan, session)
     session.mount_partitions()
 
 

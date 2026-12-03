@@ -12,6 +12,8 @@ class ImagePlan:
     image_name: str | None = None
     source_url: str | None = None
     image_checksum: str | None = None
+    signing_key_fingerprint: str | None = None
+    verification_waived: bool = False
     boot_size: str = ""
     luks_memory_cost: str | None = None
     raspberry_pi_version: str | None = None

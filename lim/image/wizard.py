@@ -8,7 +8,7 @@ from lim.core import device as device_module
 from lim.core import ui
 from lim.core.errors import LimError
 from lim.image import crossarch
-from lim.image.acquire import choosers, transfer
+from lim.image.acquire import choosers, transfer, verify
 from lim.image.initramfs import get_backend
 from lim.image.plan import ImagePlan
 from lim.image.security import hostkeys, unlock
@@ -74,6 +74,7 @@ def _collect(plan: ImagePlan) -> _Answers | None:
     if not ui.confirm("Continue?"):
         return None
     choosers.choose_linux_image(plan)
+    verify.confirm_unverified(plan)
     plan.root_filesystem = (
         plan.root_filesystem or "ext4"  # nocheck: clean.default-value -- wizard formats ext4
     )
@@ -186,6 +187,7 @@ def _print_summary(answers: _Answers, hostname: str, onion: str | None) -> None:
 
 def _execute(plan: ImagePlan, answers: _Answers) -> None:
     transfer.download_image(plan, force_prompt=False)
+    verify.verify_image(plan)
     session = ImageSession(answers.device)
     authorized_keys = None
     try:
