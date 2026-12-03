@@ -3,11 +3,21 @@ from pathlib import Path
 from lim.core import device as device_module
 from lim.core import fsutil, runner, ui
 from lim.core.errors import LimError
+from lim.image.acquire.verify import verify_checksum
 from lim.image.plan import ImagePlan
 from lim.image.security.encryption import configure_encryption
 from lim.image.session import ImageSession, chroot_bash, install_packages
 
 ADMINISTRATOR_USERNAME = "administrator"
+RETROFLAG_SCRIPT_URL = (
+    "https://raw.githubusercontent.com/RetroFlag/retroflag-picase/"
+    "fb69441f66a94c68b8362e5f9e79ce9cc50a671d/SafeShutdown_gpi.py"
+)
+RETROFLAG_SCRIPT_SHA256 = "db1763202939248f3dfbe681b82fe75c96f9f417a6e5bc9ca95ea5cb936fa8bf"
+RETROFLAG_TARGET = "/opt/RetroFlag/SafeShutdown.py"
+RETROFLAG_RC_LINE = f"sudo python3 {RETROFLAG_TARGET} &"
+RETROFLAG_RC_SED = "s|^exit 0|" + RETROFLAG_RC_LINE.replace("&", r"\&") + r"\n&|"
+HEREDOC_END = "LIM_RETROFLAG_EOF"
 
 
 def configure_sudoers(root_mount_path: Path, username: str) -> None:
@@ -21,7 +31,9 @@ def configure_sudoers(root_mount_path: Path, username: str) -> None:
         raise LimError(f"Failed to create sudoers file for {username}: {exc}") from exc
 
 
-def configure_ssh_key(public_key_path: str, target_ssh_folder: Path, authorized_keys: Path) -> None:
+def configure_ssh_key(
+    public_key_path: str, root: Path, target_ssh_folder: Path, authorized_keys: Path
+) -> None:
     source = Path(public_key_path)
     if not source.is_file():
         raise LimError(
@@ -29,6 +41,7 @@ def configure_ssh_key(public_key_path: str, target_ssh_folder: Path, authorized_
             f'"{authorized_keys}" because it doesn\'t exist.'
         )
     ui.info("Copy ssh key to target...")
+    fsutil.refuse_symlinks(root, authorized_keys)
     target_ssh_folder.mkdir(parents=True, exist_ok=True)
     authorized_keys.write_text(source.read_text())
     ui.info(f"{authorized_keys} contains the following: {authorized_keys.read_text()}")
@@ -133,17 +146,34 @@ def _update_system(plan: ImagePlan, root: Path) -> None:
         )
 
 
+def _install_retroflag_shutdown(session: ImageSession) -> None:
+    script = session.working_folder / "SafeShutdown.py"
+    runner.run(
+        ["wget", "-q", "-O", str(script), RETROFLAG_SCRIPT_URL],
+        error_msg=f"Downloading {RETROFLAG_SCRIPT_URL} failed.",
+    )
+    verify_checksum(script, RETROFLAG_SCRIPT_SHA256)
+    content = script.read_text().rstrip("\n")
+    chroot_bash(
+        session.root_mount_path,
+        "apt-get update -y\n"
+        "apt-get install -y python3-gpiozero\n"
+        "install -d -m 0755 /opt/RetroFlag\n"
+        f"cat > {RETROFLAG_TARGET} <<'{HEREDOC_END}'\n{content}\n{HEREDOC_END}\n"
+        f"chmod 0755 {RETROFLAG_TARGET}\n"
+        f"grep -qF '{RETROFLAG_RC_LINE}' /etc/rc.local || "
+        f"sed -i -e '{RETROFLAG_RC_SED}' /etc/rc.local\n",
+        error_msg="The RetroFlag procedures failed.",
+    )
+
+
 def _run_retropie_procedures(session: ImageSession, public_key_path: str) -> None:
     if public_key_path:
         (session.boot_mount_path / "ssh").write_text("\n")
     if not ui.confirm("Should the RetroFlag specific procedures be executed?"):
         return
     ui.info("Executing RetroFlag specific procedures...")
-    chroot_bash(
-        session.root_mount_path,
-        'wget -O - "https://raw.githubusercontent.com/RetroFlag/'
-        'retroflag-picase/master/install_gpi.sh" | bash\n',
-    )
+    _install_retroflag_shutdown(session)
 
 
 def _configure_users_and_keys(session: ImageSession) -> tuple[str, Path]:
@@ -161,7 +191,7 @@ def _configure_users_and_keys(session: ImageSession) -> tuple[str, Path]:
         "Enter the path to the SSH key to be added to the image (default: none):"
     )
     if public_key_path:
-        configure_ssh_key(public_key_path, target_user_ssh_folder, target_authorized_keys)
+        configure_ssh_key(public_key_path, root, target_user_ssh_folder, target_authorized_keys)
     else:
         ui.info("Skipped SSH-key copying..")
 

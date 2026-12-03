@@ -27,6 +27,7 @@ def choose_arch(plan: ImagePlan) -> None:
     plan.image_name = entry["image"]
     plan.luks_memory_cost = entry["luks_memory_cost"]
     plan.signing_key_fingerprint = entry["signing_key_fingerprint"]
+    plan.signature_not_before = entry["signature_not_before"]
 
 
 def choose_manjaro(plan: ImagePlan) -> None:

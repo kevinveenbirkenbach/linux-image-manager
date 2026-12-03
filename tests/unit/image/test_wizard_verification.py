@@ -57,6 +57,22 @@ class TestGuidedImageVerification:
             wizard._collect(ImagePlan(encrypt_system=True, tor_unlock=True))
 
 
+class TestLoginPassword:
+    def test_empty_password_is_refused(self, answers):
+        answers("")
+        with pytest.raises(LimError, match="login password is required"):
+            wizard._ask_login_password("pi")
+
+    def test_mismatching_repeat_is_refused(self, answers):
+        answers("secret", "other")
+        with pytest.raises(LimError, match="didn't match"):
+            wizard._ask_login_password("pi")
+
+    def test_confirmed_password_is_returned(self, answers):
+        answers("secret", "secret")
+        assert wizard._ask_login_password("pi") == "secret"
+
+
 class TestRootFormat:
     @pytest.mark.parametrize(("filesystem", "flag"), [("btrfs", "-f"), ("ext4", "-F")])
     def test_force_flag_matches_filesystem(self, fake_runner, filesystem, flag):

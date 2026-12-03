@@ -43,6 +43,7 @@ def setup() -> None:
     user = system.real_user()
     ui.info("Own partition by user...")
     runner.run(["chown", "-R", f"{user}:{user}", target.mount_path], sudo=True)
+    runner.run(["chmod", "0700", target.mount_path], sudo=True)
 
     ui.success("Encryption successfull :)")
 

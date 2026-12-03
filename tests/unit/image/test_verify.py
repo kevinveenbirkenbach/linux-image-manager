@@ -9,10 +9,16 @@ from lim.image.plan import ImagePlan
 CONTENT = b"fake image content"
 FINGERPRINT = "68B3537F39A313B3E574D06777193F152BDBE6A6"
 OTHER_FINGERPRINT = "0000000000000000000000000000000000000000"
+FLOOR = 1785934511
+URL = "http://example.org/image.img"
 
 
-def _validsig(fingerprint: str) -> str:
-    return f"[GNUPG:] VALIDSIG {fingerprint} 2026-08-05 1785934511 0 4 0 1 10 00 {fingerprint}"
+def _validsig(fingerprint: str, timestamp: int) -> str:
+    return f"[GNUPG:] VALIDSIG {fingerprint} 2026-08-05 {timestamp} 0 4 0 1 10 00 {fingerprint}"
+
+
+def _good(fingerprint: str, timestamp: int) -> str:
+    return f"[GNUPG:] GOODSIG {fingerprint[-16:]} builder\n{_validsig(fingerprint, timestamp)}"
 
 
 @pytest.fixture
@@ -61,33 +67,52 @@ def test_unrecognized_digest_length_raises(image):
 class TestVerifySignature:
     def test_pinned_signer_passes(self, tmp_path, image, fake_runner):
         fake_runner.success_by_fragment["--list-keys"] = True
-        fake_runner.outputs["--status-fd"] = _validsig(FINGERPRINT)
-        verify.verify_signature("http://example.org/image.img", image, tmp_path, FINGERPRINT)
-        assert fake_runner.find("wget", "http://example.org/image.img.sig")
+        fake_runner.outputs["--status-fd"] = _good(FINGERPRINT, FLOOR)
+        verify.verify_signature(URL, image, tmp_path, FINGERPRINT, FLOOR)
+        assert fake_runner.find("wget", f"{URL}.sig")
         assert not fake_runner.find("--recv-keys")
 
     def test_bad_signature_raises(self, tmp_path, image, fake_runner):
         fake_runner.success_by_fragment["--list-keys"] = True
         fake_runner.outputs["--status-fd"] = f"[GNUPG:] BADSIG 77193F152BDBE6A6 {FINGERPRINT}"
-        with pytest.raises(LimError, match="Signature verification failed"):
-            verify.verify_signature("http://example.org/image.img", image, tmp_path, FINGERPRINT)
+        with pytest.raises(LimError, match="BADSIG"):
+            verify.verify_signature(URL, image, tmp_path, FINGERPRINT, FLOOR)
 
     def test_valid_signature_of_unpinned_key_raises(self, tmp_path, image, fake_runner):
         fake_runner.success_by_fragment["--list-keys"] = True
-        fake_runner.outputs["--status-fd"] = _validsig(OTHER_FINGERPRINT)
-        with pytest.raises(LimError, match="Signature verification failed"):
-            verify.verify_signature("http://example.org/image.img", image, tmp_path, FINGERPRINT)
+        fake_runner.outputs["--status-fd"] = _good(OTHER_FINGERPRINT, FLOOR)
+        with pytest.raises(LimError, match="no valid signature of the pinned key"):
+            verify.verify_signature(URL, image, tmp_path, FINGERPRINT, FLOOR)
+
+    @pytest.mark.parametrize("key_state", ["REVKEYSIG", "EXPKEYSIG", "EXPSIG"])
+    def test_revoked_or_expired_pinned_key_raises(self, tmp_path, image, fake_runner, key_state):
+        fake_runner.success_by_fragment["--list-keys"] = True
+        fake_runner.outputs["--status-fd"] = (
+            f"[GNUPG:] {key_state} {FINGERPRINT[-16:]} builder\n{_validsig(FINGERPRINT, FLOOR)}"
+        )
+        with pytest.raises(LimError, match=key_state):
+            verify.verify_signature(URL, image, tmp_path, FINGERPRINT, FLOOR)
+
+    def test_signature_older_than_floor_raises(self, tmp_path, image, fake_runner):
+        fake_runner.success_by_fragment["--list-keys"] = True
+        fake_runner.outputs["--status-fd"] = _good(FINGERPRINT, FLOOR - 1)
+        with pytest.raises(LimError, match="predates the pinned floor"):
+            verify.verify_signature(URL, image, tmp_path, FINGERPRINT, FLOOR)
+
+    def test_validsig_without_goodsig_raises(self, tmp_path, image, fake_runner):
+        fake_runner.success_by_fragment["--list-keys"] = True
+        fake_runner.outputs["--status-fd"] = _validsig(FINGERPRINT, FLOOR)
+        with pytest.raises(LimError, match="no good signature"):
+            verify.verify_signature(URL, image, tmp_path, FINGERPRINT, FLOOR)
 
     def test_missing_signature_raises(self, tmp_path, image, fake_runner):
         fake_runner.failures.add("image.img.sig")
         with pytest.raises(LimError, match="No signature could be downloaded"):
-            verify.verify_signature("http://example.org/image.img", image, tmp_path, FINGERPRINT)
+            verify.verify_signature(URL, image, tmp_path, FINGERPRINT, FLOOR)
 
     def test_only_the_pinned_key_is_imported(self, tmp_path, image, fake_runner):
-        fake_runner.outputs["--status-fd"] = (
-            f"[GNUPG:] NO_PUBKEY {OTHER_FINGERPRINT[-16:]}\n{_validsig(FINGERPRINT)}"
-        )
-        verify.verify_signature("http://example.org/image.img", image, tmp_path, FINGERPRINT)
+        fake_runner.outputs["--status-fd"] = _good(FINGERPRINT, FLOOR)
+        verify.verify_signature(URL, image, tmp_path, FINGERPRINT, FLOOR)
         imports = fake_runner.find("--recv-keys")
         assert imports == [["gpg", "--keyserver", verify.KEYSERVER, "--recv-keys", FINGERPRINT]]
 
@@ -104,9 +129,16 @@ class TestVerifyImage:
 
     def test_pinned_fingerprint_runs_signature_check(self, plan, fake_runner):
         plan.signing_key_fingerprint = FINGERPRINT
-        fake_runner.outputs["--status-fd"] = _validsig(OTHER_FINGERPRINT)
+        plan.signature_not_before = FLOOR
+        fake_runner.outputs["--status-fd"] = _good(OTHER_FINGERPRINT, FLOOR)
         with pytest.raises(LimError, match="Signature verification failed"):
             verify.verify_image(plan)
+
+    def test_pinned_fingerprint_without_floor_aborts(self, plan, fake_runner):
+        plan.signing_key_fingerprint = FINGERPRINT
+        with pytest.raises(LimError, match="signature_not_before"):
+            verify.verify_image(plan)
+        assert fake_runner.calls == []
 
     def test_missing_anchor_aborts_without_waiver(self, plan, fake_runner):
         with pytest.raises(LimError, match="no trusted digest or signature"):

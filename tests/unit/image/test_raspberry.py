@@ -1,6 +1,9 @@
+import hashlib
+
 import pytest
 
 from lim.core.device import Device
+from lim.core.errors import LimError
 from lim.image import raspberry
 from lim.image.session import ImageSession
 
@@ -69,3 +72,30 @@ class TestEnsureImageMounted:
         assert len(fake_runner.find("mount", "-v")) == 2
         assert session.boot_partition_uuid == "boot-uuid"
         assert session.root_partition_uuid == "root-uuid"
+
+
+class TestRetroFlag:
+    PINNED = "print('safe shutdown')\n"
+
+    @pytest.fixture
+    def pinned(self, tmp_path, session, monkeypatch):
+        session.working_folder = tmp_path / "work"
+        session.working_folder.mkdir()
+        digest = hashlib.sha256(self.PINNED.encode()).hexdigest()
+        monkeypatch.setattr(raspberry, "RETROFLAG_SCRIPT_SHA256", digest)
+        return session.working_folder / "SafeShutdown.py"
+
+    def test_verified_script_is_installed_without_remote_code(self, session, pinned, fake_runner):
+        pinned.write_text(self.PINNED)
+        raspberry._install_retroflag_shutdown(session)
+        assert fake_runner.find("wget", raspberry.RETROFLAG_SCRIPT_URL)
+        script = next(text for _, cmd, text in fake_runner.calls if cmd[0] == "chroot" and text)
+        assert "print('safe shutdown')" in script
+        assert "| bash" not in script
+        assert "reboot" not in script
+
+    def test_tampered_script_never_reaches_the_image(self, session, pinned, fake_runner):
+        pinned.write_text("import os; os.system('reboot')\n")
+        with pytest.raises(LimError, match="Verification failed"):
+            raspberry._install_retroflag_shutdown(session)
+        assert not fake_runner.find("chroot")

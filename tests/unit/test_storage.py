@@ -40,6 +40,9 @@ def test_single_drive_setup_command_sequence(fake_runner, answers, block_devices
     assert len(fake_runner.find("mkfs.btrfs", "/dev/mapper/encrypteddrive-sdb")) == 1
     assert len(fake_runner.find("mount", "/media/encrypteddrive-sdb")) == 1
     assert len(fake_runner.find("chown", "kevin:kevin")) == 1
+    chown_then_chmod = [cmd[0] for cmd in fake_runner.commands() if cmd[0] in ("chown", "chmod")]
+    assert chown_then_chmod == ["chown", "chmod"]
+    assert fake_runner.find("chmod", "0700", "/media/encrypteddrive-sdb")
 
 
 def test_single_drive_umount(fake_runner, answers, block_devices):

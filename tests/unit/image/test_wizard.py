@@ -151,6 +151,16 @@ class TestBootFstabFix:
         assert "PARTUUID=aa-01" not in fstab
         assert "PARTUUID=aa-02  /  ext4" in fstab
 
+    def test_image_fstab_symlink_to_host_is_refused(self, tmp_path):
+        session = _session(tmp_path)
+        host_fstab = tmp_path / "host-fstab"
+        host_fstab.write_text("UUID=HOST  /boot  vfat  defaults  0  2\n")
+        (session.root_mount_path / "etc").mkdir()
+        (session.root_mount_path / "etc/fstab").symlink_to(host_fstab)
+        with pytest.raises(LimError, match="Refusing to follow the symlink"):
+            transfer._fix_boot_fstab(session)
+        assert host_fstab.read_text() == "UUID=HOST  /boot  vfat  defaults  0  2\n"
+
 
 class TestRegisterEncryptedRootStockFstab:
     def test_existing_root_line_is_replaced_not_duplicated(self, tmp_path):
@@ -207,12 +217,15 @@ class TestWizardSteps:
         assert "ssh-ed25519 AAAA" in script
         assert "chpasswd" in script
 
-    def test_configure_login_user_without_password_skips_chpasswd(self, tmp_path, fake_runner):
+    def test_configure_login_user_replaces_stock_passwords(self, tmp_path, fake_runner):
         pubkey = tmp_path / "id.pub"
         pubkey.write_text("ssh-ed25519 AAAA user@host\n")
-        wizard._configure_login_user(_session(tmp_path), "pi", "", pubkey)
+        wizard._configure_login_user(_session(tmp_path), "pi", "it's secret", pubkey)
         script = next(text for _, cmd, text in fake_runner.calls if cmd[0] == "chroot" and text)
-        assert "chpasswd" not in script
+        assert "printf '%s' 'pi:it'\"'\"'s secret' | chpasswd" in script
+        assert "passwd -l root" in script
+        assert f"> {wizard.SUDOERS_DROP_IN}" in script
+        assert f"printf '%s\\n' {wizard.SSHD_KEY_ONLY}" in script
 
     def test_select_target_aborts_on_mismatch(self, answers, monkeypatch):
         monkeypatch.setattr(wizard.device_module, "select_device", lambda: Device("sda"))

@@ -1,4 +1,3 @@
-import os
 import pwd
 import shlex
 from dataclasses import dataclass
@@ -8,12 +7,15 @@ from lim.core import device as device_module
 from lim.core import ui
 from lim.core.errors import LimError
 from lim.image import crossarch
-from lim.image.acquire import choosers, transfer, verify
+from lim.image.acquire import cache, choosers, transfer, verify
 from lim.image.initramfs import get_backend
 from lim.image.plan import ImagePlan
 from lim.image.security import hostkeys, unlock
 from lim.image.security.encryption import configure_encryption
-from lim.image.session import ImageSession, chroot_bash
+from lim.image.session import ImageSession, chroot_bash, install_packages
+
+SUDOERS_DROP_IN = "/etc/sudoers.d/lim-login-user"
+SSHD_KEY_ONLY = "'PasswordAuthentication no' 'ChallengeResponseAuthentication no'"
 
 
 @dataclass
@@ -32,20 +34,6 @@ def _intro() -> None:
     ui.info("  - internal SSD: boot the Pi from USB, then target /dev/sda or /dev/nvme0n1")
     ui.info("  - golden image: target a spare USB stick, clone it onto the SSD afterwards")
     ui.warning("The target device will be COMPLETELY ERASED.")
-
-
-def _prepare_image_folder(plan: ImagePlan) -> str:
-    host_user = (
-        os.environ.get("SUDO_USER") or "root"  # nocheck: clean.default-value -- not run via sudo
-    )
-    try:
-        home = Path(pwd.getpwnam(host_user).pw_dir)
-    except KeyError:
-        host_user, home = "root", Path("/root")
-    plan.image_folder = home / "Software/Images"
-    plan.image_folder.mkdir(parents=True, exist_ok=True)
-    ui.info(f"Images are cached in {plan.image_folder}.")
-    return host_user
 
 
 def _select_target() -> device_module.Device:
@@ -69,6 +57,18 @@ def _ask_pubkey() -> Path:
     return pubkey
 
 
+def _ask_login_password(user: str) -> str:
+    password = ui.ask(f"Password for {user} (used for sudo; SSH login stays key-only):")
+    if not password:
+        raise LimError(
+            "A login password is required: sudo needs it, and it replaces the image's "
+            "stock password."
+        )
+    if ui.ask(f"Repeat the password for {user}:") != password:
+        raise LimError("Passwords didn't match.")
+    return password
+
+
 def _collect(plan: ImagePlan) -> _Answers | None:
     _intro()
     if not ui.confirm("Continue?"):
@@ -84,9 +84,9 @@ def _collect(plan: ImagePlan) -> _Answers | None:
         ui.ask("Login username to create on the system (default pi):").strip()
         or "pi"  # nocheck: clean.default-value -- prompt advertises pi
     )
-    login_password = ui.ask(f"Login password for {login_user} (empty for key-only login):")
+    login_password = _ask_login_password(login_user)
     pubkey = _ask_pubkey()
-    host_user = _prepare_image_folder(plan)
+    host_user = cache.prepare_image_folder(plan)
     crossarch.ensure_ready()
     ui.success("All questions answered: the build now runs unattended.")
     return _Answers(host_user, device, pubkey, hostname, login_user, login_password)
@@ -121,14 +121,22 @@ for old in pi alarm; do
   break
 done
 id "$target" >/dev/null 2>&1 || useradd -m -s /bin/bash "$target"
-usermod -aG sudo "$target" 2>/dev/null || true
 install -d -m 700 "/home/$target/.ssh"
 printf '%s\\n' {key} > "/home/$target/.ssh/authorized_keys"
 chmod 600 "/home/$target/.ssh/authorized_keys"
 chown -R "$target:$target" "/home/$target/.ssh"
+printf '%s' {shlex.quote(f"{user}:{password}")} | chpasswd
+passwd -l root
+install -d -m 750 /etc/sudoers.d
+printf '%s ALL=(ALL:ALL) ALL\\n' "$target" > {SUDOERS_DROP_IN}
+chmod 440 {SUDOERS_DROP_IN}
+cfg=/etc/ssh/sshd_config
+if [ -f "$cfg" ] && ! grep -qx 'PasswordAuthentication no' "$cfg"; then
+  printf '%s\\n' {SSHD_KEY_ONLY} | cat - "$cfg" > "$cfg.lim"
+  cat "$cfg.lim" > "$cfg"
+  rm "$cfg.lim"
+fi
 """
-    if password:
-        script += f"printf '%s' {shlex.quote(f'{user}:{password}')} | chpasswd\n"
     chroot_bash(session.root_mount_path, script)
 
 
@@ -200,6 +208,7 @@ def _execute(plan: ImagePlan, answers: _Answers) -> None:
         session.copy_resolv_conf()
         onion = configure_encryption(plan, session, authorized_keys)
         host_keys = get_backend(plan.distribution).host_public_keys(session.root_mount_path)
+        install_packages(plan.distribution, session.root_mount_path, "sudo")
         _configure_login_user(session, answers.login_user, answers.login_password, answers.pubkey)
         _save_unlock_record(plan, answers, hostname, onion, host_keys)
         _print_summary(answers, hostname, onion)

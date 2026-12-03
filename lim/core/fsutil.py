@@ -4,6 +4,14 @@ from lim.core import ui
 from lim.core.errors import LimError
 
 
+def refuse_symlinks(root: Path, path: Path) -> None:
+    current = root
+    for part in path.relative_to(root).parts:
+        current = current / part
+        if current.is_symlink():
+            raise LimError(f"Refusing to follow the symlink {current} inside {root}.")
+
+
 def replace_in_file(search: str, replace: str, path: str | Path) -> None:
     path = Path(path)
     text = path.read_text()

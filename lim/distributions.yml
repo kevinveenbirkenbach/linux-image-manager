@@ -7,22 +7,27 @@ arch_rpi_images:
     image: ArchLinuxARM-rpi-armv7-latest.tar.gz
     luks_memory_cost: "64000"
     signing_key_fingerprint: &archlinuxarm_build_system 68B3537F39A313B3E574D06777193F152BDBE6A6
+    signature_not_before: &armv7_signed 1785939415
   "2":
     image: ArchLinuxARM-rpi-armv7-latest.tar.gz
     luks_memory_cost: "128000"
     signing_key_fingerprint: *archlinuxarm_build_system
+    signature_not_before: *armv7_signed
   "3b":
     image: ArchLinuxARM-rpi-aarch64-latest.tar.gz
     luks_memory_cost: "128000"
     signing_key_fingerprint: *archlinuxarm_build_system
+    signature_not_before: &aarch64_signed 1785934511
   "3b+":
     image: ArchLinuxARM-rpi-aarch64-latest.tar.gz
     luks_memory_cost: "128000"
     signing_key_fingerprint: *archlinuxarm_build_system
+    signature_not_before: *aarch64_signed
   "4":
     image: ArchLinuxARM-rpi-aarch64-latest.tar.gz
     luks_memory_cost: "256000"
     signing_key_fingerprint: *archlinuxarm_build_system
+    signature_not_before: *aarch64_signed
 
 manjaro_gnome_releases:
   "20":

@@ -1,29 +1,10 @@
-import pwd
-from pathlib import Path
-
 from lim.core import device as device_module
 from lim.core import system, ui
 from lim.core.errors import LimError
-from lim.image.acquire import choosers, transfer, verify
+from lim.image.acquire import cache, choosers, transfer, verify
 from lim.image.plan import ImagePlan
 from lim.image.raspberry import configure_raspberry_image
 from lim.image.session import ImageSession
-
-
-def _prepare_image_folder(plan: ImagePlan) -> None:
-    ui.info("Configure user...")
-    origin_username = ui.ask("Please type in a valid working username:")
-    try:
-        pwd.getpwnam(origin_username)
-    except KeyError:
-        raise LimError(f"User {origin_username} doesn't exist.") from None
-
-    ui.info("Image routine starts...")
-    plan.image_folder = Path(f"/home/{origin_username}/Software/Images")
-    ui.info(f'The images will be stored in "{plan.image_folder}".')
-    if not plan.image_folder.is_dir():
-        ui.info(f'Folder "{plan.image_folder}" doesn\'t exist. It will be created now.')
-        plan.image_folder.mkdir(parents=True)
 
 
 def _select_unmounted_device() -> device_module.Device:
@@ -62,7 +43,7 @@ def run_setup() -> None:
         raise LimError("This script must be executed as root!")
 
     plan = ImagePlan()
-    _prepare_image_folder(plan)
+    cache.prepare_image_folder(plan)
     device = _select_unmounted_device()
     _choose_and_verify_image(plan)
 

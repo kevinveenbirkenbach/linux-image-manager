@@ -14,7 +14,9 @@ WEAK_ALGORITHM_BY_DIGEST_LENGTH = {
     40: "sha1",
 }
 KEYSERVER = "keyserver.ubuntu.com"
-VALIDSIG_PREFIX = "[GNUPG:] VALIDSIG "
+STATUS_PREFIX = "[GNUPG:] "
+REJECTED_STATUS = ("BADSIG", "ERRSIG", "EXPSIG", "EXPKEYSIG", "REVKEYSIG")
+VALIDSIG_TIMESTAMP_FIELD = 3
 
 
 def verify_checksum(image_path: str | Path, checksum: str) -> None:
@@ -39,17 +41,46 @@ def verify_checksum(image_path: str | Path, checksum: str) -> None:
     ui.info(f"{algorithm} checksum verified.")
 
 
-def _valid_signers(status: str) -> set[str]:
-    signers = set()
-    for line in status.splitlines():
-        if line.startswith(VALIDSIG_PREFIX):
-            fields = line.split()
-            signers.update({fields[2].upper(), fields[-1].upper()})
-    return signers
+def _status_lines(status: str) -> list[list[str]]:
+    return [
+        line.split()[1:]
+        for line in status.splitlines()
+        if line.startswith(STATUS_PREFIX) and len(line.split()) > 1
+    ]
+
+
+def _pinned_signature_times(lines: list[list[str]], fingerprint: str) -> list[int]:
+    return [
+        int(fields[VALIDSIG_TIMESTAMP_FIELD])
+        for fields in lines
+        if fields[0] == "VALIDSIG"
+        and len(fields) > VALIDSIG_TIMESTAMP_FIELD
+        and fields[VALIDSIG_TIMESTAMP_FIELD].isdigit()
+        and fingerprint.upper() in {fields[1].upper(), fields[-1].upper()}
+    ]
+
+
+def _signature_problem(status: str, fingerprint: str, not_before: int) -> str | None:
+    lines = _status_lines(status)
+    rejected = sorted({fields[0] for fields in lines if fields[0] in REJECTED_STATUS})
+    if rejected:
+        return f"gpg reports {', '.join(rejected)}"
+    if not any(fields[0] == "GOODSIG" for fields in lines):
+        return "gpg reports no good signature"
+    times = _pinned_signature_times(lines, fingerprint)
+    if not times:
+        return f"it carries no valid signature of the pinned key {fingerprint}"
+    if max(times) < not_before:
+        return f"its signature predates the pinned floor {not_before} (older release?)"
+    return None
 
 
 def verify_signature(
-    download_url: str, image_path: str | Path, image_folder: Path, fingerprint: str
+    download_url: str,
+    image_path: str | Path,
+    image_folder: Path,
+    fingerprint: str,
+    not_before: int,
 ) -> None:
     signature_url = f"{download_url}.sig"
     signature_path = image_folder / (Path(str(image_path)).name + ".sig")
@@ -68,13 +99,11 @@ def verify_signature(
         )
     status = runner.output(
         ["gpg", "--status-fd", "1", "--verify", str(signature_path), str(image_path)],
-        check=False,
+        error_msg=f"Signature verification failed: gpg rejected the signature of {image_path}.",
     )
-    if fingerprint.upper() not in _valid_signers(status):
-        raise LimError(
-            f"Signature verification failed: {image_path} carries no valid signature "
-            f"of the pinned key {fingerprint}."
-        )
+    problem = _signature_problem(status, fingerprint, not_before)
+    if problem is not None:
+        raise LimError(f"Signature verification failed for {image_path}: {problem}.")
     ui.info("Signature verification succeeded.")
 
 
@@ -111,6 +140,15 @@ def verify_image(plan: ImagePlan) -> None:
     if plan.image_checksum is not None:
         verify_checksum(plan.image_path, plan.image_checksum)
     if plan.signing_key_fingerprint is not None:
+        if plan.signature_not_before is None:
+            raise LimError(
+                f'The catalog pins a signing key for "{plan.image_name}" but no '
+                "signature_not_before; set it in lim/distributions.yml."
+            )
         verify_signature(
-            plan.download_url, plan.image_path, plan.image_folder, plan.signing_key_fingerprint
+            plan.download_url,
+            plan.image_path,
+            plan.image_folder,
+            plan.signing_key_fingerprint,
+            plan.signature_not_before,
         )

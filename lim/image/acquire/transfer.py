@@ -2,7 +2,7 @@ import shutil
 from pathlib import Path
 
 from lim.core import device as device_module
-from lim.core import runner, ui
+from lim.core import fsutil, runner, ui
 from lim.core.errors import LimError
 from lim.image.acquire import loopimg
 from lim.image.plan import DEFAULT_BOOT_SIZE, ImagePlan
@@ -142,6 +142,7 @@ def _copy_tree(source: str, target: str, flags: list[str]) -> None:
 
 def _fix_boot_fstab(session: ImageSession) -> None:
     fstab = session.root_mount_path / "etc/fstab"
+    fsutil.refuse_symlinks(session.root_mount_path, fstab)
     if not fstab.is_file():
         return
     lines = []

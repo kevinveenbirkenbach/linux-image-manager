@@ -1,9 +1,11 @@
+from types import SimpleNamespace
+
 import pytest
 
 from lim import catalog
 from lim.core.errors import LimError
 from lim.image import raspberry, setup
-from lim.image.acquire import choosers, transfer
+from lim.image.acquire import cache, choosers, transfer
 from lim.image.plan import ImagePlan
 from lim.image.session import install_packages
 
@@ -24,6 +26,7 @@ class TestDistributionChoosers:
             plan.signing_key_fingerprint
             == (catalog.arch_rpi_images()["4"]["signing_key_fingerprint"])
         )
+        assert plan.signature_not_before == catalog.arch_rpi_images()["4"]["signature_not_before"]
         assert plan.download_url == (
             "http://os.archlinuxarm.org/os/ArchLinuxARM-rpi-aarch64-latest.tar.gz"
         )
@@ -163,15 +166,45 @@ class TestConfigureHelpers:
         public_key.write_text("ssh-rsa AAAA test@host\n")
         ssh_folder = tmp_path / "root/home/user/.ssh"
         authorized_keys = ssh_folder / "authorized_keys"
-        raspberry.configure_ssh_key(str(public_key), ssh_folder, authorized_keys)
+        raspberry.configure_ssh_key(str(public_key), tmp_path / "root", ssh_folder, authorized_keys)
         assert authorized_keys.read_text() == "ssh-rsa AAAA test@host\n"
         assert (ssh_folder.stat().st_mode & 0o777) == 0o700
         assert (authorized_keys.stat().st_mode & 0o777) == 0o600
+
+    @pytest.mark.parametrize("planted", [".ssh", ".ssh/authorized_keys"])
+    def test_configure_ssh_key_refuses_planted_symlink(self, tmp_path, planted):
+        public_key = tmp_path / "id_rsa.pub"
+        public_key.write_text("ssh-rsa AAAA test@host\n")
+        host_file = tmp_path / "host/sudoers"
+        host_file.parent.mkdir()
+        host_file.write_text("root ALL=(ALL) ALL\n")
+        root = tmp_path / "root"
+        link = root / "home/user" / planted
+        link.parent.mkdir(parents=True)
+        link.symlink_to(host_file if planted.endswith("keys") else host_file.parent)
+        ssh_folder = root / "home/user/.ssh"
+        with pytest.raises(LimError, match="Refusing to follow the symlink"):
+            raspberry.configure_ssh_key(
+                str(public_key), root, ssh_folder, ssh_folder / "authorized_keys"
+            )
+        assert host_file.read_text() == "root ALL=(ALL) ALL\n"
 
     def test_configure_ssh_key_missing_source_raises(self, tmp_path):
         with pytest.raises(LimError):
             raspberry.configure_ssh_key(
                 str(tmp_path / "missing.pub"),
+                tmp_path,
                 tmp_path / ".ssh",
                 tmp_path / ".ssh/authorized_keys",
             )
+
+
+class TestImageCache:
+    def test_cache_lives_in_the_invoking_sudo_users_home(self, plan, tmp_path, monkeypatch):
+        monkeypatch.setenv("SUDO_USER", "kevin")
+        monkeypatch.setattr(
+            cache.pwd, "getpwnam", lambda name: SimpleNamespace(pw_dir=str(tmp_path / name))
+        )
+        assert cache.prepare_image_folder(plan) == "kevin"
+        assert plan.image_folder == tmp_path / "kevin/Software/Images"
+        assert plan.image_folder.is_dir()

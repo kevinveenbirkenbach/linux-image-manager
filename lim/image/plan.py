@@ -13,6 +13,7 @@ class ImagePlan:
     source_url: str | None = None
     image_checksum: str | None = None
     signing_key_fingerprint: str | None = None
+    signature_not_before: int | None = None
     verification_waived: bool = False
     boot_size: str = ""
     luks_memory_cost: str | None = None

@@ -4,6 +4,20 @@ from lim.core import fsutil
 from lim.core.errors import LimError
 
 
+def test_refuse_symlinks_passes_plain_and_missing_components(tmp_path):
+    (tmp_path / "etc").mkdir()
+    fsutil.refuse_symlinks(tmp_path, tmp_path / "etc/fstab")
+
+
+@pytest.mark.parametrize("linked", ["etc", "etc/fstab"])
+def test_refuse_symlinks_rejects_any_linked_component(tmp_path, linked):
+    root = tmp_path / "root"
+    (root / linked).parent.mkdir(parents=True, exist_ok=True)
+    (root / linked).symlink_to(tmp_path)
+    with pytest.raises(LimError, match="Refusing to follow the symlink"):
+        fsutil.refuse_symlinks(root, root / "etc/fstab")
+
+
 def test_replace_in_file_replaces_all_occurrences(tmp_path):
     target = tmp_path / "conf"
     target.write_text("MODULES=()\nHOOKS=(base)\nMODULES=()\n")
