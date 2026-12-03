@@ -5,6 +5,7 @@ import pytest
 from lim.core.device import Device
 from lim.core.errors import LimError
 from lim.image import raspberry
+from lim.image.acquire import retroflag
 from lim.image.session import ImageSession
 
 
@@ -74,6 +75,22 @@ class TestEnsureImageMounted:
         assert session.root_partition_uuid == "root-uuid"
 
 
+class TestChangePasswords:
+    def test_quoted_password_reaches_chpasswd_for_user_and_root(
+        self, tmp_path, answers, fake_runner
+    ):
+        answers("it's secret", "it's secret")
+        raspberry._change_passwords(tmp_path, "administrator")
+        script = next(text for _, cmd, text in fake_runner.calls if cmd[0] == "chroot" and text)
+        assert "'administrator:it'\"'\"'s secret' 'root:it'\"'\"'s secret' | chpasswd" in script
+        assert "echo" not in script
+
+    def test_empty_password_skips_the_change(self, tmp_path, answers, fake_runner):
+        answers("")
+        raspberry._change_passwords(tmp_path, "administrator")
+        assert fake_runner.calls == []
+
+
 class TestRetroFlag:
     PINNED = "print('safe shutdown')\n"
 
@@ -82,13 +99,13 @@ class TestRetroFlag:
         session.working_folder = tmp_path / "work"
         session.working_folder.mkdir()
         digest = hashlib.sha256(self.PINNED.encode()).hexdigest()
-        monkeypatch.setattr(raspberry, "RETROFLAG_SCRIPT_SHA256", digest)
+        monkeypatch.setattr(retroflag, "SCRIPT_SHA256", digest)
         return session.working_folder / "SafeShutdown.py"
 
     def test_verified_script_is_installed_without_remote_code(self, session, pinned, fake_runner):
         pinned.write_text(self.PINNED)
-        raspberry._install_retroflag_shutdown(session)
-        assert fake_runner.find("wget", raspberry.RETROFLAG_SCRIPT_URL)
+        retroflag.install_shutdown_script(session)
+        assert fake_runner.find("wget", retroflag.SCRIPT_URL)
         script = next(text for _, cmd, text in fake_runner.calls if cmd[0] == "chroot" and text)
         assert "print('safe shutdown')" in script
         assert "| bash" not in script
@@ -97,5 +114,5 @@ class TestRetroFlag:
     def test_tampered_script_never_reaches_the_image(self, session, pinned, fake_runner):
         pinned.write_text("import os; os.system('reboot')\n")
         with pytest.raises(LimError, match="Verification failed"):
-            raspberry._install_retroflag_shutdown(session)
+            retroflag.install_shutdown_script(session)
         assert not fake_runner.find("chroot")

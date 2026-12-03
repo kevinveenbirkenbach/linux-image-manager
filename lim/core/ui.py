@@ -1,3 +1,4 @@
+import getpass
 import sys
 
 _USE_COLOR = sys.stdout.isatty()
@@ -44,6 +45,11 @@ def error(text: str) -> None:
 def ask(prompt: str) -> str:
     question(prompt)
     return input().strip()
+
+
+def ask_secret(prompt: str) -> str:
+    question(prompt)
+    return getpass.getpass("")
 
 
 def confirm(prompt: str) -> bool:

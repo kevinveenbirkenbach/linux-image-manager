@@ -99,6 +99,7 @@ def answers(monkeypatch):
         return queue.pop(0)
 
     monkeypatch.setattr(ui, "ask", fake_ask)
+    monkeypatch.setattr(ui, "ask_secret", fake_ask)
 
     def feed(*items: str) -> None:
         queue.extend(items)

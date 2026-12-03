@@ -1,23 +1,15 @@
+import shlex
 from pathlib import Path
 
 from lim.core import device as device_module
 from lim.core import fsutil, runner, ui
 from lim.core.errors import LimError
-from lim.image.acquire.verify import verify_checksum
+from lim.image.acquire import retroflag
 from lim.image.plan import ImagePlan
 from lim.image.security.encryption import configure_encryption
 from lim.image.session import ImageSession, chroot_bash, install_packages
 
 ADMINISTRATOR_USERNAME = "administrator"
-RETROFLAG_SCRIPT_URL = (
-    "https://raw.githubusercontent.com/RetroFlag/retroflag-picase/"
-    "fb69441f66a94c68b8362e5f9e79ce9cc50a671d/SafeShutdown_gpi.py"
-)
-RETROFLAG_SCRIPT_SHA256 = "db1763202939248f3dfbe681b82fe75c96f9f417a6e5bc9ca95ea5cb936fa8bf"
-RETROFLAG_TARGET = "/opt/RetroFlag/SafeShutdown.py"
-RETROFLAG_RC_LINE = f"sudo python3 {RETROFLAG_TARGET} &"
-RETROFLAG_RC_SED = "s|^exit 0|" + RETROFLAG_RC_LINE.replace("&", r"\&") + r"\n&|"
-HEREDOC_END = "LIM_RETROFLAG_EOF"
 
 
 def configure_sudoers(root_mount_path: Path, username: str) -> None:
@@ -102,20 +94,20 @@ def _select_target_user(root: Path) -> tuple[str, str]:
 
 
 def _change_passwords(root: Path, target_username: str) -> None:
-    password = ui.ask(
+    password = ui.ask_secret(
         f"Type in new password for user root and {target_username} (leave empty to skip): "
     )
     if not password:
         ui.info("No password change requested, skipped password change...")
         return
-    repeated = ui.ask(f'Repeat new password for "{target_username}": ')
+    repeated = ui.ask_secret(f'Repeat new password for "{target_username}": ')
     if password != repeated:
         raise LimError("Passwords didn't match.")
     ui.info("Changing passwords on target system...")
+    entries = " ".join(shlex.quote(f"{user}:{password}") for user in (target_username, "root"))
     chroot_bash(
         root,
-        f"( echo '{password}'; echo '{password}' ) | passwd {target_username}\n"
-        f"( echo '{password}'; echo '{password}' ) | passwd\n",
+        f"printf '%s\\n' {entries} | chpasswd\n",
         error_msg="Failed to change password.",
     )
 
@@ -146,34 +138,13 @@ def _update_system(plan: ImagePlan, root: Path) -> None:
         )
 
 
-def _install_retroflag_shutdown(session: ImageSession) -> None:
-    script = session.working_folder / "SafeShutdown.py"
-    runner.run(
-        ["wget", "-q", "-O", str(script), RETROFLAG_SCRIPT_URL],
-        error_msg=f"Downloading {RETROFLAG_SCRIPT_URL} failed.",
-    )
-    verify_checksum(script, RETROFLAG_SCRIPT_SHA256)
-    content = script.read_text().rstrip("\n")
-    chroot_bash(
-        session.root_mount_path,
-        "apt-get update -y\n"
-        "apt-get install -y python3-gpiozero\n"
-        "install -d -m 0755 /opt/RetroFlag\n"
-        f"cat > {RETROFLAG_TARGET} <<'{HEREDOC_END}'\n{content}\n{HEREDOC_END}\n"
-        f"chmod 0755 {RETROFLAG_TARGET}\n"
-        f"grep -qF '{RETROFLAG_RC_LINE}' /etc/rc.local || "
-        f"sed -i -e '{RETROFLAG_RC_SED}' /etc/rc.local\n",
-        error_msg="The RetroFlag procedures failed.",
-    )
-
-
 def _run_retropie_procedures(session: ImageSession, public_key_path: str) -> None:
     if public_key_path:
         (session.boot_mount_path / "ssh").write_text("\n")
     if not ui.confirm("Should the RetroFlag specific procedures be executed?"):
         return
     ui.info("Executing RetroFlag specific procedures...")
-    _install_retroflag_shutdown(session)
+    retroflag.install_shutdown_script(session)
 
 
 def _configure_users_and_keys(session: ImageSession) -> tuple[str, Path]:

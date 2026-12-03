@@ -58,13 +58,13 @@ def _ask_pubkey() -> Path:
 
 
 def _ask_login_password(user: str) -> str:
-    password = ui.ask(f"Password for {user} (used for sudo; SSH login stays key-only):")
+    password = ui.ask_secret(f"Password for {user} (used for sudo; SSH login stays key-only):")
     if not password:
         raise LimError(
             "A login password is required: sudo needs it, and it replaces the image's "
             "stock password."
         )
-    if ui.ask(f"Repeat the password for {user}:") != password:
+    if ui.ask_secret(f"Repeat the password for {user}:") != password:
         raise LimError("Passwords didn't match.")
     return password
 
