@@ -36,7 +36,7 @@ def test_destructor_unmounts_everything_despite_failures(tmp_path, fake_runner):
     session.working_folder = tmp_path
     session.boot_mount_path = tmp_path / "boot"
     session.root_mount_path = tmp_path / "root"
-    session.binds_mounted = True
+    session.mount_chroot_binds()
     fake_runner.failures.add("umount")
 
     session.destructor()
@@ -74,7 +74,20 @@ def test_chroot_binds_refuse_an_image_symlink(tmp_path, fake_runner):
     with pytest.raises(LimError, match="symlink"):
         session.mount_chroot_binds()
     assert fake_runner.find("mount") == []
-    assert session.binds_mounted is False
+    assert session.mounted_binds == []
+
+
+def test_cleanup_unmounts_the_boot_bind_it_mounted(tmp_path, fake_runner):
+    session = ImageSession(Device("sda"))
+    session.boot_mount_path = tmp_path / "boot"
+    session.root_mount_path = tmp_path / "root"
+    (session.root_mount_path / "boot").mkdir(parents=True)
+    session.mount_chroot_binds()
+    (session.root_mount_path / "boot/firmware").mkdir()
+    session.destructor()
+    umounted = [cmd[-1] for cmd in fake_runner.find("umount")]
+    assert f"{session.root_mount_path}/boot" in umounted
+    assert f"{session.root_mount_path}/boot/firmware" not in umounted
 
 
 def test_qemu_copy_refuses_an_image_symlink(tmp_path, fake_runner):

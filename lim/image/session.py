@@ -22,7 +22,7 @@ class ImageSession:
         self.root_mapper_name: str | None = None
         self.boot_partition_uuid: str | None = None
         self.root_partition_uuid: str | None = None
-        self.binds_mounted = False
+        self.mounted_binds: list[tuple[str, str]] = []
 
     def make_working_folder(self) -> None:
         self.working_folder = Path(tempfile.mkdtemp(prefix="linux-image-manager-"))
@@ -93,10 +93,11 @@ class ImageSession:
 
     def mount_chroot_binds(self) -> None:
         ui.info("Mount chroot environments...")
-        for _, target in self._bind_targets():
+        binds = self._bind_targets()
+        for _, target in binds:
             fsutil.refuse_symlinks(self.root_mount_path, Path(target))
-        self.binds_mounted = True
-        for source, target in self._bind_targets():
+        self.mounted_binds = binds
+        for source, target in binds:
             runner.run(["mount", "--bind", source, target], sudo=True)
 
     def copy_qemu(self) -> None:
@@ -142,10 +143,9 @@ class ImageSession:
         ui.info("Unmounting everything...")
         root = self.root_mount_path
         if root is not None:
-            if self.binds_mounted:
-                for _, target in reversed(self._bind_targets()):
-                    self._umount(target, lazy=target.startswith(f"{root}/dev"))
-                self.binds_mounted = False
+            for _, target in reversed(self.mounted_binds):
+                self._umount(target, lazy=target.startswith(f"{root}/dev"))
+            self.mounted_binds = []
             self._umount(str(root))
         if self.boot_mount_path is not None:
             self._umount(str(self.boot_mount_path))

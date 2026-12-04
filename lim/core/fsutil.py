@@ -10,6 +10,8 @@ def refuse_symlinks(root: Path, path: Path) -> None:
         current = current / part
         if current.is_symlink():
             raise LimError(f"Refusing to follow the symlink {current} inside {root}.")
+        if current.exists() and not (current.is_dir() or current.is_file()):
+            raise LimError(f"Refusing to write through the special file {current} inside {root}.")
 
 
 def replace_in_file(search: str, replace: str, path: str | Path) -> None:

@@ -11,6 +11,9 @@ FINGERPRINT = "68B3537F39A313B3E574D06777193F152BDBE6A6"
 OTHER_FINGERPRINT = "0000000000000000000000000000000000000000"
 FLOOR = 1785934511
 URL = "http://example.org/image.img"
+DETACHED = (
+    "# off=0 ctb=89 tag=2 hlen=3 plen=307\n:signature packet: algo 1, keyid 77193F152BDBE6A6\n"
+)
 
 
 def _validsig(fingerprint: str, timestamp: int) -> str:
@@ -65,6 +68,10 @@ def test_unrecognized_digest_length_raises(image):
 
 
 class TestVerifySignature:
+    @pytest.fixture(autouse=True)
+    def detached(self, fake_runner):
+        fake_runner.outputs["--list-packets"] = DETACHED
+
     def test_pinned_signer_passes(self, tmp_path, image, fake_runner):
         fake_runner.outputs["--status-fd"] = _good(FINGERPRINT, FLOOR)
         verify.verify_signature(URL, image, tmp_path, FINGERPRINT, FLOOR)
@@ -107,12 +114,14 @@ class TestVerifySignature:
         with pytest.raises(LimError, match="no good signature"):
             verify.verify_signature(URL, image, tmp_path, FINGERPRINT, FLOOR)
 
-    def test_signature_with_embedded_data_raises(self, tmp_path, image, fake_runner):
-        fake_runner.outputs["--status-fd"] = (
-            f"[GNUPG:] PLAINTEXT 62 1785934511 image.img\n{_good(FINGERPRINT, FLOOR)}"
-        )
-        with pytest.raises(LimError, match="detached signature"):
+    def test_signature_with_embedded_data_raises_before_gpg_verifies(
+        self, tmp_path, image, fake_runner
+    ):
+        fake_runner.outputs["--list-packets"] = f"{DETACHED}:literal data packet:\n\tmode b\n"
+        fake_runner.outputs["--status-fd"] = _good(FINGERPRINT, FLOOR)
+        with pytest.raises(LimError, match="no detached signature"):
             verify.verify_signature(URL, image, tmp_path, FINGERPRINT, FLOOR)
+        assert not fake_runner.find("--verify")
 
     def test_missing_signature_raises(self, tmp_path, image, fake_runner):
         fake_runner.failures.add("image.img.sig")

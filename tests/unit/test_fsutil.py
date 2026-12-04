@@ -1,3 +1,5 @@
+import os
+
 import pytest
 
 from lim.core import fsutil
@@ -16,6 +18,13 @@ def test_refuse_symlinks_rejects_any_linked_component(tmp_path, linked):
     (root / linked).symlink_to(tmp_path)
     with pytest.raises(LimError, match="Refusing to follow the symlink"):
         fsutil.refuse_symlinks(root, root / "etc/fstab")
+
+
+def test_refuse_symlinks_rejects_a_special_file_the_write_would_go_through(tmp_path):
+    (tmp_path / "etc").mkdir()
+    os.mkfifo(tmp_path / "etc/hostname")
+    with pytest.raises(LimError, match="special file"):
+        fsutil.refuse_symlinks(tmp_path, tmp_path / "etc/hostname")
 
 
 def test_replace_in_file_replaces_all_occurrences(tmp_path):

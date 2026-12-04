@@ -10,6 +10,9 @@ SPEC.loader.exec_module(refresh_pins)
 
 DIGEST = "a" * 64
 FINGERPRINT = "68B3537F39A313B3E574D06777193F152BDBE6A6"
+DETACHED = (
+    "# off=0 ctb=89 tag=2 hlen=3 plen=307\n:signature packet: algo 1, keyid 77193F152BDBE6A6\n"
+)
 
 
 def release(tag, *names):
@@ -75,7 +78,7 @@ class TestRefreshRetroflag:
 class TestRefreshAlarm:
     @pytest.fixture
     def signed_at(self, monkeypatch):
-        def sign(timestamp):
+        def sign(timestamp, packets):
             status = (
                 f"[GNUPG:] GOODSIG 77193F152BDBE6A6 Arch Linux ARM\n"
                 f"[GNUPG:] VALIDSIG {FINGERPRINT} 2026-01-01 {timestamp} 0 4 0 1 8 00 "
@@ -85,7 +88,7 @@ class TestRefreshAlarm:
                 refresh_pins,
                 "_gpg",
                 lambda arguments, gnupg: refresh_pins.subprocess.CompletedProcess(
-                    arguments, 0, status, ""
+                    arguments, 0, packets if "--list-packets" in arguments else status, ""
                 ),
             )
             monkeypatch.setattr(
@@ -95,13 +98,18 @@ class TestRefreshAlarm:
         return sign
 
     def test_newer_signature_raises_every_floor(self, signed_at, tmp_path):
-        signed_at(300)
+        signed_at(300, DETACHED)
         floors = {"armv7": 100, "aarch64": 200}
         assert refresh_pins.refresh_alarm(floors, tmp_path) == {"armv7": 300, "aarch64": 300}
 
     def test_signature_older_than_the_floor_stops_the_bot(self, signed_at, tmp_path):
-        signed_at(50)
+        signed_at(50, DETACHED)
         with pytest.raises(refresh_pins.SignatureError, match="predates"):
+            refresh_pins.refresh_alarm({"armv7": 100, "aarch64": 100}, tmp_path)
+
+    def test_signature_carrying_its_own_data_stops_the_bot(self, signed_at, tmp_path):
+        signed_at(300, f"{DETACHED}:literal data packet:\n\tmode b, created 0\n")
+        with pytest.raises(refresh_pins.SignatureError, match="no detached signature"):
             refresh_pins.refresh_alarm({"armv7": 100, "aarch64": 100}, tmp_path)
 
 

@@ -14,16 +14,14 @@ def records_dir(home: Path | None = None) -> Path:
 
 
 def build_unlock_argv(target: str, key: str, unlock_command: str, alias: str) -> list[str]:
-    known_hosts = hostkeys.known_hosts_path(Path.home())
-    checking = "yes" if hostkeys.is_pinned(known_hosts, alias) else "ask"
     ssh = [
         "ssh",
         "-o",
         f"HostKeyAlias={alias}",
         "-o",
-        f"UserKnownHostsFile={known_hosts}",
+        f"UserKnownHostsFile={hostkeys.known_hosts_path(Path.home())}",
         "-o",
-        f"StrictHostKeyChecking={checking}",
+        "StrictHostKeyChecking=yes",
     ]
     if key:
         ssh += ["-i", str(Path(key).expanduser())]
@@ -81,7 +79,10 @@ def remote_unlock() -> None:
     selected = _select_record()
     if selected:
         name, record = selected
-        target = record["target"]
+        target = (
+            ui.ask(f"Address to reach it directly (Enter for {record['target']}):")
+            or record["target"]
+        )
         key = record.get("key", "")
         unlock_command = record.get("unlock_command", "")
     else:
@@ -98,5 +99,10 @@ def remote_unlock() -> None:
     if target.endswith(".onion"):
         ui.info("Routing through Tor (torsocks); a local tor must be running.")
     alias = hostkeys.host_key_alias(name)
-    hostkeys.known_hosts_path(Path.home()).parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    known_hosts = hostkeys.known_hosts_path(Path.home())
+    if not hostkeys.is_pinned(known_hosts, alias):
+        raise LimError(
+            f"No host key is pinned for {name}: pick its saved entry and type the "
+            "address there, so the key pinned at build time is checked."
+        )
     runner.run(build_unlock_argv(target, key, unlock_command, alias), check=False)

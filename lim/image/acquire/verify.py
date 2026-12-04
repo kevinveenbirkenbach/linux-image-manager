@@ -65,13 +65,21 @@ def signature_time(status: str, fingerprint: str) -> int | None:
     return max(times) if times else None
 
 
+def detached_signature_problem(packets: str) -> str | None:
+    kinds = [line.split(":")[1] for line in packets.splitlines() if line.startswith(":")]
+    if not kinds:
+        return "the signature file holds no OpenPGP packet"
+    foreign = sorted({kind for kind in kinds if kind != "signature packet"})
+    if foreign:
+        return f"the signature file is no detached signature: it holds {', '.join(foreign)}"
+    return None
+
+
 def signature_problem(status: str, fingerprint: str, not_before: int) -> str | None:
     lines = _status_lines(status)
     rejected = sorted({fields[0] for fields in lines if fields[0] in REJECTED_STATUS})
     if rejected:
         return f"gpg reports {', '.join(rejected)}"
-    if any(fields[0] == "PLAINTEXT" for fields in lines):
-        return "the signature file embeds signed data instead of a detached signature"
     if not any(fields[0] == "GOODSIG" for fields in lines):
         return "gpg reports no good signature"
     signed = signature_time(status, fingerprint)
@@ -96,6 +104,13 @@ def verify_signature(
         ["wget", "-q", "-O", str(signature_path), signature_url],
         error_msg=f"No signature could be downloaded from {signature_url}. Verification failed.",
     )
+    packets = runner.output(
+        ["gpg", "--list-packets", str(signature_path)],
+        error_msg=f"gpg could not read the signature {signature_path}.",
+    )
+    problem = detached_signature_problem(packets)
+    if problem is not None:
+        raise LimError(f"Signature verification failed for {image_path}: {problem}.")
     ui.info(f"Fetching the pinned key {fingerprint} with its current revocation state...")
     runner.run(
         ["gpg", "--keyserver", KEYSERVER, "--recv-keys", fingerprint],

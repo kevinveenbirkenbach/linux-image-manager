@@ -14,7 +14,12 @@ import yaml
 
 from lim import catalog
 from lim.image.acquire.choosers import ARCH_DOWNLOAD_URL
-from lim.image.acquire.verify import KEYSERVER, signature_problem, signature_time
+from lim.image.acquire.verify import (
+    KEYSERVER,
+    detached_signature_problem,
+    signature_problem,
+    signature_time,
+)
 
 API_URL = "https://api.github.com/"
 CHUNK_SIZE = 1024 * 1024
@@ -119,9 +124,13 @@ def refresh_alarm(floors: dict, workdir: Path) -> dict:
         signature = workdir / (entry["image"] + ".sig")
         download(ARCH_DOWNLOAD_URL + entry["image"], image)
         download(ARCH_DOWNLOAD_URL + entry["image"] + ".sig", signature)
+        packets = _gpg(["--list-packets", str(signature)], gnupg)
+        packets.check_returncode()
         status = _gpg(["--verify", str(signature), str(image)], gnupg).stdout
         image.unlink()
-        problem = signature_problem(status, fingerprint, floors[architecture])
+        problem = detached_signature_problem(packets.stdout) or signature_problem(
+            status, fingerprint, floors[architecture]
+        )
         if problem is not None:
             raise SignatureError(f"{entry['image']}: {problem}")
         refreshed[architecture] = signature_time(status, fingerprint)

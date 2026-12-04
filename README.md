@@ -141,9 +141,10 @@ client:
 torsocks ssh root@<onion-address>
 ```
 
-Typing the LUKS passphrase into that shell resumes the boot. The direct
-`ssh root@<ip>` unlock keeps working as before; Tor is an additional path,
-useful behind NAT/CGNAT where no port forwarding is possible.
+Typing the LUKS passphrase into that shell resumes the boot. Tor is an
+additional path, useful behind NAT/CGNAT where no port forwarding is possible.
+For a direct unlock, run `lim remote-unlock`, pick the saved device and type its
+IP: ssh then checks the host key pinned at build time and refuses any other.
 
 **Security note:** the onion private key is stored in the initramfs on the
 unencrypted boot partition. Anyone with physical access to the SD card can

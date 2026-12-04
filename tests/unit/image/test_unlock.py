@@ -1,6 +1,9 @@
 import os
 
+import pytest
+
 from lim import cli
+from lim.core.errors import LimError
 from lim.image.security import hostkeys, unlock
 
 
@@ -25,28 +28,35 @@ class TestBuildUnlockArgv:
         argv = unlock.build_unlock_argv("a.onion", "", "", "boot.pi")
         assert "HostKeyAlias=boot.pi" in argv
         assert f"UserKnownHostsFile={tmp_path / hostkeys.KNOWN_HOSTS_SUBPATH}" in argv
-        assert "StrictHostKeyChecking=ask" in argv
+        assert "StrictHostKeyChecking=yes" in argv
         assert not any("/dev/null" in part or part.endswith("=no") for part in argv)
 
-    def test_pinned_alias_refuses_any_other_host_key(self, tmp_path, monkeypatch):
+
+class TestRemoteUnlock:
+    @pytest.fixture
+    def pinned_pi(self, tmp_path, monkeypatch):
         monkeypatch.setenv("HOME", str(tmp_path))
         known_hosts = tmp_path / hostkeys.KNOWN_HOSTS_SUBPATH
         known_hosts.parent.mkdir(parents=True)
         known_hosts.write_text("boot.pi ecdsa-sha2-nistp256 AAAAE2VjZHNh\n")
-        argv = unlock.build_unlock_argv("10.0.0.9", "", "", "boot.pi")
-        assert "StrictHostKeyChecking=yes" in argv
-
-    def test_record_and_manual_entry_pick_their_alias(
-        self, tmp_path, answers, fake_runner, monkeypatch
-    ):
-        monkeypatch.setenv("HOME", str(tmp_path))
         monkeypatch.setattr(unlock, "_load_records", lambda: [("pi", {"target": "x.onion"})])
-        answers("1")
+
+    @pytest.mark.usefixtures("pinned_pi")
+    def test_saved_device_reached_by_ip_keeps_its_pinned_key(self, answers, fake_runner):
+        answers("1", "10.0.0.9")
         unlock.remote_unlock()
+        ssh = fake_runner.find("ssh")[0]
+        assert "HostKeyAlias=boot.pi" in ssh
+        assert ssh[-1] == "root@10.0.0.9"
+
+    @pytest.mark.usefixtures("pinned_pi")
+    def test_manual_entry_without_a_pinned_key_never_trusts_on_first_use(
+        self, answers, fake_runner
+    ):
         answers("", "10.0.0.9", "", "N")
-        unlock.remote_unlock()
-        aliases = [arg for cmd in fake_runner.commands() for arg in cmd if "HostKeyAlias" in arg]
-        assert aliases == ["HostKeyAlias=boot.pi", "HostKeyAlias=boot.10.0.0.9"]
+        with pytest.raises(LimError, match="No host key is pinned"):
+            unlock.remote_unlock()
+        assert not fake_runner.find("ssh")
 
 
 class TestRecords:
