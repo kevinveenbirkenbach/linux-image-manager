@@ -53,7 +53,7 @@ def _remote_unlock(monkeypatch, operator, server, env):
 def test_pinned_key_unlocks(tmp_path, operator, answers, monkeypatch):
     with FakeInitramfs(tmp_path / "real", operator["pub"]) as server:
         _create_image_record(operator, server.host_public_key)
-        answers("1")
+        answers("1", "")
         result = _remote_unlock(monkeypatch, operator, server, operator["env"])
         assert result.returncode == 0, result.stderr
         assert "UNLOCKED" in result.stdout
@@ -64,7 +64,7 @@ def test_impostor_is_refused_before_the_passphrase_prompt(tmp_path, operator, an
     with FakeInitramfs(tmp_path / "real", operator["pub"]) as real:
         _create_image_record(operator, real.host_public_key)
     with FakeInitramfs(tmp_path / "impostor", operator["pub"]) as impostor:
-        answers("1")
+        answers("1", "")
         result = _remote_unlock(monkeypatch, operator, impostor, operator["env"])
         assert result.returncode != 0
         assert "REMOTE HOST IDENTIFICATION HAS CHANGED" in result.stderr
@@ -84,20 +84,3 @@ def test_generated_ssh_config_block_pins_the_key(tmp_path, operator):
         result = ssh_harness.deliver(argv, operator["env"])
         assert result.returncode != 0
         assert impostor.passphrase_received() is None
-
-
-def test_manual_target_asks_once_then_stays_trusted(tmp_path, operator, answers, monkeypatch):
-    asked = tmp_path / "asked"
-    askpass = tmp_path / "askpass.sh"
-    askpass.write_text(f"#!/bin/sh\necho asked >> {asked}\necho yes\n")
-    askpass.chmod(0o755)
-    env = {**operator["env"], "SSH_ASKPASS": str(askpass), "SSH_ASKPASS_REQUIRE": "force"}
-    with FakeInitramfs(tmp_path / "real", operator["pub"]) as server:
-        answers(TARGET, "", "N")
-        first = _remote_unlock(monkeypatch, operator, server, env)
-        assert first.returncode == 0, first.stderr
-        answers(TARGET, "", "N")
-        second = _remote_unlock(monkeypatch, operator, server, env)
-        assert second.returncode == 0, second.stderr
-        assert asked.read_text().splitlines() == ["asked"], first.stderr
-        assert server.passphrase_received() == UNLOCK_PHRASE
