@@ -27,6 +27,46 @@ def backup_folder(tmp_path):
     return tmp_path / "decrypted/backup/import/20260707000000"
 
 
+@pytest.fixture
+def mountinfo(tmp_path, monkeypatch):
+    path = tmp_path / "mountinfo"
+    path.write_text("22 1 0:21 / / rw - btrfs /dev/sda2 rw\n")
+    monkeypatch.setattr(sync, "MOUNTINFO_PATH", path)
+
+    def mount(mount_point, filesystem):
+        escaped = mount_point.replace(" ", "\\040")
+        with path.open("a") as stream:
+            stream.write(f"36 22 0:42 / {escaped} rw,nosuid - {filesystem} encfs rw\n")
+
+    return mount
+
+
+class TestEnsureUnlocked:
+    @pytest.fixture
+    def decrypted(self, tmp_path, monkeypatch):
+        path = tmp_path / "my store" / "decrypted"
+        path.parent.mkdir()
+        monkeypatch.setattr(config, "DECRYPTED_PATH", path)
+        return path
+
+    def test_exact_encfs_mount_counts_as_unlocked(self, decrypted, mountinfo, fake_runner):
+        mountinfo(str(decrypted), "fuse.encfs")
+        sync.ensure_unlocked()
+        assert not fake_runner.find("encfs")
+
+    @pytest.mark.parametrize(
+        "lookalike", [("/srv/x{decrypted}", "fuse.encfs"), ("{decrypted}", "fuse.sshfs")]
+    )
+    def test_lookalike_mount_never_counts_as_unlocked(
+        self, decrypted, mountinfo, fake_runner, lookalike
+    ):
+        mount_point, filesystem = lookalike
+        mountinfo(mount_point.format(decrypted=decrypted), filesystem)
+        with pytest.raises(LimError, match="still no encfs mount"):
+            sync.ensure_unlocked()
+        assert fake_runner.find("encfs")
+
+
 def test_import_plan_only_covers_existing_items(home, data_path, backup_folder):
     operations = sync.build_sync_plan("import", home, data_path, backup_folder)
     sources = [operation.source for operation in operations]
@@ -75,7 +115,7 @@ def test_rsync_command_uses_delete_only_for_directories():
     ]
 
 
-def test_import_syncs_from_real_home(tmp_path, fake_runner, monkeypatch):
+def test_import_syncs_from_real_home(tmp_path, fake_runner, monkeypatch, mountinfo):
     real_home = tmp_path / "home/kevin"
     real_home.mkdir(parents=True)
     (real_home / ".gitconfig").write_text("[user]")
@@ -83,7 +123,7 @@ def test_import_syncs_from_real_home(tmp_path, fake_runner, monkeypatch):
     monkeypatch.setattr(config, "DECRYPTED_PATH", tmp_path / "decrypted")
     monkeypatch.setattr(config, "DATA_PATH", tmp_path / "decrypted/data")
     monkeypatch.setattr(config, "BACKUP_PATH", tmp_path / "decrypted/backup")
-    fake_runner.outputs["mount"] = f"encfs on {tmp_path / 'decrypted'} type fuse"
+    mountinfo(f"{tmp_path / 'decrypted'}", "fuse.encfs")
 
     sync.import_from_system()
 
@@ -92,7 +132,7 @@ def test_import_syncs_from_real_home(tmp_path, fake_runner, monkeypatch):
     assert rsync_calls[0][-2] == str(real_home / ".gitconfig")
 
 
-def test_export_chowns_real_home_without_sudo(tmp_path, fake_runner, monkeypatch):
+def test_export_chowns_real_home_without_sudo(tmp_path, fake_runner, monkeypatch, mountinfo):
     real_home = tmp_path / "home/kevin"
     (real_home / ".ssh").mkdir(parents=True)
     (real_home / ".ssh/id_rsa").write_text("key")
@@ -101,7 +141,7 @@ def test_export_chowns_real_home_without_sudo(tmp_path, fake_runner, monkeypatch
     monkeypatch.setattr(config, "DECRYPTED_PATH", tmp_path / "decrypted")
     monkeypatch.setattr(config, "DATA_PATH", tmp_path / "decrypted/data")
     monkeypatch.setattr(config, "BACKUP_PATH", tmp_path / "decrypted/backup")
-    fake_runner.outputs["mount"] = f"encfs on {tmp_path / 'decrypted'} type fuse"
+    mountinfo(f"{tmp_path / 'decrypted'}", "fuse.encfs")
 
     sync.export_to_system()
 

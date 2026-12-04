@@ -1,3 +1,4 @@
+import re
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -6,6 +7,8 @@ from lim import config
 from lim.core import runner, system, ui
 from lim.core.errors import LimError
 from lim.data import crypt
+
+MOUNTINFO_PATH = Path("/proc/self/mountinfo")
 
 BACKUP_ITEMS = [
     ".ssh/",
@@ -90,11 +93,26 @@ def execute_sync_plan(operations: list[SyncOperation]) -> None:
         runner.run(rsync_command(operation))
 
 
+def _unescape_mount_field(field: str) -> str:
+    return re.sub(r"\\([0-7]{3})", lambda match: chr(int(match[1], 8)), field)
+
+
+def is_encfs_mounted(path: Path) -> bool:
+    for line in MOUNTINFO_PATH.read_text().splitlines():
+        fields, _, filesystem = line.partition(" - ")
+        mount_point = fields.split(" ")[4]
+        if _unescape_mount_field(mount_point) == str(path) and filesystem.startswith("fuse.encfs "):
+            return True
+    return False
+
+
 def ensure_unlocked() -> None:
-    mounts = runner.output(["mount"], check=False)
-    if str(config.DECRYPTED_PATH) not in mounts:
-        ui.info(f"The decrypted folder {config.DECRYPTED_PATH} is locked. You need to unlock it!")
-        crypt.unlock()
+    if is_encfs_mounted(config.DECRYPTED_PATH):
+        return
+    ui.info(f"The decrypted folder {config.DECRYPTED_PATH} is locked. You need to unlock it!")
+    crypt.unlock()
+    if not is_encfs_mounted(config.DECRYPTED_PATH):
+        raise LimError(f"{config.DECRYPTED_PATH} is still no encfs mount; nothing was copied.")
 
 
 def _sync(mode: str) -> None:

@@ -52,7 +52,19 @@ def test_single_drive_umount(fake_runner, answers, block_devices):
     assert len(fake_runner.find("cryptsetup", "luksClose", "encrypteddrive-sdb")) == 1
 
 
-def test_raid1_setup_uses_both_whole_devices(fake_runner, answers, block_devices):
+@pytest.mark.usefixtures("block_devices")
+def test_raid1_setup_mounts_the_new_volume_private(fake_runner, answers, monkeypatch):
+    monkeypatch.setattr("lim.core.system.real_user", lambda: "kevin")
+    answers("sdb", "sdc")
+    raid1.setup()
+    assert fake_runner.find("mount", "/dev/mapper/encrypteddrive-sdb", "/media/encrypteddrive-sdb")
+    assert fake_runner.find("chown", "-R", "kevin:kevin", "/media/encrypteddrive-sdb")
+    assert fake_runner.find("chmod", "0700", "/media/encrypteddrive-sdb")
+
+
+@pytest.mark.usefixtures("block_devices")
+def test_raid1_setup_uses_both_whole_devices(fake_runner, answers, monkeypatch):
+    monkeypatch.setattr("lim.core.system.real_user", lambda: "kevin")
     answers("sdb", "sdc")
     raid1.setup()
     assert len(fake_runner.find("cryptsetup", "luksFormat", "/dev/sdb")) == 1

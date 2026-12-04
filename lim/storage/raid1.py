@@ -1,5 +1,5 @@
 from lim.core import luks, runner, ui
-from lim.storage.common import StorageTarget, select_storage_target
+from lim.storage.common import StorageTarget, mount_private, select_storage_target
 
 
 def _select_pair() -> tuple[StorageTarget, StorageTarget]:
@@ -35,6 +35,8 @@ def setup() -> None:
         ],
         sudo=True,
     )
+
+    mount_private(first)
 
     ui.success("Encryption successfull :)")
 

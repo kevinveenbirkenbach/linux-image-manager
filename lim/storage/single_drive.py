@@ -1,6 +1,6 @@
 from lim.core import device as device_module
-from lim.core import luks, runner, system, ui
-from lim.storage.common import select_storage_target
+from lim.core import luks, runner, ui
+from lim.storage.common import mount_private, select_storage_target
 
 CREATE_GPT_TABLE_INPUT = "g\nw\n"
 CREATE_PARTITION_INPUT = "n\n\n\n\np\nw\n"
@@ -34,16 +34,7 @@ def setup() -> None:
     ui.info("Create btrfs file system...")
     runner.run(["mkfs.btrfs", target.mapper_path], sudo=True)
 
-    ui.info(f'Creating mount folder under "{target.mount_path}"...')
-    runner.run(["mkdir", "-p", target.mount_path], sudo=True)
-
-    ui.info("Mount partition...")
-    runner.run(["mount", target.mapper_path, target.mount_path], sudo=True)
-
-    user = system.real_user()
-    ui.info("Own partition by user...")
-    runner.run(["chown", "-R", f"{user}:{user}", target.mount_path], sudo=True)
-    runner.run(["chmod", "0700", target.mount_path], sudo=True)
+    mount_private(target)
 
     ui.success("Encryption successfull :)")
 

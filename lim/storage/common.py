@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 
 from lim.core import device as device_module
-from lim.core import ui
+from lim.core import runner, system, ui
 from lim.core.device import Device
 
 
@@ -32,3 +32,14 @@ def select_storage_target() -> StorageTarget:
     ui.info(f"mapper path set to : {target.mapper_path}")
     ui.info(f"mount path set to : {target.mount_path}")
     return target
+
+
+def mount_private(target: StorageTarget) -> None:
+    ui.info(f'Creating mount folder under "{target.mount_path}"...')
+    runner.run(["mkdir", "-p", target.mount_path], sudo=True)
+    ui.info("Mount partition...")
+    runner.run(["mount", target.mapper_path, target.mount_path], sudo=True)
+    user = system.real_user()
+    ui.info("Own partition by user...")
+    runner.run(["chown", "-R", f"{user}:{user}", target.mount_path], sudo=True)
+    runner.run(["chmod", "0700", target.mount_path], sudo=True)
