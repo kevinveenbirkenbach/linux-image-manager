@@ -1,9 +1,13 @@
+import os
 import re
+import shutil
 import subprocess
 import time
+from pathlib import Path
 
 from lim import config
 
+FIXTURES = Path(__file__).parents[2] / "fixtures"
 INITCPIO = config.CONFIGURATION_PATH / "initcpio"
 INITRAMFS_TOOLS = config.CONFIGURATION_PATH / "initramfs-tools"
 INITCPIO_HOOK_PATHS = (
@@ -24,13 +28,16 @@ def _staged(source, root, paths):
     return staged
 
 
+def _install_fixture(name, destination):
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(FIXTURES / name, destination)
+    return destination
+
+
 def _stub_busybox(root):
-    log = root / "busybox.log"
-    busybox = root / "usr/local/bin/busybox"
-    busybox.parent.mkdir(parents=True)
-    busybox.write_text(f'#!/bin/sh\necho "$*" >> {log}\n')
+    busybox = _install_fixture("busybox", root / "usr/local/bin/busybox")
     busybox.chmod(0o755)
-    return log
+    return root / "busybox.log"
 
 
 def _hostile_lease(directory, marker):
@@ -40,8 +47,13 @@ def _hostile_lease(directory, marker):
     )
 
 
-def _shell(script, shell):
-    subprocess.run([shell, "-c", script], check=True, capture_output=True)
+def _run(shell, script, *arguments, **variables):
+    subprocess.run(
+        [shell, str(script), *map(str, arguments)],
+        check=True,
+        capture_output=True,
+        env={**os.environ, **{key: str(value) for key, value in variables.items()}},
+    )
 
 
 class TestInitcpioHookHardening:
@@ -51,12 +63,7 @@ class TestInitcpioHookHardening:
 
     def test_install_bakes_the_dns_resolver(self, tmp_path):
         log = tmp_path / "binaries.log"
-        install = INITCPIO / "install"
-        _shell(
-            f'add_binary() {{ echo "$1" >> {log}; }}; add_file() {{ :; }}; '
-            f"add_runscript() {{ :; }}; . {install}; build",
-            "bash",
-        )
+        _run("bash", FIXTURES / "initcpio/install.sh", INITCPIO / "install", BINARY_LOG=log)
         assert "/usr/lib/libnss_dns.so.2" in log.read_text().splitlines()
 
     def test_hook_parses_dhcp_leases_without_sourcing_them(self, tmp_path):
@@ -66,7 +73,7 @@ class TestInitcpioHookHardening:
         (root / "etc").mkdir()
         hook = _staged(INITCPIO / "hook", root, INITCPIO_HOOK_PATHS)
 
-        _shell(f". {hook}; _tor_write_resolv_conf", "sh")
+        _run("sh", FIXTURES / "initcpio/resolv.sh", hook)
 
         assert not marker.exists()
         assert (root / "etc/resolv.conf").read_text() == "nameserver 1.2.3.4\n"
@@ -77,7 +84,7 @@ class TestInitcpioHookHardening:
         log = _stub_busybox(root)
         hook = _staged(INITCPIO / "hook", root, INITCPIO_HOOK_PATHS)
 
-        _shell(f"msg() {{ :; }}; tor() {{ :; }}; . {hook}; run_hook", "sh")
+        _run("sh", FIXTURES / "initcpio/run-hook.sh", hook, BUSYBOX_LOG=log)
 
         assert any("ntpd -n -q -p pool.ntp.org" in line for line in log.read_text().splitlines())
 
@@ -99,12 +106,12 @@ class TestInitramfsToolsHookHardening:
         destdir = tmp_path / "dest"
         (destdir / "etc").mkdir(parents=True)
         log = tmp_path / "copied.log"
-        functions = root / "usr/share/initramfs-tools/hook-functions"
-        functions.parent.mkdir(parents=True)
-        functions.write_text(f'copy_exec() {{ echo "$1" >> {log}; }}\n')
+        _install_fixture(
+            "initramfs-tools/hook-functions", root / "usr/share/initramfs-tools/hook-functions"
+        )
         hook = _staged(INITRAMFS_TOOLS / "hook", root, INITRAMFS_HOOK_PATHS)
 
-        _shell(f"DESTDIR={destdir}; . {hook}", "sh")
+        _run("sh", FIXTURES / "initramfs-tools/hook.sh", destdir, hook, COPY_LOG=log)
 
         copied = log.read_text().splitlines()
         assert f"{root}/usr/lib/aarch64-linux-gnu/libnss_dns.so.2" in copied
@@ -119,15 +126,11 @@ class TestInitramfsToolsHookHardening:
         (root / "etc/tor-clock-floor").write_text(f"{FUTURE_FLOOR}\n")
         (root / "proc").mkdir()
         (root / "proc/cmdline").write_text("console=tty1 tor_ntp=10.0.0.1 rootwait\n")
-        (root / "scripts").mkdir()
-        (root / "scripts/functions").write_text(
-            "log_begin_msg() { :; }; log_end_msg() { :; }; log_warning_msg() { :; }\n"
-            "configure_networking() { :; }; tor() { :; }\n"
-        )
+        _install_fixture("initramfs-tools/scripts-functions", root / "scripts/functions")
         log = _stub_busybox(root)
         premount = _staged(INITRAMFS_TOOLS / "premount", root, PREMOUNT_PATHS)
 
-        _shell(f". {premount}", "sh")
+        _run("sh", premount, BUSYBOX_LOG=log)
 
         assert not marker.exists()
         assert (root / "etc/resolv.conf").read_text() == "nameserver 1.2.3.4\n"

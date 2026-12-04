@@ -205,27 +205,20 @@ class TestWizardSteps:
         assert (session.root_mount_path / "etc/hostname").read_text() == "pi-tor\n"
         assert (session.boot_mount_path / "ssh").is_file()
 
-    def test_configure_login_user_renames_default_and_installs_key(self, tmp_path, fake_runner):
+    def test_configure_login_user_passes_user_key_and_drop_in(self, tmp_path, fake_runner):
         pubkey = tmp_path / "id.pub"
         pubkey.write_text("ssh-ed25519 AAAA user@host\n")
         wizard._configure_login_user(_session(tmp_path), "kevin", "secret", pubkey)
-        script = next(text for _, cmd, text in fake_runner.calls if cmd[0] == "chroot" and text)
-        assert "for old in pi alarm" in script
-        assert 'usermod -l "$target" "$old"' in script
-        assert "target=kevin" in script
-        assert 'useradd -m -s /bin/bash "$target"' in script
-        assert "ssh-ed25519 AAAA" in script
-        assert "chpasswd" in script
+        [script_call] = fake_runner.find("chroot", "/bin/bash", "-s", "--")
+        assert script_call[-3:] == ["kevin", "ssh-ed25519 AAAA user@host", wizard.SUDOERS_DROP_IN]
 
-    def test_configure_login_user_replaces_stock_passwords(self, tmp_path, fake_runner):
+    def test_configure_login_user_sets_the_password_through_stdin(self, tmp_path, fake_runner):
         pubkey = tmp_path / "id.pub"
         pubkey.write_text("ssh-ed25519 AAAA user@host\n")
         wizard._configure_login_user(_session(tmp_path), "pi", "it's secret", pubkey)
-        script = next(text for _, cmd, text in fake_runner.calls if cmd[0] == "chroot" and text)
-        assert "printf '%s' 'pi:it'\"'\"'s secret' | chpasswd" in script
-        assert "passwd -l root" in script
-        assert f"> {wizard.SUDOERS_DROP_IN}" in script
-        assert f"printf '%s\\n' {wizard.SSHD_KEY_ONLY}" in script
+        passwords = [text for _, cmd, text in fake_runner.calls if cmd[-1] == "chpasswd"]
+        assert passwords == ["pi:it's secret\n"]
+        assert not any("secret" in " ".join(cmd) for cmd in fake_runner.commands())
 
     def test_select_target_aborts_on_mismatch(self, answers, monkeypatch):
         monkeypatch.setattr(wizard.device_module, "select_device", lambda: Device("sda"))

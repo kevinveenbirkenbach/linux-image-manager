@@ -134,24 +134,16 @@ class TestDecompressCommand:
 class TestInstallPackages:
     def test_pacman_for_arch(self, tmp_path, fake_runner):
         install_packages("arch", tmp_path, "btrfs-progs")
-        chroot_calls = [
-            input_text
-            for kind, cmd, input_text in fake_runner.calls
-            if kind == "run" and cmd[0] == "chroot"
-        ]
-        assert len(chroot_calls) == 1
-        assert "pacman --noconfirm -Sy --needed btrfs-progs" in chroot_calls[0]
+        steps = [cmd[4:] for cmd in fake_runner.commands() if cmd[0] == "chroot"]
+        assert steps == [["pacman", "--noconfirm", "-Sy", "--needed", "btrfs-progs"]]
 
     def test_apt_for_retropie(self, tmp_path, fake_runner):
         install_packages("retropie", tmp_path, "btrfs-progs")
-        chroot_calls = [
-            input_text
-            for kind, cmd, input_text in fake_runner.calls
-            if kind == "run" and cmd[0] == "chroot"
+        steps = [cmd[4:] for cmd in fake_runner.commands() if cmd[0] == "chroot"]
+        assert steps == [
+            ["apt-get", "update"],
+            ["DEBIAN_FRONTEND=noninteractive", "apt-get", "install", "-y", "btrfs-progs"],
         ]
-        assert len(chroot_calls) == 1
-        assert "apt-get update" in chroot_calls[0]
-        assert "apt-get install -y btrfs-progs" in chroot_calls[0]
 
     def test_unsupported_distribution_raises(self, tmp_path, fake_runner):
         with pytest.raises(LimError):

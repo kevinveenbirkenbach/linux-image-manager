@@ -1,5 +1,6 @@
 import hashlib
-import shlex
+import shutil
+from pathlib import Path
 
 import pytest
 
@@ -82,16 +83,9 @@ class TestChangePasswords:
     ):
         answers("it's secret", "it's secret")
         raspberry._change_passwords(tmp_path, "administrator")
-        script = next(text for _, cmd, text in fake_runner.calls if cmd[0] == "chroot" and text)
-        line = next(line for line in script.splitlines() if "chpasswd" in line)
-        assert shlex.split(line) == [
-            "printf",
-            "%s\\n",
-            "administrator:it's secret",
-            "root:it's secret",
-            "|",
-            "chpasswd",
-        ]
+        passwords = [text for _, cmd, text in fake_runner.calls if cmd[-1] == "chpasswd"]
+        assert passwords == ["administrator:it's secret\nroot:it's secret\n"]
+        assert not any("secret" in " ".join(cmd) for cmd in fake_runner.commands())
 
     def test_empty_password_skips_the_change(self, tmp_path, answers, fake_runner):
         answers("")
@@ -134,6 +128,13 @@ class TestRetroFlag:
     PINNED = "print('safe shutdown')\n"
     URL = "https://raw.example/SafeShutdown_gpi.py"
 
+    @pytest.fixture(autouse=True)
+    def rc_local(self, tmp_path):
+        rc_local = tmp_path / "etc/rc.local"
+        rc_local.parent.mkdir(exist_ok=True)
+        shutil.copyfile(Path(__file__).parents[2] / "fixtures/rc.local", rc_local)
+        return rc_local
+
     @pytest.fixture
     def pinned(self, tmp_path, session, monkeypatch):
         session.working_folder = tmp_path / "work"
@@ -163,6 +164,23 @@ class TestRetroFlag:
         retroflag.install_shutdown_script(session)
         shell_input = "".join(text for _, _, text in fake_runner.calls if text)
         assert "build-host-marker" not in shell_input
+
+    def test_shutdown_script_starts_once_before_exit(self, session, pinned, rc_local, fake_runner):
+        pinned.write_text(self.PINNED)
+        retroflag.install_shutdown_script(session)
+        retroflag.install_shutdown_script(session)
+        lines = rc_local.read_text().splitlines()
+        assert lines.count(retroflag.RC_LINE) == 1
+        assert lines.index(retroflag.RC_LINE) == lines.index("exit 0") - 1
+        assert len(fake_runner.find("chroot", "apt-get", "install", "python3-gpiozero")) == 2
+
+    @pytest.mark.usefixtures("fake_runner")
+    def test_symlinked_rc_local_is_refused(self, session, pinned, rc_local):
+        pinned.write_text(self.PINNED)
+        rc_local.unlink()
+        rc_local.symlink_to("/etc/rc.local")
+        with pytest.raises(LimError, match="symlink"):
+            retroflag.install_shutdown_script(session)
 
     def test_tampered_script_never_reaches_the_image(self, session, pinned, fake_runner):
         pinned.write_text("import os; os.system('reboot')\n")

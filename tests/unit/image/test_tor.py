@@ -58,27 +58,17 @@ class TestMkinitcpioTorUnlock:
         address = MkinitcpioBackend().install_tor_unlock(plan, tmp_path)
 
         assert address == "stableaddress.onion"
-        package_installs = [
-            input_text
-            for _, _, input_text in fake_runner.calls
-            if input_text and "pacman" in input_text and "tor busybox" in input_text
-        ]
-        assert len(package_installs) == 1
+        assert len(fake_runner.find("chroot", "pacman", "--needed", "tor", "busybox")) == 1
         assert len(fake_runner.find("install", "install", "etc/initcpio/install/tor")) == 1
         assert len(fake_runner.find("install", "hook", "etc/initcpio/hooks/tor")) == 1
         assert len(fake_runner.find("install", "torrc", "etc/tor/initramfs-torrc")) == 1
-        assert fake_runner.find("chroot", "DisableNetwork") == []
+        assert fake_runner.find("chroot", "/bin/bash", "-s") == []
 
     def test_generates_keys_when_missing(self, tmp_path, plan, fake_runner):
         with pytest.raises(LimError, match="produced no"):
             MkinitcpioBackend().install_tor_unlock(plan, tmp_path)
-        keygen_calls = [
-            input_text
-            for _, _, input_text in fake_runner.calls
-            if input_text and "DisableNetwork" in input_text
-        ]
-        assert len(keygen_calls) == 1
-        assert "HiddenServiceDir" in keygen_calls[0]
+        keygen_calls = fake_runner.find("chroot", "/bin/bash", "-s", "--")
+        assert [call[-1] for call in keygen_calls] == [f"/{keygen.ONION_STAGING_DIR}"]
 
 
 class TestMkinitcpioBootloader:
@@ -163,12 +153,7 @@ class TestInitramfsToolsBackend:
         assert len(fake_runner.find("install", "hook", "hooks/tor")) == 1
         assert len(fake_runner.find("premount", "init-premount/tor")) == 1
         assert len(fake_runner.find("bottom", "init-bottom/tor")) == 1
-        apt = [
-            text
-            for _, _, text in fake_runner.calls
-            if text and "apt-get install" in text and "tor busybox" in text
-        ]
-        assert len(apt) == 1
+        assert len(fake_runner.find("chroot", "apt-get", "install", "tor", "busybox")) == 1
 
     def test_initramfs_is_generated_root_only(self, tmp_path, debian_plan, fake_runner):
         conf = tmp_path / "etc/initramfs-tools/initramfs.conf"
@@ -178,8 +163,18 @@ class TestInitramfsToolsBackend:
         InitramfsToolsBackend().configure_initramfs(debian_plan, tmp_path)
 
         assert conf.read_text().splitlines()[-1] == "UMASK=0077"
-        scripts = [text for _, _, text in fake_runner.calls if text and "update-initramfs" in text]
-        assert len(scripts) == 1
+        assert len(fake_runner.find("chroot", "update-initramfs", "-c", "-k", "all")) == 1
+        assert fake_runner.find("chroot", "update-initramfs", "-u") == []
+
+    def test_initramfs_is_updated_when_creating_fails(self, tmp_path, debian_plan, fake_runner):
+        conf = tmp_path / "etc/initramfs-tools/initramfs.conf"
+        conf.parent.mkdir(parents=True)
+        conf.write_text("MODULES=most\n")
+        fake_runner.failures.add("update-initramfs -c")
+
+        InitramfsToolsBackend().configure_initramfs(debian_plan, tmp_path)
+
+        assert len(fake_runner.find("chroot", "update-initramfs", "-u", "-k", "all")) == 1
 
 
 class TestBootPartitionMount:

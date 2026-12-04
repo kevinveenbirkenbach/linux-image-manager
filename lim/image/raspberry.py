@@ -1,4 +1,3 @@
-import shlex
 from pathlib import Path
 
 from lim.core import device as device_module
@@ -7,7 +6,7 @@ from lim.core.errors import LimError
 from lim.image.acquire import retroflag
 from lim.image.plan import ImagePlan
 from lim.image.security.encryption import configure_encryption
-from lim.image.session import ImageSession, chroot_bash, install_packages
+from lim.image.session import ImageSession, chroot_run, install_packages
 
 ADMINISTRATOR_USERNAME = "administrator"
 
@@ -109,10 +108,10 @@ def _change_passwords(root: Path, target_username: str) -> None:
     if password != repeated:
         raise LimError("Passwords didn't match.")
     ui.info("Changing passwords on target system...")
-    entries = " ".join(shlex.quote(f"{user}:{password}") for user in (target_username, "root"))
-    chroot_bash(
+    chroot_run(
         root,
-        f"printf '%s\\n' {entries} | chpasswd\n",
+        ["chpasswd"],
+        input_text="".join(f"{user}:{password}\n" for user in (target_username, "root")),
         error_msg="Failed to change password.",
     )
 
@@ -134,9 +133,10 @@ def _update_system(plan: ImagePlan, root: Path) -> None:
         return
     ui.info("Updating system...")
     if plan.distribution in ("arch", "manjaro"):
-        chroot_bash(root, "pacman --noconfirm -Syyu")
+        chroot_run(root, ["pacman", "--noconfirm", "-Syyu"])
     elif plan.distribution in ("moode", "retropie", "raspios"):
-        chroot_bash(root, "yes | apt update\nyes | apt upgrade\n")
+        chroot_run(root, ["apt-get", "update"])
+        chroot_run(root, ["DEBIAN_FRONTEND=noninteractive", "apt-get", "-y", "upgrade"])
     else:
         ui.warning(
             f'System update for operation system "{plan.distribution}" '
@@ -189,19 +189,19 @@ def _configure_users_and_keys(session: ImageSession, public_key_path: str) -> Pa
     chroot_user_home = f"/home/{target_username}/"
     if renamed:
         ui.info("Delete old user and create new user")
-        chroot_bash(
-            root,
-            f"userdel -r {default_username}\n"
-            f"useradd -m -d {chroot_user_home} -s /bin/bash {target_username}\n"
-            f"chown -R {target_username}:{target_username} {chroot_user_home}\n",
-            error_msg="Failed to delete old user and create new user",
-        )
+        owner = f"{target_username}:{target_username}"
+        for argv in (
+            ["userdel", "-r", default_username],
+            ["useradd", "-m", "-d", chroot_user_home, "-s", "/bin/bash", target_username],
+            ["chown", "-R", owner, chroot_user_home],
+        ):
+            chroot_run(root, argv, error_msg="Failed to delete old user and create new user")
 
     if public_key_path:
         ui.info("Chroot to set ownership...")
-        chroot_bash(
+        chroot_run(
             root,
-            f"chown -vR {target_username}:{target_username} {chroot_user_home}.ssh\n",
+            ["chown", "-vR", f"{target_username}:{target_username}", f"{chroot_user_home}.ssh"],
         )
 
     _change_passwords(root, target_username)
@@ -219,10 +219,8 @@ def configure_raspberry_image(plan: ImagePlan, session: ImageSession, public_key
 
     if plan.distribution in ("arch", "manjaro"):
         ui.info("Populating keys...")
-        chroot_bash(
-            root,
-            "yes | pacman-key --init\nyes | pacman-key --populate archlinuxarm\n",
-        )
+        chroot_run(root, ["pacman-key", "--init"])
+        chroot_run(root, ["pacman-key", "--populate", "archlinuxarm"])
 
     _update_system(plan, root)
 

@@ -1,0 +1,5 @@
+log_begin_msg() { :; }
+log_end_msg() { :; }
+log_warning_msg() { :; }
+configure_networking() { :; }
+tor() { :; }

@@ -1,5 +1,4 @@
 import pwd
-import shlex
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -12,10 +11,9 @@ from lim.image.initramfs import get_backend
 from lim.image.plan import ImagePlan
 from lim.image.security import hostkeys, unlock
 from lim.image.security.encryption import configure_encryption
-from lim.image.session import ImageSession, chroot_bash, install_packages
+from lim.image.session import ImageSession, chroot_run, chroot_script, install_packages
 
 SUDOERS_DROP_IN = "/etc/sudoers.d/lim-login-user"
-SSHD_KEY_ONLY = "'PasswordAuthentication no' 'ChallengeResponseAuthentication no'"
 
 
 @dataclass
@@ -108,37 +106,15 @@ def _apply_system_config(session: ImageSession, hostname: str) -> str:
 
 
 def _configure_login_user(session: ImageSession, user: str, password: str, pubkey: Path) -> None:
-    key = shlex.quote(pubkey.read_text().strip())
     ui.info(f"Configuring login user {user}...")
-    script = f"""\
-target={shlex.quote(user)}
-for old in pi alarm; do
-  id "$old" >/dev/null 2>&1 || continue
-  [ "$old" = "$target" ] && continue
-  id "$target" >/dev/null 2>&1 && continue
-  usermod -l "$target" "$old"
-  usermod -d "/home/$target" -m "$target"
-  groupmod -n "$target" "$old" 2>/dev/null || true
-  break
-done
-id "$target" >/dev/null 2>&1 || useradd -m -s /bin/bash "$target"
-install -d -m 700 "/home/$target/.ssh"
-printf '%s\\n' {key} > "/home/$target/.ssh/authorized_keys"
-chmod 600 "/home/$target/.ssh/authorized_keys"
-chown -R "$target:$target" "/home/$target/.ssh"
-printf '%s' {shlex.quote(f"{user}:{password}")} | chpasswd
-passwd -l root
-install -d -m 750 /etc/sudoers.d
-printf '%s ALL=(ALL:ALL) ALL\\n' "$target" > {SUDOERS_DROP_IN}
-chmod 440 {SUDOERS_DROP_IN}
-cfg=/etc/ssh/sshd_config
-if [ -f "$cfg" ] && ! grep -qx 'PasswordAuthentication no' "$cfg"; then
-  printf '%s\\n' {SSHD_KEY_ONLY} | cat - "$cfg" > "$cfg.lim"
-  cat "$cfg.lim" > "$cfg"
-  rm "$cfg.lim"
-fi
-"""
-    chroot_bash(session.root_mount_path, script)
+    root = session.root_mount_path
+    chroot_script(root, "login-user.sh", user, pubkey.read_text().strip(), SUDOERS_DROP_IN)
+    chroot_run(
+        root,
+        ["chpasswd"],
+        input_text=f"{user}:{password}\n",
+        error_msg=f"Failed to set the password of {user}.",
+    )
 
 
 def _record_name(hostname: str) -> str:

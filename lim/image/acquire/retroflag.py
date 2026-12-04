@@ -1,11 +1,22 @@
+from pathlib import Path
+
 from lim import catalog
 from lim.core import fsutil, runner
 from lim.image.acquire.verify import verify_checksum
-from lim.image.session import ImageSession, chroot_bash
+from lim.image.session import ImageSession, chroot_run
 
 TARGET = "/opt/RetroFlag/SafeShutdown.py"
 RC_LINE = f"sudo python3 {TARGET} &"
-RC_SED = "s|^exit 0|" + RC_LINE.replace("&", r"\&") + r"\n&|"
+
+
+def _start_on_boot(root: Path) -> None:
+    rc_local = root / "etc/rc.local"
+    fsutil.refuse_symlinks(root, rc_local)
+    lines = rc_local.read_text().splitlines(keepends=True)
+    if any(RC_LINE in line for line in lines):
+        return
+    started = [f"{RC_LINE}\n{line}" if line.startswith("exit 0") else line for line in lines]
+    rc_local.write_text("".join(started))
 
 
 def install_shutdown_script(session: ImageSession) -> None:
@@ -19,11 +30,6 @@ def install_shutdown_script(session: ImageSession) -> None:
     target = session.root_mount_path / TARGET.lstrip("/")
     fsutil.refuse_symlinks(session.root_mount_path, target)
     runner.run(["install", "-D", "-m", "0755", str(script), str(target)], sudo=True)
-    chroot_bash(
-        session.root_mount_path,
-        "apt-get update -y\n"
-        "apt-get install -y python3-gpiozero\n"
-        f"grep -qF '{RC_LINE}' /etc/rc.local || "
-        f"sed -i -e '{RC_SED}' /etc/rc.local\n",
-        error_msg="The RetroFlag procedures failed.",
-    )
+    for argv in (["apt-get", "update", "-y"], ["apt-get", "install", "-y", "python3-gpiozero"]):
+        chroot_run(session.root_mount_path, argv, error_msg="The RetroFlag procedures failed.")
+    _start_on_boot(session.root_mount_path)

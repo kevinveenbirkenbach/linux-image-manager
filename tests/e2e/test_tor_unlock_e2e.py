@@ -1,10 +1,11 @@
 import os
 import shutil
+import subprocess
 import time
 
 import pytest
 
-from lim.image.initramfs import keygen
+from lim.image.session import CHROOT_SCRIPTS_PATH
 from tests.e2e import tor_harness
 
 _needs_tor = pytest.mark.skipif(shutil.which("tor") is None, reason="needs the tor binary")
@@ -23,12 +24,16 @@ def workdir(tmp_path):
     return tmp_path
 
 
-def test_offline_keygen_matches_production_flags():
-    script = keygen._KEYGEN_SCRIPT
-    assert "--DisableNetwork 1" in script
-    assert "HiddenServicePort" in script
-    assert "22 127.0.0.1:22" in script
-    assert "--SocksPort 0" in script
+@_needs_tor
+def test_production_keygen_script_creates_an_onion_key_offline(workdir):
+    onion_dir = workdir / "onion" / "service"
+    subprocess.run(
+        ["bash", str(CHROOT_SCRIPTS_PATH / "onion-keygen.sh"), str(onion_dir)],
+        check=True,
+        timeout=60,
+    )
+    assert (onion_dir / "hostname").read_text().strip().endswith(".onion")
+    assert (onion_dir / "hs_ed25519_secret_key").is_file()
 
 
 @_needs_tor

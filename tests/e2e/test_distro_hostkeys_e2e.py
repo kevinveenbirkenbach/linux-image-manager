@@ -14,54 +14,8 @@ pytestmark = pytest.mark.skipif(
     reason="needs docker and LIM_E2E_DOCKER=1 (pulls images, installs packages)",
 )
 
-_SERVE_AND_SCAN = """
-dropbear -F -E -p 127.0.0.1:2222 {keys} 2>/dev/null &
-sleep 2
-ssh-keyscan -p 2222 127.0.0.1 2>/dev/null | grep -v '^#' | sed 's/^[^ ]* /SERVED /'
-"""
-
-_PIN = """
-python3 -c '
-from pathlib import Path
-from lim.image.initramfs.{module} import {backend}
-for key in {backend}().host_public_keys(Path("/")):
-    print("PINNED", key)
-'
-"""
-
-ARCH_SCRIPT = (
-    """
-set -e
-pacman -Sy --noconfirm --needed mkinitcpio-dropbear openssh python python-yaml >/dev/null
-. /usr/lib/initcpio/install/dropbear
-ssh-keygen -A
-copy_openssh_keys || generate_keys
-"""
-    + _PIN.format(module="mkinitcpio", backend="MkinitcpioBackend")
-    + """
-ssh-keygen -A
-copy_openssh_keys || generate_keys
-"""
-    + _SERVE_AND_SCAN.format(
-        keys="-r /etc/dropbear/dropbear_ecdsa_host_key -r /etc/dropbear/dropbear_rsa_host_key"
-    )
-)
-
-DEBIAN_SCRIPT = (
-    """
-set -e
-export DEBIAN_FRONTEND=noninteractive
-apt-get update -qq >/dev/null
-apt-get install -y -qq dropbear-initramfs openssh-client python3 python3-yaml >/dev/null
-"""
-    + _PIN.format(module="initramfs_tools", backend="InitramfsToolsBackend")
-    + _SERVE_AND_SCAN.format(
-        keys=" ".join(
-            f"-r /etc/dropbear/initramfs/dropbear_{kind}_host_key"
-            for kind in ("ed25519", "ecdsa", "rsa")
-        )
-    )
-)
+ARCH_SCRIPT = "tests/e2e/fixtures/hostkeys/arch.sh"
+DEBIAN_SCRIPT = "tests/e2e/fixtures/hostkeys/debian.sh"
 
 
 def _keys(output: str, prefix: str) -> set[str]:
@@ -91,7 +45,6 @@ def test_pinned_keys_equal_the_keys_dropbear_serves(image, script):
             "/src",
             image,
             "bash",
-            "-c",
             script,
         ],
         capture_output=True,

@@ -3,10 +3,11 @@ from pathlib import Path
 
 from lim import config, packages
 from lim.core import fsutil, runner, ui
+from lim.core.errors import LimError
 from lim.image.initramfs import keygen
 from lim.image.initramfs.base import InitramfsBackend
 from lim.image.plan import ImagePlan
-from lim.image.session import ImageSession, chroot_bash, install_packages
+from lim.image.session import ImageSession, chroot_run, install_packages
 
 _NTP_SERVER_IP = "162.159.200.123"
 _DROPBEAR_KEY_DIRS = ("etc/dropbear/initramfs", "etc/dropbear-initramfs")
@@ -70,10 +71,10 @@ class InitramfsToolsBackend(InitramfsBackend):
     def configure_initramfs(self, _plan: ImagePlan, root: Path) -> None:
         fsutil.ensure_line_in_file(INITRAMFS_UMASK_LINE, root / INITRAMFS_CONF_PATH)
         ui.info("Regenerating the Debian initramfs (update-initramfs)...")
-        chroot_bash(
-            root,
-            "update-initramfs -c -k all 2>/dev/null || update-initramfs -u -k all",
-        )
+        try:
+            chroot_run(root, ["update-initramfs", "-c", "-k", "all"])
+        except LimError:
+            chroot_run(root, ["update-initramfs", "-u", "-k", "all"])
 
     def configure_bootloader(self, plan: ImagePlan, session: ImageSession, root: Path) -> None:
         hostname = (root / "etc/hostname").read_text().strip()

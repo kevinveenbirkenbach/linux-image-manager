@@ -75,8 +75,8 @@ class TestBackendHostKeys:
         hooks = f"{mkinitcpio.MKINITCPIO_HOOKS_PREFIX} {mkinitcpio.MKINITCPIO_HOOKS_SUFFIX}"
         (tmp_path / "etc/mkinitcpio.conf").write_text(f"MODULES=()\nBINARIES=()\nHOOKS=({hooks})\n")
         MkinitcpioBackend().configure_initramfs(ImagePlan(raspberry_pi_version="4"), tmp_path)
-        script = next(text for _, cmd, text in fake_runner.calls if text and "mkinitcpio" in text)
-        assert script.index("ssh-keygen -A") < script.index("mkinitcpio -vP")
+        steps = [cmd[4:] for cmd in fake_runner.commands() if cmd[0] == "chroot"]
+        assert steps == [["ssh-keygen", "-A"], ["mkinitcpio", "-vP"]]
 
     def test_mkinitcpio_reads_the_keys_dropbear_converts(self, tmp_path):
         ssh_dir = tmp_path / "etc/ssh"

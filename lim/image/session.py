@@ -1,6 +1,7 @@
 import tempfile
 from pathlib import Path
 
+from lim import config
 from lim.core import device as device_module
 from lim.core import fsutil, runner, ui
 from lim.core.device import Device
@@ -167,23 +168,45 @@ class ImageSession:
 _CHROOT_PATH_WITH_SBIN = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 
 
-def chroot_bash(root_mount_path: Path | str, script: str, error_msg: str | None = None) -> None:
+CHROOT_SCRIPTS_PATH = config.CONFIGURATION_PATH / "chroot"
+
+
+def chroot_run(
+    root_mount_path: Path | str,
+    argv: list[str],
+    *,
+    input_text: str | None = None,
+    error_msg: str | None = None,
+) -> None:
     runner.run(
-        ["chroot", str(root_mount_path), "/bin/bash"],
-        input_text=f"export PATH={_CHROOT_PATH_WITH_SBIN}\n{script}",
+        ["chroot", str(root_mount_path), "/usr/bin/env", f"PATH={_CHROOT_PATH_WITH_SBIN}", *argv],
+        input_text=input_text,
         sudo=True,
+        error_msg=error_msg,
+    )
+
+
+def chroot_script(
+    root_mount_path: Path | str, name: str, *arguments: str, error_msg: str | None = None
+) -> None:
+    chroot_run(
+        root_mount_path,
+        ["/bin/bash", "-s", "--", *arguments],
+        input_text=(CHROOT_SCRIPTS_PATH / name).read_text(),
         error_msg=error_msg,
     )
 
 
 def install_packages(distribution: str, root_mount_path: Path, package_names: str) -> None:
     ui.info(f"Installing {package_names}...")
+    names = package_names.split()
     if distribution in ("arch", "manjaro"):
-        chroot_bash(root_mount_path, f"pacman --noconfirm -Sy --needed {package_names}")
+        chroot_run(root_mount_path, ["pacman", "--noconfirm", "-Sy", "--needed", *names])
     elif distribution in ("moode", "retropie", "raspios"):
-        chroot_bash(
+        chroot_run(root_mount_path, ["apt-get", "update"])
+        chroot_run(
             root_mount_path,
-            f"apt-get update\nDEBIAN_FRONTEND=noninteractive apt-get install -y {package_names}",
+            ["DEBIAN_FRONTEND=noninteractive", "apt-get", "install", "-y", *names],
         )
     else:
         raise LimError("Package manager not supported.")

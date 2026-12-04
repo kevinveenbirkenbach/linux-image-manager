@@ -75,7 +75,8 @@ class MkinitcpioBackend(InitramfsBackend):
         )
         ui.info(f"Content of {mkinitcpio_path}:{mkinitcpio_path.read_text()}")
         ui.info("Generating mkinitcpio...")
-        image_session.chroot_bash(root, "ssh-keygen -A\nmkinitcpio -vP")
+        image_session.chroot_run(root, ["ssh-keygen", "-A"])
+        image_session.chroot_run(root, ["mkinitcpio", "-vP"])
 
     def host_public_keys(self, root: Path) -> list[str]:
         paths = (root / f"etc/ssh/ssh_host_{kind}_key.pub" for kind in DROPBEAR_KEY_TYPES)
@@ -103,7 +104,7 @@ class MkinitcpioBackend(InitramfsBackend):
             )
             ui.info(f"Content of {boot_txt_path}:{boot_txt_path.read_text()}")
             ui.info("Generating...")
-            image_session.chroot_bash(root, "cd /boot/ && ./mkscr || exit 1")
+            image_session.chroot_run(root, ["env", "-C", "/boot", "./mkscr"])
         else:
             cmdline_txt_path = session.boot_mount_path / "cmdline.txt"
             ui.info(f"Configuring {cmdline_txt_path}...")

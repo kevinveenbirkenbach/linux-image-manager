@@ -9,6 +9,7 @@ SSHD = shutil.which("sshd")
 SSH = shutil.which("ssh")
 SSH_KEYGEN = shutil.which("ssh-keygen")
 UNLOCK_PHRASE = "correct horse battery staple"
+UNLOCK_SCRIPT = Path(__file__).parent / "fixtures" / "unlock.sh"
 _START_TIMEOUT = 10
 
 
@@ -31,15 +32,6 @@ class FakeInitramfs:
         self.received = work_dir / "received"
         self.host_public_key = keygen(work_dir / "host_key", "ecdsa")
         (work_dir / "authorized_keys").write_text(client_public_key + "\n")
-        script = work_dir / "unlock.sh"
-        script.write_text(
-            "#!/bin/sh\n"
-            "printf 'Enter passphrase for /dev/md1: '\n"
-            "IFS= read -r line\n"
-            f"printf '%s' \"$line\" > {self.received}\n"
-            "echo UNLOCKED\n"
-        )
-        script.chmod(0o755)
         self.config = work_dir / "sshd_config"
         self.config.write_text(
             f"Port {self.port}\n"
@@ -51,7 +43,7 @@ class FakeInitramfs:
             f"AuthorizedKeysFile {work_dir / 'authorized_keys'}\n"
             "PasswordAuthentication no\n"
             "KbdInteractiveAuthentication no\n"
-            f"ForceCommand {script}\n"
+            f"ForceCommand /bin/sh {UNLOCK_SCRIPT} {self.received}\n"
         )
         self.log = work_dir / "sshd.log"
         self.process: subprocess.Popen | None = None
