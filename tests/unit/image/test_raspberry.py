@@ -7,6 +7,7 @@ from lim.core.device import Device
 from lim.core.errors import LimError
 from lim.image import raspberry
 from lim.image.acquire import retroflag
+from lim.image.plan import ImagePlan
 from lim.image.session import ImageSession
 
 
@@ -101,13 +102,16 @@ class TestChangePasswords:
 
 class TestUsersAndKeys:
     def test_encrypted_system_without_a_key_stops_before_the_target_is_touched(
-        self, session, answers, fake_runner, monkeypatch
+        self, session, answers, fake_runner, tmp_path
     ):
-        monkeypatch.setattr(raspberry, "_select_target_user", lambda _root: ("pi", "pi"))
-        answers("n", "")
+        fstab = tmp_path / "etc/fstab"
+        fstab.parent.mkdir(parents=True)
+        fstab.write_text("/dev/mmcblk0p1 /boot vfat defaults 0 0\n")
+        answers("")
         with pytest.raises(LimError, match="public key"):
-            raspberry._configure_users_and_keys(session, key_required=True)
+            raspberry.configure_raspberry_image(ImagePlan(encrypt_system=True), session)
         assert fake_runner.calls == []
+        assert "/dev/mmcblk0p1" in fstab.read_text()
 
 
 class TestRetroFlag:

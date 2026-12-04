@@ -1,6 +1,9 @@
 import os
 import pwd
 
+import pytest
+
+from lim.core.errors import LimError
 from lim.image import wizard
 from lim.image.acquire import transfer
 from lim.image.initramfs import mkinitcpio
@@ -99,6 +102,13 @@ class TestStockHostKeys:
         transfer.drop_stock_host_keys(tmp_path)
         assert fake_runner.find("rm", str(ssh / "ssh_host_ecdsa_key"), "ssh_host_ecdsa_key.pub")
         assert not fake_runner.find("rm", "sshd_config")
+
+    def test_symlinked_ssh_folder_never_reaches_the_build_host(self, tmp_path, fake_runner):
+        (tmp_path / "etc").mkdir()
+        (tmp_path / "etc/ssh").symlink_to("/etc/ssh")
+        with pytest.raises(LimError, match="symlink"):
+            transfer.drop_stock_host_keys(tmp_path)
+        assert fake_runner.calls == []
 
     def test_image_without_host_keys_needs_no_removal(self, tmp_path, fake_runner):
         transfer.drop_stock_host_keys(tmp_path)

@@ -120,7 +120,9 @@ def transfer_arch_image(plan: ImagePlan, session: ImageSession) -> None:
 
 
 def drop_stock_host_keys(root: Path) -> None:
-    stock_keys = [str(key) for key in sorted((root / "etc/ssh").glob("ssh_host_*"))]
+    ssh_folder = root / "etc/ssh"
+    fsutil.refuse_symlinks(root, ssh_folder)
+    stock_keys = [str(key) for key in sorted(ssh_folder.glob("ssh_host_*"))]
     if stock_keys:
         ui.info("Removing the SSH host keys shipped in the image...")
         runner.run(["rm", "-f", "--", *stock_keys], sudo=True)

@@ -1,4 +1,7 @@
+import pytest
+
 from lim.core.device import Device
+from lim.core.errors import LimError
 from lim.image.session import ImageSession
 
 
@@ -33,6 +36,7 @@ def test_destructor_unmounts_everything_despite_failures(tmp_path, fake_runner):
     session.working_folder = tmp_path
     session.boot_mount_path = tmp_path / "boot"
     session.root_mount_path = tmp_path / "root"
+    session.binds_mounted = True
     fake_runner.failures.add("umount")
 
     session.destructor()
@@ -41,15 +45,36 @@ def test_destructor_unmounts_everything_despite_failures(tmp_path, fake_runner):
     root = str(session.root_mount_path)
     assert umounted == [
         f"{root}/dev/pts",
-        f"{root}/dev",
         f"{root}/proc",
         f"{root}/sys",
+        f"{root}/dev",
         f"{root}/boot",
         root,
         str(session.boot_mount_path),
     ]
     removed = [cmd[-1] for cmd in fake_runner.find("rmdir")]
     assert removed == [root, str(session.boot_mount_path), str(tmp_path)]
+
+
+def test_destructor_leaves_binds_alone_that_lim_never_mounted(tmp_path, fake_runner):
+    session = ImageSession(Device("sda"))
+    session.boot_mount_path = tmp_path / "boot"
+    session.root_mount_path = tmp_path / "root"
+    session.destructor()
+    umounted = [cmd[-1] for cmd in fake_runner.find("umount")]
+    assert umounted == [str(session.root_mount_path), str(session.boot_mount_path)]
+
+
+def test_chroot_binds_refuse_an_image_symlink(tmp_path, fake_runner):
+    session = ImageSession(Device("sda"))
+    session.boot_mount_path = tmp_path / "boot"
+    session.root_mount_path = tmp_path / "root"
+    session.root_mount_path.mkdir()
+    (session.root_mount_path / "dev").symlink_to("/dev")
+    with pytest.raises(LimError, match="symlink"):
+        session.mount_chroot_binds()
+    assert fake_runner.find("mount") == []
+    assert session.binds_mounted is False
 
 
 def test_destructor_closes_luks_mapper(tmp_path, fake_runner):

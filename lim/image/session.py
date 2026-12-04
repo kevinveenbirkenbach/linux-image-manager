@@ -2,9 +2,11 @@ import tempfile
 from pathlib import Path
 
 from lim.core import device as device_module
-from lim.core import runner, ui
+from lim.core import fsutil, runner, ui
 from lim.core.device import Device
 from lim.core.errors import LimError
+
+CHROOT_BINDS = ("dev", "sys", "proc", "dev/pts")
 
 
 class ImageSession:
@@ -19,6 +21,7 @@ class ImageSession:
         self.root_mapper_name: str | None = None
         self.boot_partition_uuid: str | None = None
         self.root_partition_uuid: str | None = None
+        self.binds_mounted = False
 
     def make_working_folder(self) -> None:
         self.working_folder = Path(tempfile.mkdtemp(prefix="linux-image-manager-"))
@@ -80,16 +83,20 @@ class ImageSession:
             return f"{self.root_mount_path}/boot/firmware"
         return f"{self.root_mount_path}/boot"
 
+    def _bind_targets(self) -> list[tuple[str, str]]:
+        root = self.root_mount_path
+        return [
+            (str(self.boot_mount_path), self.boot_bind_target()),
+            *((f"/{name}", f"{root}/{name}") for name in CHROOT_BINDS),
+        ]
+
     def mount_chroot_binds(self) -> None:
         ui.info("Mount chroot environments...")
-        root = self.root_mount_path
-        runner.run(
-            ["mount", "--bind", str(self.boot_mount_path), self.boot_bind_target()], sudo=True
-        )
-        runner.run(["mount", "--bind", "/dev", f"{root}/dev"], sudo=True)
-        runner.run(["mount", "--bind", "/sys", f"{root}/sys"], sudo=True)
-        runner.run(["mount", "--bind", "/proc", f"{root}/proc"], sudo=True)
-        runner.run(["mount", "--bind", "/dev/pts", f"{root}/dev/pts"], sudo=True)
+        for _, target in self._bind_targets():
+            fsutil.refuse_symlinks(self.root_mount_path, Path(target))
+        self.binds_mounted = True
+        for source, target in self._bind_targets():
+            runner.run(["mount", "--bind", source, target], sudo=True)
 
     def copy_qemu(self) -> None:
         ui.info("Copy qemu binary...")
@@ -132,11 +139,10 @@ class ImageSession:
         ui.info("Unmounting everything...")
         root = self.root_mount_path
         if root is not None:
-            self._umount(f"{root}/dev/pts", lazy=True)
-            self._umount(f"{root}/dev", lazy=True)
-            self._umount(f"{root}/proc")
-            self._umount(f"{root}/sys")
-            self._umount(self.boot_bind_target())
+            if self.binds_mounted:
+                for _, target in reversed(self._bind_targets()):
+                    self._umount(target, lazy=target.startswith(f"{root}/dev"))
+                self.binds_mounted = False
             self._umount(str(root))
         if self.boot_mount_path is not None:
             self._umount(str(self.boot_mount_path))

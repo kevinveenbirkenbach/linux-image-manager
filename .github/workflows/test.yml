@@ -51,7 +51,7 @@ jobs:
     steps:
       - *checkout
       - *python
-      - run: sudo apt-get update && sudo apt-get install -y qemu-system-x86 debootstrap cryptsetup tor
+      - run: sudo apt-get update && sudo apt-get install -y qemu-system-x86 debootstrap debian-archive-keyring cryptsetup tor
       - run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules

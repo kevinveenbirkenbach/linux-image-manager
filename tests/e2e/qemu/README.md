@@ -58,7 +58,9 @@ build script runs as root directly.
 - Network access to the public Tor network, **or** `chutney` for a private one
 - `/dev/kvm` recommended (TCG works but is slow; aarch64-on-x86 is always TCG)
 
-For the Debian build (`LIM_E2E_OS=debian`), additionally: `debootstrap` and
+For the Debian build (`LIM_E2E_OS=debian`), additionally: `debootstrap`, the
+Debian archive keyring at `/usr/share/keyrings/debian-archive-keyring.gpg`
+(package `debian-archive-keyring`; debootstrap refuses an unsigned mirror) and
 network access to a Debian mirror. The guest uses the initramfs-tools backend
 (cryptsetup-initramfs + dropbear-initramfs), so the unlock SSH session runs
 `cryptroot-unlock` instead of Arch's login-time encryptssh prompt.

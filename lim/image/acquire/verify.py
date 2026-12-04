@@ -13,7 +13,7 @@ WEAK_ALGORITHM_BY_DIGEST_LENGTH = {
     32: "md5",
     40: "sha1",
 }
-KEYSERVER = "keyserver.ubuntu.com"
+KEYSERVER = "hkps://keyserver.ubuntu.com"
 STATUS_PREFIX = "[GNUPG:] "
 REJECTED_STATUS = ("BADSIG", "ERRSIG", "EXPSIG", "EXPKEYSIG", "REVKEYSIG")
 VALIDSIG_TIMESTAMP_FIELD = 3
@@ -94,14 +94,11 @@ def verify_signature(
         ["wget", "-q", "-O", str(signature_path), signature_url],
         error_msg=f"No signature could be downloaded from {signature_url}. Verification failed.",
     )
-    if runner.succeeds(["gpg", "--list-keys", fingerprint]):
-        ui.info(f"Pinned key {fingerprint} already in keyring.")
-    else:
-        ui.info(f"Importing the pinned key {fingerprint}...")
-        runner.run(
-            ["gpg", "--keyserver", KEYSERVER, "--recv-keys", fingerprint],
-            error_msg=f"Importing the pinned key {fingerprint} failed.",
-        )
+    ui.info(f"Fetching the pinned key {fingerprint} with its current revocation state...")
+    runner.run(
+        ["gpg", "--keyserver", KEYSERVER, "--recv-keys", fingerprint],
+        error_msg=f"Fetching the pinned key {fingerprint} from {KEYSERVER} failed.",
+    )
     status = runner.output(
         ["gpg", "--status-fd", "1", "--verify", str(signature_path), str(image_path)],
         error_msg=f"Signature verification failed: gpg rejected the signature of {image_path}.",

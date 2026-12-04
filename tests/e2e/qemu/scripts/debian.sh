@@ -8,6 +8,7 @@ set -euo pipefail
 : "${SSH_PUBKEY:?set SSH_PUBKEY}"
 SUITE="${DEBIAN_SUITE:-stable}"  # nocheck: clean.default-value -- optional manual override; the harness never sets it
 MIRROR="${DEBIAN_MIRROR:-http://deb.debian.org/debian}"  # nocheck: clean.default-value -- optional manual override; the harness never sets it
+DEBIAN_KEYRING=/usr/share/keyrings/debian-archive-keyring.gpg
 MAPPER_NAME="cryptroot"
 DEBIAN_CHROOT_PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
@@ -35,6 +36,7 @@ trap cleanup EXIT
 banner "bootstrapping Debian rootfs with debootstrap ($SUITE)"
 mkdir -p "$ROOTFS"
 debootstrap --arch=amd64 --variant=minbase \
+  --keyring="$DEBIAN_KEYRING" --force-check-gpg \
   --include=linux-image-amd64,cryptsetup,cryptsetup-initramfs,dropbear-initramfs,tor,busybox,systemd-sysv,udev,ifupdown,isc-dhcp-client \
   "$SUITE" "$ROOTFS" "$MIRROR"
 
