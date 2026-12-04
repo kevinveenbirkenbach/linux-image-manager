@@ -5,9 +5,8 @@ import pytest
 
 from lim.core.device import Device
 from lim.core.errors import LimError
-from lim.image import raspberry
+from lim.image import raspberry, setup
 from lim.image.acquire import retroflag
-from lim.image.plan import ImagePlan
 from lim.image.session import ImageSession
 
 
@@ -101,17 +100,34 @@ class TestChangePasswords:
 
 
 class TestUsersAndKeys:
-    def test_encrypted_system_without_a_key_stops_before_the_target_is_touched(
-        self, session, answers, fake_runner, tmp_path
+    def test_encrypted_system_without_a_key_stops_before_the_device_is_written(
+        self, answers, fake_runner, monkeypatch
     ):
-        fstab = tmp_path / "etc/fstab"
-        fstab.parent.mkdir(parents=True)
-        fstab.write_text("/dev/mmcblk0p1 /boot vfat defaults 0 0\n")
+        def chosen(plan):
+            plan.raspberry_pi_version = "4"
+            plan.encrypt_system = True
+
+        monkeypatch.setattr(setup.system, "is_root", lambda: True)
+        monkeypatch.setattr(setup.cache, "prepare_image_folder", lambda _plan: None)
+        monkeypatch.setattr(setup, "_select_unmounted_device", lambda: Device("sda"))
+        monkeypatch.setattr(setup, "_choose_and_verify_image", chosen)
         answers("")
         with pytest.raises(LimError, match="public key"):
-            raspberry.configure_raspberry_image(ImagePlan(encrypt_system=True), session)
+            setup.run_setup()
         assert fake_runner.calls == []
-        assert "/dev/mmcblk0p1" in fstab.read_text()
+
+    def test_symlinked_hostname_never_reaches_the_build_host(self, tmp_path, answers):
+        (tmp_path / "etc").mkdir()
+        (tmp_path / "etc/hostname").symlink_to("/etc/hostname")
+        answers("evil")
+        with pytest.raises(LimError, match="symlink"):
+            raspberry._configure_hostname(tmp_path)
+
+    def test_symlinked_home_is_refused_before_any_rename(self, tmp_path, fake_runner):
+        (tmp_path / "home").symlink_to("/home")
+        with pytest.raises(LimError, match="symlink"):
+            raspberry._select_target_user(tmp_path)
+        assert fake_runner.calls == []
 
 
 class TestRetroFlag:

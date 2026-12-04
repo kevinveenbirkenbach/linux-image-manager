@@ -28,6 +28,14 @@ class TestBuildUnlockArgv:
         assert "StrictHostKeyChecking=ask" in argv
         assert not any("/dev/null" in part or part.endswith("=no") for part in argv)
 
+    def test_pinned_alias_refuses_any_other_host_key(self, tmp_path, monkeypatch):
+        monkeypatch.setenv("HOME", str(tmp_path))
+        known_hosts = tmp_path / hostkeys.KNOWN_HOSTS_SUBPATH
+        known_hosts.parent.mkdir(parents=True)
+        known_hosts.write_text("boot.pi ecdsa-sha2-nistp256 AAAAE2VjZHNh\n")
+        argv = unlock.build_unlock_argv("10.0.0.9", "", "", "boot.pi")
+        assert "StrictHostKeyChecking=yes" in argv
+
     def test_record_and_manual_entry_pick_their_alias(
         self, tmp_path, answers, fake_runner, monkeypatch
     ):

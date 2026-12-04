@@ -70,6 +70,8 @@ def signature_problem(status: str, fingerprint: str, not_before: int) -> str | N
     rejected = sorted({fields[0] for fields in lines if fields[0] in REJECTED_STATUS})
     if rejected:
         return f"gpg reports {', '.join(rejected)}"
+    if any(fields[0] == "PLAINTEXT" for fields in lines):
+        return "the signature file embeds signed data instead of a detached signature"
     if not any(fields[0] == "GOODSIG" for fields in lines):
         return "gpg reports no good signature"
     signed = signature_time(status, fingerprint)

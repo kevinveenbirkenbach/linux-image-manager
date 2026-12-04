@@ -107,6 +107,13 @@ class TestVerifySignature:
         with pytest.raises(LimError, match="no good signature"):
             verify.verify_signature(URL, image, tmp_path, FINGERPRINT, FLOOR)
 
+    def test_signature_with_embedded_data_raises(self, tmp_path, image, fake_runner):
+        fake_runner.outputs["--status-fd"] = (
+            f"[GNUPG:] PLAINTEXT 62 1785934511 image.img\n{_good(FINGERPRINT, FLOOR)}"
+        )
+        with pytest.raises(LimError, match="detached signature"):
+            verify.verify_signature(URL, image, tmp_path, FINGERPRINT, FLOOR)
+
     def test_missing_signature_raises(self, tmp_path, image, fake_runner):
         fake_runner.failures.add("image.img.sig")
         with pytest.raises(LimError, match="No signature could be downloaded"):

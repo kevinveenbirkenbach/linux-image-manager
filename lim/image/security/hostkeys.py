@@ -15,6 +15,12 @@ def known_hosts_path(home: Path) -> Path:
     return home / KNOWN_HOSTS_SUBPATH
 
 
+def is_pinned(known_hosts: Path, alias: str) -> bool:
+    if not known_hosts.is_file():
+        return False
+    return any(line.split(" ", 1)[0] == alias for line in known_hosts.read_text().splitlines())
+
+
 def replace_known_hosts(text: str, alias: str, public_keys: list[str]) -> str:
     kept = [line for line in text.splitlines() if line.split(" ", 1)[0] != alias]
     pinned = [f"{alias} {' '.join(key.split()[:2])}" for key in public_keys]

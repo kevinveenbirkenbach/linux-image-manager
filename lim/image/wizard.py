@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from lim.core import device as device_module
-from lim.core import ui
+from lim.core import fsutil, ui
 from lim.core.errors import LimError
 from lim.image import crossarch
 from lim.image.acquire import cache, choosers, transfer, verify
@@ -100,6 +100,7 @@ def _build_authorized_keys(session: ImageSession, pubkey: Path) -> Path:
 
 def _apply_system_config(session: ImageSession, hostname: str) -> str:
     root = session.root_mount_path
+    fsutil.refuse_symlinks(root, root / "etc/hostname")
     if hostname:
         (root / "etc/hostname").write_text(hostname + "\n")
     (session.boot_mount_path / "ssh").write_text("")

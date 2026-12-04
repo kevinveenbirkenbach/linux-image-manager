@@ -77,6 +77,15 @@ def test_chroot_binds_refuse_an_image_symlink(tmp_path, fake_runner):
     assert session.binds_mounted is False
 
 
+def test_qemu_copy_refuses_an_image_symlink(tmp_path, fake_runner):
+    session = ImageSession(Device("sda"))
+    session.root_mount_path = tmp_path
+    (tmp_path / "usr").symlink_to("/usr")
+    with pytest.raises(LimError, match="symlink"):
+        session.copy_qemu()
+    assert fake_runner.calls == []
+
+
 def test_destructor_closes_luks_mapper(tmp_path, fake_runner):
     fake_runner.outputs["-s TYPE"] = "crypto_LUKS"
     fake_runner.outputs["-s UUID"] = "uuid-1"

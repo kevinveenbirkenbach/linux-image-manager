@@ -3,6 +3,7 @@ import pwd
 
 import pytest
 
+from lim.core.device import Device
 from lim.core.errors import LimError
 from lim.image import wizard
 from lim.image.acquire import transfer
@@ -11,6 +12,7 @@ from lim.image.initramfs.initramfs_tools import InitramfsToolsBackend
 from lim.image.initramfs.mkinitcpio import MkinitcpioBackend
 from lim.image.plan import ImagePlan
 from lim.image.security import hostkeys, unlock
+from lim.image.session import ImageSession
 
 ECDSA = "ecdsa-sha2-nistp256 AAAAE2VjZHNh root@pi"
 RSA = "ssh-rsa AAAAB3NzaC1yc2E root@pi"
@@ -109,6 +111,17 @@ class TestStockHostKeys:
         with pytest.raises(LimError, match="symlink"):
             transfer.drop_stock_host_keys(tmp_path)
         assert fake_runner.calls == []
+
+    def test_symlinked_boot_never_moves_the_build_host_boot(self, tmp_path, fake_runner):
+        session = ImageSession(Device("sda"))
+        session.boot_mount_path = tmp_path / "boot"
+        session.root_mount_path = tmp_path / "root"
+        session.root_mount_path.mkdir()
+        (session.root_mount_path / "boot").symlink_to("/boot")
+        plan = ImagePlan(distribution="arch", image_name="arch.tar.gz", root_filesystem="ext4")
+        with pytest.raises(LimError, match="symlink"):
+            transfer.transfer_arch_image(plan, session)
+        assert not fake_runner.find("mv")
 
     def test_image_without_host_keys_needs_no_removal(self, tmp_path, fake_runner):
         transfer.drop_stock_host_keys(tmp_path)

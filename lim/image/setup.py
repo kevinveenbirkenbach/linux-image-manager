@@ -3,7 +3,7 @@ from lim.core import system, ui
 from lim.core.errors import LimError
 from lim.image.acquire import cache, choosers, transfer, verify
 from lim.image.plan import ImagePlan
-from lim.image.raspberry import configure_raspberry_image
+from lim.image.raspberry import ask_public_key, configure_raspberry_image
 from lim.image.session import ImageSession
 
 
@@ -46,6 +46,9 @@ def run_setup() -> None:
     cache.prepare_image_folder(plan)
     device = _select_unmounted_device()
     _choose_and_verify_image(plan)
+    public_key_path = (
+        ask_public_key(required=plan.encrypt_system) if plan.raspberry_pi_version else ""
+    )
 
     session = ImageSession(device)
     try:
@@ -60,7 +63,7 @@ def run_setup() -> None:
             ui.info("Skipping image transfer...")
 
         if plan.raspberry_pi_version:
-            configure_raspberry_image(plan, session)
+            configure_raspberry_image(plan, session, public_key_path)
     finally:
         session.destructor()
 

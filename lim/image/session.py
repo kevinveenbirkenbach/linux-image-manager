@@ -7,6 +7,7 @@ from lim.core.device import Device
 from lim.core.errors import LimError
 
 CHROOT_BINDS = ("dev", "sys", "proc", "dev/pts")
+QEMU_TARGET = "usr/bin/qemu-arm-static"
 
 
 class ImageSession:
@@ -100,13 +101,15 @@ class ImageSession:
 
     def copy_qemu(self) -> None:
         ui.info("Copy qemu binary...")
+        fsutil.refuse_symlinks(self.root_mount_path, self.root_mount_path / QEMU_TARGET)
         runner.run(
-            ["cp", "-v", "/usr/bin/qemu-arm-static", f"{self.root_mount_path}/usr/bin/"],
+            ["cp", "-v", f"/{QEMU_TARGET}", str(self.root_mount_path / QEMU_TARGET)],
             sudo=True,
         )
 
     def copy_resolv_conf(self) -> None:
         ui.info("Copy resolv.conf...")
+        fsutil.refuse_symlinks(self.root_mount_path, self.root_mount_path / "etc")
         copied = runner.run(
             [
                 "cp",

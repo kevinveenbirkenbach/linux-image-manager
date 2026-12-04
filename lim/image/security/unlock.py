@@ -14,14 +14,16 @@ def records_dir(home: Path | None = None) -> Path:
 
 
 def build_unlock_argv(target: str, key: str, unlock_command: str, alias: str) -> list[str]:
+    known_hosts = hostkeys.known_hosts_path(Path.home())
+    checking = "yes" if hostkeys.is_pinned(known_hosts, alias) else "ask"
     ssh = [
         "ssh",
         "-o",
         f"HostKeyAlias={alias}",
         "-o",
-        f"UserKnownHostsFile={hostkeys.known_hosts_path(Path.home())}",
+        f"UserKnownHostsFile={known_hosts}",
         "-o",
-        "StrictHostKeyChecking=ask",
+        f"StrictHostKeyChecking={checking}",
     ]
     if key:
         ssh += ["-i", str(Path(key).expanduser())]

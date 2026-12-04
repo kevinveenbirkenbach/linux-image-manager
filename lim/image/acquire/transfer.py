@@ -115,6 +115,7 @@ def transfer_arch_image(plan: ImagePlan, session: ImageSession) -> None:
 
     ui.info("Boot files will be transfered to device...")
     boot_source = session.root_mount_path / "boot"
+    fsutil.refuse_symlinks(session.root_mount_path, boot_source)
     for entry in sorted(boot_source.iterdir()):
         runner.run(["mv", "-v", str(entry), str(session.boot_mount_path)], sudo=True)
 

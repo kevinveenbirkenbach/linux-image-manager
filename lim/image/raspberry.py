@@ -15,6 +15,7 @@ ADMINISTRATOR_USERNAME = "administrator"
 def configure_sudoers(root_mount_path: Path, username: str) -> None:
     sudo_config_dir = root_mount_path / "etc/sudoers.d"
     sudo_config_file = sudo_config_dir / username
+    fsutil.refuse_symlinks(root_mount_path, sudo_config_file)
     sudo_config_dir.mkdir(parents=True, exist_ok=True)
     try:
         sudo_config_file.write_text(f"{username} ALL=(ALL:ALL) ALL\n")
@@ -57,6 +58,7 @@ def _ensure_image_mounted(session: ImageSession) -> None:
 
 def _seed_boot_uuid(session: ImageSession) -> None:
     fstab_path = session.root_mount_path / "etc/fstab"
+    fsutil.refuse_symlinks(session.root_mount_path, fstab_path)
     if "/dev/mmcblk0p1" not in fstab_path.read_text():
         ui.info(f"{fstab_path} does not reference /dev/mmcblk0p1. Skipping UUID seeding.")
         return
@@ -67,6 +69,7 @@ def _seed_boot_uuid(session: ImageSession) -> None:
 
 def _select_target_user(root: Path) -> tuple[str, str]:
     target_home_path = root / "home"
+    fsutil.refuse_symlinks(root, target_home_path)
     home_entries = sorted(path.name for path in target_home_path.iterdir())
     if not home_entries:
         raise LimError(f"No home directory found under {target_home_path}.")
@@ -76,6 +79,8 @@ def _select_target_user(root: Path) -> tuple[str, str]:
     )
     if not rename:
         return default_username, default_username
+    fsutil.refuse_symlinks(root, target_home_path / default_username)
+    fsutil.refuse_symlinks(root, target_home_path / ADMINISTRATOR_USERNAME)
     ui.info(
         f"Rename home directory from {target_home_path / default_username} "
         f"to {target_home_path / ADMINISTRATOR_USERNAME}..."
@@ -114,6 +119,7 @@ def _change_passwords(root: Path, target_username: str) -> None:
 
 def _configure_hostname(root: Path) -> None:
     hostname_path = root / "etc/hostname"
+    fsutil.refuse_symlinks(root, hostname_path)
     hostname = ui.ask("Type in the hostname (leave empty to skip): ")
     if hostname:
         hostname_path.write_text(hostname + "\n")
@@ -147,7 +153,7 @@ def _run_retropie_procedures(session: ImageSession, public_key_path: str) -> Non
     retroflag.install_shutdown_script(session)
 
 
-def _ask_public_key(*, required: bool) -> str:
+def ask_public_key(*, required: bool) -> str:
     public_key_path = ui.ask(
         "Enter the path to the SSH key to be added to the image (default: none):"
     )
@@ -202,8 +208,7 @@ def _configure_users_and_keys(session: ImageSession, public_key_path: str) -> Pa
     return target_authorized_keys
 
 
-def configure_raspberry_image(plan: ImagePlan, session: ImageSession) -> None:
-    public_key_path = _ask_public_key(required=plan.encrypt_system)
+def configure_raspberry_image(plan: ImagePlan, session: ImageSession, public_key_path: str) -> None:
     _ensure_image_mounted(session)
     root = session.root_mount_path
     _seed_boot_uuid(session)
