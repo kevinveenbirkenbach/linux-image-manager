@@ -1,4 +1,6 @@
+import tempfile
 from dataclasses import dataclass
+from pathlib import Path
 
 from lim.core import device as device_module
 from lim.core import runner, system, ui
@@ -34,12 +36,22 @@ def select_storage_target() -> StorageTarget:
     return target
 
 
+def _restrict_volume_root(target: StorageTarget) -> None:
+    user = system.real_user()
+    staging = tempfile.mkdtemp(prefix="lim-mount-")
+    ui.info("Own partition by user...")
+    runner.run(["mount", target.mapper_path, staging], sudo=True)
+    try:
+        runner.run(["chown", f"{user}:{user}", staging], sudo=True)
+        runner.run(["chmod", "0700", staging], sudo=True)
+    finally:
+        runner.run(["umount", staging], sudo=True)
+        Path(staging).rmdir()
+
+
 def mount_private(target: StorageTarget) -> None:
+    _restrict_volume_root(target)
     ui.info(f'Creating mount folder under "{target.mount_path}"...')
     runner.run(["mkdir", "-p", target.mount_path], sudo=True)
     ui.info("Mount partition...")
     runner.run(["mount", target.mapper_path, target.mount_path], sudo=True)
-    user = system.real_user()
-    ui.info("Own partition by user...")
-    runner.run(["chown", "-R", f"{user}:{user}", target.mount_path], sudo=True)
-    runner.run(["chmod", "0700", target.mount_path], sudo=True)

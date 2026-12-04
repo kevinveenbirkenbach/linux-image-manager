@@ -1,8 +1,11 @@
+from pathlib import Path
+
 import pytest
 
 from lim.core import device
 from lim.core.device import Device
-from lim.storage import raid1, single_drive
+from lim.core.errors import LimError
+from lim.storage import common, raid1, single_drive
 from lim.storage.common import StorageTarget
 
 
@@ -10,6 +13,34 @@ from lim.storage.common import StorageTarget
 def block_devices(monkeypatch):
     monkeypatch.setattr(device, "is_block_device", lambda path: True)
     monkeypatch.setattr(Device, "optimal_blocksize", property(lambda self: "4K"))
+
+
+@pytest.fixture
+def staging(monkeypatch, tmp_path):
+    folder = tmp_path / "lim-mount-x"
+
+    def mkdtemp(**_options):
+        folder.mkdir(mode=0o700)
+        return str(folder)
+
+    monkeypatch.setattr(common.tempfile, "mkdtemp", mkdtemp)
+    return str(folder)
+
+
+def _volume_steps(fake_runner):
+    steps = ("mount", "umount", "chown", "chmod", "mkdir")
+    return [cmd for cmd in fake_runner.commands() if cmd[0] in steps]
+
+
+def _private_mount_sequence(staging, name):
+    return [
+        ["mount", f"/dev/mapper/{name}", staging],
+        ["chown", "kevin:kevin", staging],
+        ["chmod", "0700", staging],
+        ["umount", staging],
+        ["mkdir", "-p", f"/media/{name}"],
+        ["mount", f"/dev/mapper/{name}", f"/media/{name}"],
+    ]
 
 
 def test_storage_target_derives_all_paths():
@@ -20,7 +51,8 @@ def test_storage_target_derives_all_paths():
     assert target.partition_path == "/dev/sdb1"
 
 
-def test_single_drive_setup_command_sequence(fake_runner, answers, block_devices, monkeypatch):
+@pytest.mark.usefixtures("block_devices")
+def test_single_drive_setup_command_sequence(fake_runner, answers, staging, monkeypatch):
     monkeypatch.setattr("lim.core.system.real_user", lambda: "kevin")
     answers("sdb", "N")
 
@@ -38,11 +70,7 @@ def test_single_drive_setup_command_sequence(fake_runner, answers, block_devices
     assert len(fake_runner.find("cryptsetup", "-y", "luksFormat", "/dev/sdb1")) == 1
     assert len(fake_runner.find("cryptsetup", "luksOpen", "encrypteddrive-sdb")) == 1
     assert len(fake_runner.find("mkfs.btrfs", "/dev/mapper/encrypteddrive-sdb")) == 1
-    assert len(fake_runner.find("mount", "/media/encrypteddrive-sdb")) == 1
-    assert len(fake_runner.find("chown", "kevin:kevin")) == 1
-    chown_then_chmod = [cmd[0] for cmd in fake_runner.commands() if cmd[0] in ("chown", "chmod")]
-    assert chown_then_chmod == ["chown", "chmod"]
-    assert fake_runner.find("chmod", "0700", "/media/encrypteddrive-sdb")
+    assert _volume_steps(fake_runner) == _private_mount_sequence(staging, "encrypteddrive-sdb")
 
 
 def test_single_drive_umount(fake_runner, answers, block_devices):
@@ -53,16 +81,28 @@ def test_single_drive_umount(fake_runner, answers, block_devices):
 
 
 @pytest.mark.usefixtures("block_devices")
-def test_raid1_setup_mounts_the_new_volume_private(fake_runner, answers, monkeypatch):
+def test_raid1_setup_restricts_the_root_before_the_public_mount(
+    fake_runner, answers, staging, monkeypatch
+):
     monkeypatch.setattr("lim.core.system.real_user", lambda: "kevin")
     answers("sdb", "sdc")
     raid1.setup()
-    assert fake_runner.find("mount", "/dev/mapper/encrypteddrive-sdb", "/media/encrypteddrive-sdb")
-    assert fake_runner.find("chown", "-R", "kevin:kevin", "/media/encrypteddrive-sdb")
-    assert fake_runner.find("chmod", "0700", "/media/encrypteddrive-sdb")
+    assert _volume_steps(fake_runner) == _private_mount_sequence(staging, "encrypteddrive-sdb")
 
 
 @pytest.mark.usefixtures("block_devices")
+def test_failed_restriction_unmounts_and_removes_the_staging_folder(
+    fake_runner, staging, monkeypatch
+):
+    monkeypatch.setattr("lim.core.system.real_user", lambda: "kevin")
+    fake_runner.failures.add("chmod")
+    with pytest.raises(LimError):
+        common.mount_private(StorageTarget(Device("sdb")))
+    assert fake_runner.commands()[-1] == ["umount", staging]
+    assert not Path(staging).exists()
+
+
+@pytest.mark.usefixtures("block_devices", "staging")
 def test_raid1_setup_uses_both_whole_devices(fake_runner, answers, monkeypatch):
     monkeypatch.setattr("lim.core.system.real_user", lambda: "kevin")
     answers("sdb", "sdc")
