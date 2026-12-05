@@ -1,5 +1,61 @@
 # Changelog
 
+## [3.0.0] - 2026-12-05
+
+Breaking:
+
+- Python API: *lim.image.session.chroot_bash* is removed
+
+Changed:
+
+- Image setup: chroot steps run as argument lists and packaged scripts
+- Image setup: passwords reach *chpasswd* on stdin, never in script text
+- Guided setup: asks for a login password for sudo; SSH stays key-only
+- Guided setup: root and the stock image passwords are locked
+- Image setup: caches images in the home of your sudo user, no username prompt
+- RetroFlag case: installs a pinned shutdown script and no longer reboots
+- Password prompts: typed passwords are hidden
+- Updates: a weekly bot refreshes image releases, digests and signatures
+- Updates: the bot runs on the signed Ubuntu Python of the runner, no pip
+- Updates: bot and Dependabot pull requests merge once the tests pass
+- Tests: the QEMU unlock test builds the current Debian stable
+- Manjaro GNOME 24 and 25: images are checked against their sha256
+- Package: helpers moved to *lim/core*, *lim/image/acquire* and *security*
+- Project: all Quality v1.5.0 checks pass; ruff is pinned in CI
+
+Fixed:
+
+- Image download: refuses an image whose pinned digest or signature fails
+- Image download: asks before it uses an image without a trusted anchor
+- Arch images: pinned key only; revoked, expired or old signatures fail
+- Arch images: the signing key is refreshed over hkps on every download
+- Arch images: a signature that embeds data instead of a detached one fails
+- Chroot setup: image symlinks at */dev*, */proc* or */sys* are refused
+- Image setup: symlinks and device nodes where lim writes are refused
+- Remote unlock: only the pinned host key is accepted, also over a typed IP
+- Boot partition: unlock keys and the initramfs are readable by root only
+- LUKS keyfile and backups: created root-only (0600) before any write
+- Device setup: refuses symlinks planted in *.ssh* or the image *fstab*
+- Encrypted setup: asks for your SSH key before the device is written
+- Arch and Manjaro images: shipped SSH host keys are replaced by fresh ones
+- RetroFlag case: the script is copied, never run on the build machine
+- Encrypted drive and RAID1: the volume root is private (0700) before mount
+- Data import: only an exact encfs mount at *decrypted* counts as unlocked
+- Root format: *mkfs* gets the force flag its filesystem expects
+- Image setup: the working folder is private (mode 0700, random name)
+- Debian remote unlock: warns when the boot clock cannot reach its floor
+- Debian images: the system upgrade keeps changed config files, no prompt
+- RetroFlag case: a missing *rc.local* stops with a clear error
+- Tests: the QEMU build, boot and unlock e2e runs green in CI again
+
+Upgrade notes:
+
+- Python API: call *chroot_run* or *chroot_script* instead of *chroot_bash*
+
+Contributors:
+
+- [Kevin Veen-Birkenbach](https://veen.world): images, security, CI, Quality
+
 ## [2.4.0] - 2026-11-04
 
 Added:
