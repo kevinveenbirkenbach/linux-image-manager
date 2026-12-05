@@ -112,6 +112,7 @@ def _gpg(arguments: list[str], gnupg: Path) -> subprocess.CompletedProcess:
         capture_output=True,
         text=True,
         check=False,
+        env={name: value for name, value in os.environ.items() if name != "GH_TOKEN"},
     )
 
 

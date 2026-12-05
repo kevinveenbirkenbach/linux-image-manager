@@ -155,6 +155,22 @@ class TestRefreshAlarm:
             refresh_pins.refresh_alarm({"armv7": 100, "aarch64": 100}, tmp_path)
 
 
+class TestGpg:
+    def test_gpg_never_inherits_the_github_token(self, monkeypatch, tmp_path):
+        seen = {}
+
+        def run(command, **options):
+            seen.update(options["env"])
+            return refresh_pins.subprocess.CompletedProcess(command, 0, "", "")
+
+        monkeypatch.setenv("GH_TOKEN", "secret")
+        monkeypatch.setenv("LANG", "C")
+        monkeypatch.setattr(refresh_pins.subprocess, "run", run)
+        refresh_pins._gpg(["--version"], tmp_path)
+        assert "GH_TOKEN" not in seen
+        assert seen["LANG"] == "C"
+
+
 class TestRefresh:
     def test_unreachable_source_keeps_its_pin_and_the_rest_refreshes(self, monkeypatch, tmp_path):
         def unreachable(*arguments):

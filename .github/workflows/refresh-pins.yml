@@ -19,8 +19,6 @@ jobs:
       contents: write
       pull-requests: write
       actions: write
-    env:
-      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -28,5 +26,8 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y python3-yaml
       - run: /usr/bin/python3 .github/scripts/refresh_pins.py
         env:
+          GH_TOKEN: ${{ github.token }}
           PYTHONPATH: ${{ github.workspace }}
       - run: .github/scripts/open-pins-pr.sh bot/refresh-pins
+        env:
+          GH_TOKEN: ${{ github.token }}
