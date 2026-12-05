@@ -3,7 +3,10 @@ onion_dir="$1"
 mkdir -p "$onion_dir" || exit 1
 chmod 0700 "$onion_dir" || exit 1
 work=$(mktemp -d) || exit 1
-: > "$work/torrc"
+if ! : > "$work/torrc"; then
+    rm -rf "$work"
+    exit 1
+fi
 tor -f "$work/torrc" --DisableNetwork 1 \
     --DataDirectory "$work/data" \
     --HiddenServiceDir "$onion_dir" \

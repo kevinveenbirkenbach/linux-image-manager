@@ -130,6 +130,14 @@ class TestRefreshAlarm:
         image.write_bytes(b"truncated")
         assert "no readable tarball" in refresh_pins.architecture_problem(image, "aarch64")
 
+    def test_truncated_probe_binary_is_refused(self, tmp_path):
+        image = tmp_path / "image.tar.gz"
+        probe = tarfile.TarInfo(refresh_pins.ARCHITECTURE_PROBE)
+        probe.size = 5
+        with tarfile.open(image, "w:gz") as archive:
+            archive.addfile(probe, io.BytesIO(b"\x7fELF\x01"))
+        assert "holds no ELF" in refresh_pins.architecture_problem(image, "aarch64")
+
     def test_tarball_without_the_probe_binary_is_refused(self, tmp_path):
         image = tmp_path / "image.tar.gz"
         with tarfile.open(image, "w:gz"):

@@ -33,6 +33,7 @@ RELEASE_ASSETS = {
 SOFT_FAILURES = (OSError, LookupError, subprocess.CalledProcessError)
 ELF_MACHINES = {"armv7": 40, "aarch64": 183}
 ARCHITECTURE_PROBE = "usr/bin/bash"
+ELF_HEADER_BYTES = 20
 
 
 class SignatureError(Exception):
@@ -118,8 +119,8 @@ def tarball_machine(image: Path) -> int | None:
     with tarfile.open(image, "r|gz") as archive:
         for member in archive:
             if member.name.removeprefix("./") == ARCHITECTURE_PROBE and member.isfile():
-                header = archive.extractfile(member).read(20)
-                if header[:4] != b"\x7fELF":
+                header = archive.extractfile(member).read(ELF_HEADER_BYTES)
+                if len(header) < ELF_HEADER_BYTES or header[:4] != b"\x7fELF":
                     return None
                 return int.from_bytes(header[18:20], "little" if header[5] == 1 else "big")
     return None
