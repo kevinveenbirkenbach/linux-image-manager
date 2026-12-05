@@ -1,5 +1,20 @@
 # Changelog
 
+## [3.0.1] - 2026-12-05
+
+Fixed:
+
+- Encrypted drive and RAID1: the fresh volume mounts in a private folder
+- Encrypted drive and RAID1: a failed mount leaves no staging folder behind
+- Remote unlock over Tor: the onion keygen uses a private temporary folder
+- Updates: the bot raises a signature floor only for its own architecture
+- Updates: an unreadable or foreign image stops the bot with a clear error
+- Updates: the GitHub token of the bot reaches only the steps that need it
+
+Contributors:
+
+- [Kevin Veen-Birkenbach](https://veen.world): security fixes, CI
+
 ## [3.0.0] - 2026-12-05
 
 Breaking:
