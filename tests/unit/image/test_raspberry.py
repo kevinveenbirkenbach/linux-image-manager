@@ -8,6 +8,7 @@ from lim.core.device import Device
 from lim.core.errors import LimError
 from lim.image import raspberry, setup
 from lim.image.acquire import retroflag
+from lim.image.plan import ImagePlan
 from lim.image.session import ImageSession
 
 
@@ -75,6 +76,19 @@ class TestEnsureImageMounted:
         assert len(fake_runner.find("mount", "-v")) == 2
         assert session.boot_partition_uuid == "boot-uuid"
         assert session.root_partition_uuid == "root-uuid"
+
+
+class TestUpdateSystem:
+    def test_debian_upgrade_keeps_local_config_without_prompting(
+        self, tmp_path, answers, fake_runner
+    ):
+        answers("y")
+        raspberry._update_system(ImagePlan(distribution="raspios"), tmp_path)
+        steps = [cmd[4:] for cmd in fake_runner.commands() if cmd[0] == "chroot"]
+        assert steps[0] == ["apt-get", "update"]
+        assert steps[1][:3] == ["DEBIAN_FRONTEND=noninteractive", "apt-get", "-y"]
+        assert steps[1][-1] == "upgrade"
+        assert "Dpkg::Options::=--force-confold" in steps[1]
 
 
 class TestChangePasswords:
@@ -173,6 +187,13 @@ class TestRetroFlag:
         assert lines.count(retroflag.RC_LINE) == 1
         assert lines.index(retroflag.RC_LINE) == lines.index("exit 0") - 1
         assert len(fake_runner.find("chroot", "apt-get", "install", "python3-gpiozero")) == 2
+
+    @pytest.mark.usefixtures("fake_runner")
+    def test_missing_rc_local_stops_with_a_clear_error(self, session, pinned, rc_local):
+        pinned.write_text(self.PINNED)
+        rc_local.unlink()
+        with pytest.raises(LimError, match=r"rc\.local is missing"):
+            retroflag.install_shutdown_script(session)
 
     @pytest.mark.usefixtures("fake_runner")
     def test_symlinked_rc_local_is_refused(self, session, pinned, rc_local):

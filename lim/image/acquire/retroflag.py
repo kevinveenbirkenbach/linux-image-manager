@@ -2,6 +2,7 @@ from pathlib import Path
 
 from lim import catalog
 from lim.core import fsutil, runner
+from lim.core.errors import LimError
 from lim.image.acquire.verify import verify_checksum
 from lim.image.session import ImageSession, chroot_run
 
@@ -12,6 +13,8 @@ RC_LINE = f"sudo python3 {TARGET} &"
 def _start_on_boot(root: Path) -> None:
     rc_local = root / "etc/rc.local"
     fsutil.refuse_symlinks(root, rc_local)
+    if not rc_local.is_file():
+        raise LimError(f"The RetroFlag procedures failed: {rc_local} is missing.")
     lines = rc_local.read_text().splitlines(keepends=True)
     if any(RC_LINE in line for line in lines):
         return

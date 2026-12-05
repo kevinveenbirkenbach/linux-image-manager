@@ -136,7 +136,19 @@ def _update_system(plan: ImagePlan, root: Path) -> None:
         chroot_run(root, ["pacman", "--noconfirm", "-Syyu"])
     elif plan.distribution in ("moode", "retropie", "raspios"):
         chroot_run(root, ["apt-get", "update"])
-        chroot_run(root, ["DEBIAN_FRONTEND=noninteractive", "apt-get", "-y", "upgrade"])
+        chroot_run(
+            root,
+            [
+                "DEBIAN_FRONTEND=noninteractive",
+                "apt-get",
+                "-y",
+                "-o",
+                "Dpkg::Options::=--force-confdef",
+                "-o",
+                "Dpkg::Options::=--force-confold",
+                "upgrade",
+            ],
+        )
     else:
         ui.warning(
             f'System update for operation system "{plan.distribution}" '
