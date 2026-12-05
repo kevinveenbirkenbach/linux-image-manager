@@ -125,6 +125,18 @@ def tarball_machine(image: Path) -> int | None:
     return None
 
 
+def architecture_problem(image: Path, architecture: str) -> str | None:
+    try:
+        machine = tarball_machine(image)
+    except (tarfile.TarError, EOFError) as error:
+        return f"is no readable tarball ({error})"
+    if machine is None:
+        return f"holds no ELF {ARCHITECTURE_PROBE}"
+    if machine != ELF_MACHINES[architecture]:
+        return f"holds no {architecture} system (ELF machine {machine})"
+    return None
+
+
 def refresh_alarm(floors: dict, workdir: Path) -> dict:
     gnupg = workdir / "gnupg"
     gnupg.mkdir(mode=0o700)
@@ -141,13 +153,12 @@ def refresh_alarm(floors: dict, workdir: Path) -> dict:
         packets = _gpg(["--list-packets", str(signature)], gnupg)
         packets.check_returncode()
         status = _gpg(["--verify", str(signature), str(image)], gnupg).stdout
-        machine = tarball_machine(image)
-        image.unlink()
-        problem = detached_signature_problem(packets.stdout) or signature_problem(
-            status, fingerprint, floors[architecture]
+        problem = (
+            detached_signature_problem(packets.stdout)
+            or signature_problem(status, fingerprint, floors[architecture])
+            or architecture_problem(image, architecture)
         )
-        if problem is None and machine != ELF_MACHINES[architecture]:
-            problem = f"holds no {architecture} system (ELF machine {machine})"
+        image.unlink()
         if problem is not None:
             raise SignatureError(f"{entry['image']}: {problem}")
         refreshed[architecture] = signature_time(status, fingerprint)

@@ -42,12 +42,14 @@ def _restrict_volume_root(target: StorageTarget) -> None:
     volume = staging / "volume"
     volume.mkdir()
     ui.info("Own partition by user...")
-    runner.run(["mount", target.mapper_path, str(volume)], sudo=True)
     try:
-        runner.run(["chown", f"{user}:{user}", str(volume)], sudo=True)
-        runner.run(["chmod", "0700", str(volume)], sudo=True)
+        runner.run(["mount", target.mapper_path, str(volume)], sudo=True)
+        try:
+            runner.run(["chown", f"{user}:{user}", str(volume)], sudo=True)
+            runner.run(["chmod", "0700", str(volume)], sudo=True)
+        finally:
+            runner.run(["umount", str(volume)], sudo=True)
     finally:
-        runner.run(["umount", str(volume)], sudo=True)
         volume.rmdir()
         staging.rmdir()
 

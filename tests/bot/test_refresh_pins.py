@@ -125,6 +125,17 @@ class TestRefreshAlarm:
         with pytest.raises(refresh_pins.SignatureError, match="holds no aarch64 system"):
             refresh_pins.refresh_alarm({"armv7": 100, "aarch64": 200}, tmp_path)
 
+    def test_unreadable_tarball_is_refused_without_a_traceback(self, tmp_path):
+        image = tmp_path / "image.tar.gz"
+        image.write_bytes(b"truncated")
+        assert "no readable tarball" in refresh_pins.architecture_problem(image, "aarch64")
+
+    def test_tarball_without_the_probe_binary_is_refused(self, tmp_path):
+        image = tmp_path / "image.tar.gz"
+        with tarfile.open(image, "w:gz"):
+            pass
+        assert "holds no ELF" in refresh_pins.architecture_problem(image, "aarch64")
+
     def test_signature_older_than_the_floor_stops_the_bot(self, signed_at, tmp_path):
         signed_at(50, DETACHED)
         with pytest.raises(refresh_pins.SignatureError, match="predates"):

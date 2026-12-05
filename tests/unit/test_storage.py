@@ -103,6 +103,14 @@ def test_failed_restriction_unmounts_and_removes_the_staging_folder(
     assert not Path(staging).exists()
 
 
+def test_failed_mount_leaves_no_staging_folder(fake_runner, staging, monkeypatch):
+    monkeypatch.setattr("lim.core.system.real_user", lambda: "kevin")
+    fake_runner.failures.add("mount")
+    with pytest.raises(LimError):
+        common.mount_private(StorageTarget(Device("sdb")))
+    assert not Path(staging).exists()
+
+
 @pytest.mark.usefixtures("block_devices", "staging")
 def test_raid1_setup_uses_both_whole_devices(fake_runner, answers, monkeypatch):
     monkeypatch.setattr("lim.core.system.real_user", lambda: "kevin")
