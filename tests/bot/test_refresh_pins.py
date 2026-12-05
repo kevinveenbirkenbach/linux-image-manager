@@ -1,4 +1,6 @@
 import importlib.util
+import io
+import tarfile
 from pathlib import Path
 
 import pytest
@@ -13,6 +15,15 @@ FINGERPRINT = "68B3537F39A313B3E574D06777193F152BDBE6A6"
 DETACHED = (
     "# off=0 ctb=89 tag=2 hlen=3 plen=307\n:signature packet: algo 1, keyid 77193F152BDBE6A6\n"
 )
+
+
+def system_tarball(target, architecture):
+    machine = refresh_pins.ELF_MACHINES[architecture].to_bytes(2, "little")
+    header = b"\x7fELF\x01\x01\x01" + bytes(11) + machine
+    probe = tarfile.TarInfo("./" + refresh_pins.ARCHITECTURE_PROBE)
+    probe.size = len(header)
+    with tarfile.open(target, "w:gz") as archive:
+        archive.addfile(probe, io.BytesIO(header))
 
 
 def release(tag, *names):
@@ -78,7 +89,7 @@ class TestRefreshRetroflag:
 class TestRefreshAlarm:
     @pytest.fixture
     def signed_at(self, monkeypatch):
-        def sign(timestamp, packets):
+        def sign(timestamp, packets, swapped=()):
             status = (
                 f"[GNUPG:] GOODSIG 77193F152BDBE6A6 Arch Linux ARM\n"
                 f"[GNUPG:] VALIDSIG {FINGERPRINT} 2026-01-01 {timestamp} 0 4 0 1 8 00 "
@@ -91,9 +102,16 @@ class TestRefreshAlarm:
                     arguments, 0, packets if "--list-packets" in arguments else status, ""
                 ),
             )
-            monkeypatch.setattr(
-                refresh_pins, "download", lambda url, target: target.write_bytes(b"x")
-            )
+
+            def download(url, target):
+                if url.endswith(".sig"):
+                    target.write_bytes(b"x")
+                    return
+                requested = next(arch for arch in refresh_pins.ELF_MACHINES if arch in url)
+                other = next(arch for arch in refresh_pins.ELF_MACHINES if arch != requested)
+                system_tarball(target, other if requested in swapped else requested)
+
+            monkeypatch.setattr(refresh_pins, "download", download)
 
         return sign
 
@@ -101,6 +119,11 @@ class TestRefreshAlarm:
         signed_at(300, DETACHED)
         floors = {"armv7": 100, "aarch64": 200}
         assert refresh_pins.refresh_alarm(floors, tmp_path) == {"armv7": 300, "aarch64": 300}
+
+    def test_other_architecture_tarball_never_raises_the_floor(self, signed_at, tmp_path):
+        signed_at(300, DETACHED, swapped=("aarch64",))
+        with pytest.raises(refresh_pins.SignatureError, match="holds no aarch64 system"):
+            refresh_pins.refresh_alarm({"armv7": 100, "aarch64": 200}, tmp_path)
 
     def test_signature_older_than_the_floor_stops_the_bot(self, signed_at, tmp_path):
         signed_at(50, DETACHED)

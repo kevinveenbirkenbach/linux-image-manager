@@ -33,11 +33,12 @@ def _volume_steps(fake_runner):
 
 
 def _private_mount_sequence(staging, name):
+    volume = str(Path(staging) / "volume")
     return [
-        ["mount", f"/dev/mapper/{name}", staging],
-        ["chown", "kevin:kevin", staging],
-        ["chmod", "0700", staging],
-        ["umount", staging],
+        ["mount", f"/dev/mapper/{name}", volume],
+        ["chown", "kevin:kevin", volume],
+        ["chmod", "0700", volume],
+        ["umount", volume],
         ["mkdir", "-p", f"/media/{name}"],
         ["mount", f"/dev/mapper/{name}", f"/media/{name}"],
     ]
@@ -98,7 +99,7 @@ def test_failed_restriction_unmounts_and_removes_the_staging_folder(
     fake_runner.failures.add("chmod")
     with pytest.raises(LimError):
         common.mount_private(StorageTarget(Device("sdb")))
-    assert fake_runner.commands()[-1] == ["umount", staging]
+    assert fake_runner.commands()[-1] == ["umount", str(Path(staging) / "volume")]
     assert not Path(staging).exists()
 
 

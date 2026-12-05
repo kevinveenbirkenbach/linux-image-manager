@@ -38,15 +38,18 @@ def select_storage_target() -> StorageTarget:
 
 def _restrict_volume_root(target: StorageTarget) -> None:
     user = system.real_user()
-    staging = tempfile.mkdtemp(prefix="lim-mount-")
+    staging = Path(tempfile.mkdtemp(prefix="lim-mount-"))
+    volume = staging / "volume"
+    volume.mkdir()
     ui.info("Own partition by user...")
-    runner.run(["mount", target.mapper_path, staging], sudo=True)
+    runner.run(["mount", target.mapper_path, str(volume)], sudo=True)
     try:
-        runner.run(["chown", f"{user}:{user}", staging], sudo=True)
-        runner.run(["chmod", "0700", staging], sudo=True)
+        runner.run(["chown", f"{user}:{user}", str(volume)], sudo=True)
+        runner.run(["chmod", "0700", str(volume)], sudo=True)
     finally:
-        runner.run(["umount", staging], sudo=True)
-        Path(staging).rmdir()
+        runner.run(["umount", str(volume)], sudo=True)
+        volume.rmdir()
+        staging.rmdir()
 
 
 def mount_private(target: StorageTarget) -> None:
