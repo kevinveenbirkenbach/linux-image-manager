@@ -1,5 +1,21 @@
 # Changelog
 
+## [3.0.2] - 2026-12-06
+
+Added:
+
+- Tests: *make check* runs the Quality checks and the unit suite locally
+
+Fixed:
+
+- Updates: the bot raises the Arch signature floor only from a Pi image
+- Updates: the GitHub token of the bot no longer sits in the git config
+- CI: a release runs the tests once, no longer again for each tag
+
+Contributors:
+
+- [Kevin Veen-Birkenbach](https://veen.world): security fixes, CI, tests
+
 ## [3.0.1] - 2026-12-05
 
 Fixed:
