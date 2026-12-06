@@ -1,8 +1,10 @@
 from functools import cache
+from pathlib import Path
 
 import yaml
 
 from lim import config
+from lim.core.errors import LimError
 
 CATALOG_PATH = config.CATALOG_PATH
 PINS_PATH = config.PINS_PATH
@@ -16,12 +18,27 @@ RETROFLAG_REPOSITORY = "RetroFlag/retroflag-picase"
 RETROFLAG_URL = (
     "https://raw.githubusercontent.com/" + RETROFLAG_REPOSITORY + "/{commit}/SafeShutdown_gpi.py"
 )
+_SOURCE = {"catalog": CATALOG_PATH}
 
 
 @cache
-def _load() -> dict:
-    with CATALOG_PATH.open() as handle:
+def _read(path: Path) -> dict:
+    with path.open() as handle:
         return yaml.safe_load(handle)
+
+
+def _load() -> dict:
+    return _read(_SOURCE["catalog"])
+
+
+def use_catalog(path: Path) -> None:
+    if not path.is_file():
+        raise LimError(f"Catalog {path} does not exist.")
+    _SOURCE["catalog"] = path
+
+
+def override(key: str, bundled: str) -> str:
+    return _load().get(key, bundled)  # nocheck: clean.default-value -- optional catalog override
 
 
 @cache

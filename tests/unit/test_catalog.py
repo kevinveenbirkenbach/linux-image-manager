@@ -1,4 +1,67 @@
+import pytest
+import yaml
+
 from lim import catalog
+from lim.core.errors import LimError
+from lim.image.acquire import choosers, verify
+from lim.image.plan import ImagePlan
+
+MIRROR = "http://127.0.0.1:8080/"
+KEYSERVER = "hkp://127.0.0.1:8081"
+
+
+@pytest.fixture
+def alternative_catalog(tmp_path, monkeypatch):
+    monkeypatch.setitem(catalog._SOURCE, "catalog", catalog._SOURCE["catalog"])
+    entries = catalog._load()
+    entries = {**entries, "arch_download_url": MIRROR, "keyserver": KEYSERVER}
+    entries["arch_rpi_images"] = {
+        "4": {**entries["arch_rpi_images"]["4"], "image": "mirrored.tar.gz"}
+    }
+    path = tmp_path / "catalog.yml"
+    path.write_text(yaml.safe_dump(entries))
+    catalog.use_catalog(path)
+    return path
+
+
+@pytest.mark.usefixtures("alternative_catalog")
+def test_alternative_catalog_replaces_entries_and_sources(answers):
+    plan = ImagePlan()
+    answers("4")
+    choosers.choose_arch(plan)
+    assert list(catalog.arch_rpi_images()) == ["4"]
+    assert plan.download_url == f"{MIRROR}mirrored.tar.gz"
+
+
+@pytest.mark.usefixtures("alternative_catalog")
+def test_alternative_keyserver_serves_the_pinned_key(tmp_path, fake_runner):
+    image = tmp_path / "image.img"
+    image.write_bytes(b"content")
+    fingerprint = catalog.arch_rpi_images()["4"]["signing_key_fingerprint"]
+    fake_runner.outputs["--list-packets"] = ":signature packet: algo 22\n"
+    fake_runner.outputs["--status-fd"] = (
+        f"[GNUPG:] GOODSIG {fingerprint[-16:]} builder\n"
+        f"[GNUPG:] VALIDSIG {fingerprint} 2026-12-06 1796000000 0 4 0 22 10 00 {fingerprint}"
+    )
+    verify.verify_signature(f"{MIRROR}image.img", image, tmp_path, fingerprint, 0)
+    assert fake_runner.find("--recv-keys") == [
+        ["gpg", "--keyserver", KEYSERVER, "--recv-keys", fingerprint]
+    ]
+
+
+def test_bundled_catalog_keeps_the_built_in_sources(answers):
+    plan = ImagePlan()
+    answers("4")
+    choosers.choose_arch(plan)
+    assert plan.base_download_url == choosers.ARCH_DOWNLOAD_URL
+    assert catalog.override("keyserver", verify.KEYSERVER) == verify.KEYSERVER
+
+
+def test_missing_alternative_catalog_is_refused(tmp_path, monkeypatch):
+    monkeypatch.setitem(catalog._SOURCE, "catalog", catalog._SOURCE["catalog"])
+    with pytest.raises(LimError, match="does not exist"):
+        catalog.use_catalog(tmp_path / "missing.yml")
+    assert catalog._SOURCE["catalog"] == catalog.CATALOG_PATH
 
 
 def test_catalog_contains_all_sections():

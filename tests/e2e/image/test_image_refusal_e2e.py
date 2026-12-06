@@ -1,0 +1,55 @@
+import pytest
+
+from tests.e2e.image import answers, blockdev, prerequisites
+from tests.e2e.image.stage import ARCH_RPI_VERSION, MANJARO_RELEASE
+
+pytestmark = [
+    pytest.mark.e2e_root,
+    prerequisites.root_tools(),
+    pytest.mark.usefixtures("image_cache"),
+]
+
+REFUSAL_TIMEOUT = 180
+TARBALL = b"stand-in for an Arch Linux ARM root filesystem tarball\n"
+
+
+def _refused(world, command, steps, reason):
+    outcome = world.converse(command, steps, REFUSAL_TIMEOUT)
+    assert outcome.returncode == 1, outcome.output
+    assert reason in outcome.output
+    return outcome
+
+
+@pytest.fixture
+def public_key(tmp_path):
+    path = tmp_path / "id_ed25519.pub"
+    path.write_text("ssh-ed25519 AAAA-stand-in-public-key lim-e2e\n")
+    return str(path)
+
+
+@pytest.mark.parametrize("tampered", [True, False], ids=["tampered-tarball", "foreign-signer"])
+def test_image_flow_refuses_an_unauthentic_tarball_before_touching_the_device(
+    world, target, foreign_signer, tampered
+):
+    served = TARBALL + b"tampered\n" if tampered else TARBALL
+    world.publish_arch(TARBALL, served, world.signer if tampered else foreign_signer)
+    steps = answers.image_choice(target, ["arch", ARCH_RPI_VERSION])
+    _refused(world, ["--type", "image"], steps, "Signature verification failed")
+    assert blockdev.is_untouched(target)
+
+
+def test_image_flow_refuses_a_disk_image_with_another_checksum(world, target):
+    world.publish_disk(b"served disk image\n", b"pinned disk image\n")
+    steps = answers.image_choice(target, ["manjaro", "gnome", MANJARO_RELEASE])
+    _refused(world, ["--type", "image"], steps, "Verification failed")
+    assert blockdev.is_untouched(target)
+
+
+@prerequisites.cross_arch_ready()
+def test_guided_default_refuses_a_tampered_tarball_before_erasing(world, target, public_key):
+    world.publish_arch(TARBALL, TARBALL + b"tampered\n", world.signer)
+    outcome = _refused(
+        world, [], answers.guided_arch(target, public_key), "Signature verification failed"
+    )
+    assert "Selected command: guided" in outcome.output
+    assert blockdev.is_untouched(target)

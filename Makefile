@@ -1,8 +1,11 @@
-.PHONY: install check quality test test-tor test-qemu test-qemu-debian test-docker test-all
+.PHONY: install install-hooks check quality test test-unit test-e2e-root test-fuse test-tor test-qemu test-qemu-debian test-qemu-tor test-qemu-aarch64 test-docker test-all
 
 PREFIX := $(HOME)/.local
 PYTHON := python3
 QUALITY := quality
+PYTEST := $(PYTHON) -m pytest $(PYTEST_FLAGS)
+HEAVY := e2e_root or e2e_fuse or e2e_vm or e2e_net or e2e_docker
+QEMU_TEST := tests/e2e/vm/test_qemu_unlock_e2e.py
 
 install:
 	chmod +x main.py
@@ -10,25 +13,44 @@ install:
 	ln -sf $(CURDIR)/main.py $(PREFIX)/bin/lim
 	@echo "Installed lim to $(PREFIX)/bin/lim"
 
+install-hooks:
+	git config core.hooksPath .githooks
+	@echo "Git hooks: pre-commit runs make quality test-unit, pre-push runs make test"
+
 check: quality test
 
 quality:
 	$(QUALITY) check --all
 
+test-unit:
+	$(PYTEST) -m "not e2e and not ($(HEAVY))"
+
 test:
-	$(PYTHON) -m pytest
+	$(PYTEST)
+
+test-e2e-root:
+	sudo env "PATH=$$PATH" $(PYTEST) -m e2e_root -v
 
 test-tor:
-	LIM_E2E_TOR=1 $(PYTHON) -m pytest tests/e2e/test_tor_unlock_e2e.py -v
+	$(PYTEST) -m e2e_net -v
+
+test-fuse:
+	$(PYTEST) -m e2e_fuse -v
 
 test-qemu:
-	LIM_E2E_QEMU=1 $(PYTHON) -m pytest tests/e2e/test_qemu_unlock_e2e.py -v -s
+	$(PYTEST) -m e2e_vm $(QEMU_TEST) -v -s
 
 test-qemu-debian:
-	LIM_E2E_QEMU=1 LIM_E2E_OS=debian $(PYTHON) -m pytest tests/e2e/test_qemu_unlock_e2e.py -v -s
+	LIM_E2E_OS=debian $(PYTEST) -m e2e_vm $(QEMU_TEST) -v -s
+
+test-qemu-tor:
+	LIM_E2E_OS=debian LIM_E2E_TRANSPORT=tor $(PYTEST) -m e2e_vm $(QEMU_TEST) -v -s
+
+test-qemu-aarch64:
+	LIM_E2E_OS=debian LIM_E2E_ARCH=aarch64 $(PYTEST) -m e2e_vm $(QEMU_TEST) -v -s
 
 test-docker:
-	LIM_E2E_DOCKER=1 $(PYTHON) -m pytest tests/e2e/test_distro_hostkeys_e2e.py -v
+	$(PYTEST) -m e2e_docker -v
 
 test-all:
-	LIM_E2E_TOR=1 LIM_E2E_QEMU=1 LIM_E2E_DOCKER=1 $(PYTHON) -m pytest -v -s
+	$(PYTEST) -m "" -v -s

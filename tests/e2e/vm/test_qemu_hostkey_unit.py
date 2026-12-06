@@ -1,7 +1,7 @@
 from pathlib import Path
 
 from tests.e2e.qemu import config, harness
-from tests.e2e.test_qemu_harness_unit import _spec
+from tests.e2e.vm.test_qemu_harness_unit import _spec
 
 
 def test_ssh_argv_checks_the_pinned_host_key_strictly():

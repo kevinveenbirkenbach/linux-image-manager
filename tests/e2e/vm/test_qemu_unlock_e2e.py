@@ -1,13 +1,15 @@
 import os
+import platform
 import shutil
 from pathlib import Path
 
 import pytest
 
+from tests.e2e.qemu import builder
 from tests.e2e.qemu import config as qemu_config
 from tests.e2e.qemu.harness import HarnessConfig, run
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
+REPO_ROOT = Path(__file__).resolve().parents[3]
 
 _ARCH = os.environ.get("LIM_E2E_ARCH", "x86_64")  # nocheck: clean.default-value -- optional knob
 _OS = os.environ.get("LIM_E2E_OS", "arch")  # nocheck: clean.default-value -- optional knob
@@ -15,27 +17,25 @@ _TRANSPORT = os.environ.get(
     "LIM_E2E_TRANSPORT",
     "direct",  # nocheck: clean.default-value -- optional knob; tor is the opt-in transport
 )
-_BUILD_TOOL = {"arch": "pacstrap", "debian": "debootstrap"}
+_BUILDER = builder.choose_builder(_OS, has_pacstrap=shutil.which("pacstrap") is not None)
 _REQUIRED = [
     qemu_config.qemu_binary(_ARCH),
-    _BUILD_TOOL[_OS],
-    "cryptsetup",
+    *builder.required_build_tools(_OS, _ARCH, _BUILDER, platform.machine()),
     "ssh",
+    "ssh-keygen",
 ]
 if _TRANSPORT == "tor":
     _REQUIRED += ["tor", "ncat"]
+_MISSING = [tool for tool in _REQUIRED if shutil.which(tool) is None]
 
-
-def _missing_tools() -> list[str]:
-    return [tool for tool in _REQUIRED if shutil.which(tool) is None]
-
-
-pytestmark = pytest.mark.skipif(
-    os.environ.get("LIM_E2E_QEMU") != "1" or bool(_missing_tools()),
-    reason=(
-        "needs LIM_E2E_QEMU=1 and " + ", ".join(_REQUIRED) + " (build stage needs root; slow)."
+pytestmark = [
+    pytest.mark.e2e_vm,
+    *([pytest.mark.e2e_net] if _TRANSPORT == "tor" else []),
+    pytest.mark.skipif(
+        bool(_MISSING),
+        reason=f"QEMU unlock cell {_OS}/{_ARCH}/{_TRANSPORT} needs: {', '.join(_MISSING)}",
     ),
-)
+]
 
 
 def test_full_build_boot_and_unlock(tmp_path):
@@ -46,6 +46,7 @@ def test_full_build_boot_and_unlock(tmp_path):
         arch=_ARCH,
         os_family=_OS,
         unlock_transport=_TRANSPORT,
+        builder=_BUILDER,
         chutney_path=Path(chutney_path) if chutney_path else None,
     )
 

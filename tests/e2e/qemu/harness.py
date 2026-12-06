@@ -10,7 +10,7 @@ from pathlib import Path
 
 from lim.image.initramfs import get_backend
 from lim.image.security import hostkeys
-from tests.e2e.qemu import boot_unlock, config, tor_net
+from tests.e2e.qemu import boot_unlock, builder, config, timing, tor_net
 from tests.e2e.qemu.config import QemuSpec
 
 IMAGE_ENV_NAME = "image.env"
@@ -32,6 +32,7 @@ class HarnessConfig:
     chutney_network: str = "networks/basic"
     os_family: str = "arch"
     unlock_transport: str = "direct"
+    builder: str = "host"
 
 
 class _NullNet:
@@ -57,8 +58,8 @@ _PIN_DISTRIBUTION = {"arch": "arch", "debian": "raspios"}
 
 
 def choose_accel(arch: str) -> str:
-    host = "x86_64" if platform.machine() in ("x86_64", "AMD64") else platform.machine()
-    if arch == host and os.access("/dev/kvm", os.R_OK | os.W_OK):
+    native = not config.is_foreign(arch, platform.machine())
+    if native and os.access("/dev/kvm", os.R_OK | os.W_OK):
         return "kvm"
     return "tcg"
 
@@ -99,8 +100,21 @@ def _acquire_sudo() -> _SudoKeepalive | None:
     return keepalive
 
 
+def build_argv(cfg: HarnessConfig, env_names: list[str]) -> list[str]:
+    qemu_dir = cfg.repo_root / "tests/e2e/qemu"
+    if cfg.builder == "container":
+        return builder.container_build_argv(
+            qemu_dir / builder.CONTAINER_ENTRY,
+            env_names,
+            cfg.work_dir,
+            cfg.repo_root,
+            builder.ARCH_CONTAINER_IMAGE,
+        )
+    script = qemu_dir / _BUILD_SCRIPT[cfg.os_family]
+    return builder.host_build_argv(script, env_names, as_root=os.geteuid() == 0)
+
+
 def _build_image(cfg: HarnessConfig, ssh_key: Path, test_network_conf: Path | None) -> None:
-    script = cfg.repo_root / "tests/e2e/qemu" / _BUILD_SCRIPT[cfg.os_family]
     build_env = {
         "WORK_DIR": str(cfg.work_dir),
         "REPO_ROOT": str(cfg.repo_root),
@@ -110,10 +124,8 @@ def _build_image(cfg: HarnessConfig, ssh_key: Path, test_network_conf: Path | No
     }
     if test_network_conf is not None:
         build_env["TOR_TEST_NETWORK_CONF"] = str(test_network_conf)
-    preserve = f"--preserve-env={','.join(build_env)}"
-    prefix = [] if os.geteuid() == 0 else ["sudo", "-n", preserve]
     subprocess.run(
-        [*prefix, "bash", str(script)],
+        build_argv(cfg, list(build_env)),
         env={**os.environ, **build_env},
         check=True,
     )
@@ -160,6 +172,7 @@ def _load_spec(cfg: HarnessConfig, ssh_key: Path, socks_port: int) -> QemuSpec:
         onion_address=env["ONION_ADDRESS"],
         passphrase=cfg.passphrase,
         ssh_key_path=ssh_key,
+        cpus=timing.guest_cpus(os.cpu_count()),
         socks_port=socks_port,
         accel=choose_accel(cfg.arch),
         os_family=cfg.os_family,
@@ -185,14 +198,14 @@ def run(cfg: HarnessConfig) -> QemuSpec:
             print("\n[harness] bootstrapping Tor client (~30-60s)...", flush=True)
         net.start()
         print(
-            f"[harness] transport={cfg.unlock_transport}, building encrypted "
-            "image (several minutes)...",
+            f"[harness] transport={cfg.unlock_transport}, builder={cfg.builder}, "
+            "building encrypted image (several minutes)...",
             flush=True,
         )
         _build_image(cfg, ssh_key, net.test_network_conf)
         _pin_host_keys(cfg)
         spec = _load_spec(cfg, ssh_key, net.socks_port)
-        boot_unlock.boot_and_unlock(spec)
+        boot_unlock.boot_and_unlock(spec, timing.boot_budget(spec.accel, cfg.unlock_transport))
         return spec
     finally:
         _reclaim_work_dir(cfg, required=False)

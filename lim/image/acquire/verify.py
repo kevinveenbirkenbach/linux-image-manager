@@ -1,6 +1,7 @@
 import hashlib
 from pathlib import Path
 
+from lim import catalog
 from lim.core import runner, ui
 from lim.core.errors import LimError
 from lim.image.plan import ImagePlan
@@ -111,10 +112,11 @@ def verify_signature(
     problem = detached_signature_problem(packets)
     if problem is not None:
         raise LimError(f"Signature verification failed for {image_path}: {problem}.")
+    keyserver = catalog.override("keyserver", KEYSERVER)
     ui.info(f"Fetching the pinned key {fingerprint} with its current revocation state...")
     runner.run(
-        ["gpg", "--keyserver", KEYSERVER, "--recv-keys", fingerprint],
-        error_msg=f"Fetching the pinned key {fingerprint} from {KEYSERVER} failed.",
+        ["gpg", "--keyserver", keyserver, "--recv-keys", fingerprint],
+        error_msg=f"Fetching the pinned key {fingerprint} from {keyserver} failed.",
     )
     status = runner.output(
         ["gpg", "--status-fd", "1", "--verify", str(signature_path), str(image_path)],

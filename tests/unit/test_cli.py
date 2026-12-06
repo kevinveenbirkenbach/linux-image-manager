@@ -1,6 +1,6 @@
 import pytest
 
-from lim import cli
+from lim import catalog, cli
 from lim.cli import Command
 from lim.core import system
 from lim.core.errors import LimError
@@ -49,6 +49,28 @@ def test_lim_error_exits_with_code_1(monkeypatch):
     monkeypatch.setitem(cli.COMMANDS, "lock", Command(failing, "d", needs_root=False))
     with pytest.raises(SystemExit) as excinfo:
         cli.main(["--type", "lock", "--auto-confirm"])
+    assert excinfo.value.code == 1
+
+
+def test_catalog_option_selects_the_alternative_catalog(monkeypatch, tmp_path):
+    path = tmp_path / "catalog.yml"
+    path.write_text("arch_rpi_images: {}\n")
+    monkeypatch.setitem(catalog._SOURCE, "catalog", catalog._SOURCE["catalog"])
+    seen = []
+    monkeypatch.setitem(
+        cli.COMMANDS,
+        "lock",
+        Command(lambda: seen.append(catalog.arch_rpi_images()), "d", needs_root=False),
+    )
+    cli.main(["--type", "lock", "--auto-confirm", "--catalog", str(path)])
+    assert seen == [{}]
+
+
+def test_missing_catalog_exits_with_code_1(monkeypatch, tmp_path):
+    monkeypatch.setitem(catalog._SOURCE, "catalog", catalog._SOURCE["catalog"])
+    monkeypatch.setitem(cli.COMMANDS, "lock", Command(lambda: None, "d", needs_root=False))
+    with pytest.raises(SystemExit) as excinfo:
+        cli.main(["--type", "lock", "--auto-confirm", "--catalog", str(tmp_path / "none.yml")])
     assert excinfo.value.code == 1
 
 

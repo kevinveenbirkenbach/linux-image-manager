@@ -39,6 +39,15 @@ lim = [
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+addopts = "-rs --strict-markers -m 'not e2e_root and not e2e_fuse and not e2e_vm and not e2e_net and not e2e_docker'"
+markers = [
+  "e2e: rootless, offline end-to-end test that runs in seconds",
+  "e2e_root: end-to-end test that needs root (loop devices, cryptsetup, mounts, /etc)",
+  "e2e_fuse: rootless end-to-end test that needs /dev/fuse and a setuid fusermount",
+  "e2e_vm: end-to-end test that boots a QEMU virtual machine",
+  "e2e_net: end-to-end test that needs the internet or the live Tor network",
+  "e2e_docker: end-to-end test that needs Docker",
+]
 
 [tool.ruff]
 target-version = "py310"

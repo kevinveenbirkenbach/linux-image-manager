@@ -6,6 +6,7 @@ set -euo pipefail
 : "${REPO_ROOT:?set REPO_ROOT}"
 : "${PASSPHRASE:?set PASSPHRASE}"
 : "${SSH_PUBKEY:?set SSH_PUBKEY}"
+: "${ARCH:?set ARCH to x86_64 or aarch64}"
 SUITE="${DEBIAN_SUITE:-stable}"  # nocheck: clean.default-value -- optional manual override; the harness never sets it
 MIRROR="${DEBIAN_MIRROR:-http://deb.debian.org/debian}"  # nocheck: clean.default-value -- optional manual override; the harness never sets it
 DEBIAN_KEYRING=/usr/share/keyrings/debian-archive-keyring.gpg
@@ -20,6 +21,14 @@ LOOP=""
 # shellcheck source=tests/e2e/qemu/scripts/steps.sh
 source "$(dirname "${BASH_SOURCE[0]}")/steps.sh"
 
+case "$ARCH" in
+  x86_64)  DEB_ARCH=amd64; CONSOLE=ttyS0 ;;
+  aarch64) DEB_ARCH=arm64; CONSOLE=ttyAMA0 ;;
+  *) echo "Unsupported ARCH: $ARCH" >&2; exit 2 ;;
+esac
+QEMU_USER_IN_ROOTFS="$ROOTFS/usr/bin/qemu-$ARCH-static"
+PACKAGES="linux-image-$DEB_ARCH,cryptsetup,cryptsetup-initramfs,dropbear-initramfs,tor,busybox,systemd-sysv,udev,ifupdown,isc-dhcp-client"
+
 in_chroot() {
   chroot "$ROOTFS" /usr/bin/env PATH="$DEBIAN_CHROOT_PATH" "$@"
 }
@@ -33,12 +42,33 @@ cleanup() {
 }
 trap cleanup EXIT
 
-banner "bootstrapping Debian rootfs with debootstrap ($SUITE)"
+require_foreign_emulation() {
+  local qemu_user
+  if ! qemu_user="$(command -v "qemu-$ARCH-static")"; then
+    echo "qemu-$ARCH-static is missing: install qemu-user-static to build a $DEB_ARCH rootfs" >&2
+    exit 1
+  fi
+  if [ ! -e "/proc/sys/fs/binfmt_misc/qemu-$ARCH" ]; then
+    echo "No binfmt_misc entry qemu-$ARCH: register it (qemu-user-static, binfmt-support)" >&2
+    exit 1
+  fi
+  install -D -m0755 "$qemu_user" "$QEMU_USER_IN_ROOTFS"
+}
+
+banner "bootstrapping Debian $DEB_ARCH rootfs with debootstrap ($SUITE)"
 mkdir -p "$ROOTFS"
-debootstrap --arch=amd64 --variant=minbase \
-  --keyring="$DEBIAN_KEYRING" --force-check-gpg \
-  --include=linux-image-amd64,cryptsetup,cryptsetup-initramfs,dropbear-initramfs,tor,busybox,systemd-sysv,udev,ifupdown,isc-dhcp-client \
-  "$SUITE" "$ROOTFS" "$MIRROR"
+if [ "$ARCH" = "$(uname -m)" ]; then
+  debootstrap --arch="$DEB_ARCH" --variant=minbase \
+    --keyring="$DEBIAN_KEYRING" --force-check-gpg \
+    --include="$PACKAGES" "$SUITE" "$ROOTFS" "$MIRROR"
+else
+  debootstrap --foreign --arch="$DEB_ARCH" --variant=minbase \
+    --keyring="$DEBIAN_KEYRING" --force-check-gpg \
+    --include="$PACKAGES" "$SUITE" "$ROOTFS" "$MIRROR"
+  require_foreign_emulation
+  banner "running the debootstrap second stage under qemu-$ARCH-static"
+  chroot "$ROOTFS" /debootstrap/debootstrap --second-stage
+fi
 
 banner "binding chroot filesystems"
 cp /etc/resolv.conf "$ROOTFS/etc/resolv.conf"
@@ -74,7 +104,7 @@ ONION_ADDRESS="$(cat "$ROOTFS/etc/tor/initramfs-onion/hostname")"
 
 banner "baking the boot-ok marker service + serial getty"
 write_boot_ok_service "$ROOTFS" LIM_UNLOCK_BOOT_OK
-in_chroot systemctl enable lim-boot-ok.service serial-getty@ttyS0.service
+in_chroot systemctl enable lim-boot-ok.service "serial-getty@$CONSOLE.service"
 
 banner "generating the initramfs (update-initramfs)"
 if ! in_chroot update-initramfs -c -k all; then
@@ -88,6 +118,7 @@ export_boot_files "$KERNEL_IMG" "$INITRAMFS_IMG" "$ROOTFS/boot" "$WORK_DIR"
 
 banner "unbinding chroot filesystems"
 for m in dev/pts dev proc sys; do umount -l "$ROOTFS/$m"; done
+rm -f "$QEMU_USER_IN_ROOTFS"
 
 open_luks_volume "$LOOP" "$MAPPER_NAME" "$PASSPHRASE"
 copy_rootfs_into_volume "$ROOTFS" "$WORK_DIR/mnt" "$MAPPER_NAME"

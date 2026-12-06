@@ -1,4 +1,3 @@
-import os
 import shutil
 import subprocess
 import time
@@ -8,11 +7,7 @@ import pytest
 from lim.image.session import CHROOT_SCRIPTS_PATH
 from tests.e2e import tor_harness
 
-_needs_tor = pytest.mark.skipif(shutil.which("tor") is None, reason="needs the tor binary")
-_needs_tor_network = pytest.mark.skipif(
-    shutil.which("tor") is None or os.environ.get("LIM_E2E_TOR") != "1",
-    reason="needs the tor binary and LIM_E2E_TOR=1 (live Tor network, slow)",
-)
+pytestmark = pytest.mark.skipif(shutil.which("tor") is None, reason="needs the tor binary")
 
 PASSPHRASE = b"correct horse battery staple"
 
@@ -24,7 +19,7 @@ def workdir(tmp_path):
     return tmp_path
 
 
-@_needs_tor
+@pytest.mark.e2e
 def test_production_keygen_script_creates_an_onion_key_offline(workdir):
     onion_dir = workdir / "onion" / "service"
     subprocess.run(
@@ -36,7 +31,7 @@ def test_production_keygen_script_creates_an_onion_key_offline(workdir):
     assert (onion_dir / "hs_ed25519_secret_key").is_file()
 
 
-@_needs_tor
+@pytest.mark.e2e
 def test_onion_keygen_is_deterministic_and_offline(workdir):
     address = tor_harness.generate_onion_keys(workdir / "onion", workdir / "data")
     assert address.endswith(".onion")
@@ -45,7 +40,7 @@ def test_onion_keygen_is_deterministic_and_offline(workdir):
         assert (workdir / "onion" / name).is_file()
 
 
-@_needs_tor_network
+@pytest.mark.e2e_net
 def test_unlock_passphrase_travels_over_onion(workdir):
     onion_dir = workdir / "onion"
     data_dir = workdir / "data"

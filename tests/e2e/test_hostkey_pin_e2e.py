@@ -10,10 +10,13 @@ from lim.image.security import hostkeys, unlock
 from tests.e2e import ssh_harness
 from tests.e2e.ssh_harness import UNLOCK_PHRASE, FakeInitramfs
 
-pytestmark = pytest.mark.skipif(
-    None in (ssh_harness.SSH, ssh_harness.SSHD, ssh_harness.SSH_KEYGEN),
-    reason="needs ssh, sshd and ssh-keygen",
-)
+pytestmark = [
+    pytest.mark.e2e,
+    pytest.mark.skipif(
+        None in (ssh_harness.SSH, ssh_harness.SSHD, ssh_harness.SSH_KEYGEN),
+        reason="needs ssh, sshd and ssh-keygen",
+    ),
+]
 
 TARGET = "127.0.0.1"
 

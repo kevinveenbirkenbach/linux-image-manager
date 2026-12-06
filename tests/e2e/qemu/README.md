@@ -20,96 +20,143 @@ Ethernet, exactly the network path the Pi images use in the initramfs
 no unlock, so emulating the literal board is pointless here. Instead we
 reproduce the same *software stack* (same HOOKS chain, same tor hook, same
 torrc and onion keys) on a QEMU-friendly `virt`/`q35` machine with
-`virtio-net`. The only deltas from a real Pi image are the NIC driver and the
-CPU architecture.
+`virtio-net`. The only deltas from a real Pi image are the NIC driver and, on
+x86_64 cells, the CPU architecture. The aarch64 cell emulates the Pi 4's
+`cortex-a72`.
+
+## Cells
+
+The module `test_qemu_unlock_e2e.py` runs one cell, selected by three knobs:
+
+| Knob | Values | Default |
+|---|---|---|
+| `LIM_E2E_OS` | `arch` (mkinitcpio, the Raspberry Pi default), `debian` (initramfs-tools) | `arch` |
+| `LIM_E2E_ARCH` | `x86_64`, `aarch64` | `x86_64` |
+| `LIM_E2E_TRANSPORT` | `direct`, `tor` | `direct` |
+
+Every cell carries the `e2e_vm` marker; the `tor` transport adds `e2e_net`.
+A cell whose tools are missing is skipped with the missing tool names (CI runs
+with `--no-e2e-skips`, so a skip fails there). The cells CI runs:
+
+| Cell | Builder | Accel | Expected runtime |
+|---|---|---|---|
+| `debian` / `x86_64` / `direct` | host debootstrap | KVM | ~10 min |
+| `arch` / `x86_64` / `direct` | `archlinux:latest` container | KVM | ~10 min |
+| `debian` / `x86_64` / `tor` | host debootstrap | KVM | ~15 min |
+| `debian` / `aarch64` / `direct` | host debootstrap + qemu-user-static | TCG | ~35-60 min |
 
 ## Stages
 
 | Stage | File | Privilege |
 |---|---|---|
 | Build encrypted image (Arch) | `scripts/arch.sh` | **root** (loop, cryptsetup, chroot) |
+| Arch build in a container | `scripts/arch-container.sh` | privileged Docker container |
 | Build encrypted image (Debian) | `scripts/debian.sh` | **root** (debootstrap, loop, cryptsetup, chroot) |
 | Tor network | `tor_net.py` | rootless |
 | Boot + unlock | `boot_unlock.py` | rootless (QEMU user-mode net) |
 | Orchestration | `harness.py` | mixed (uses `sudo` for the build only) |
-| Pure command builders | `config.py` | none (unit-tested offline) |
+| Pure command builders | `config.py`, `builder.py`, `timing.py` | none (unit-tested offline) |
 | Shared build steps | `scripts/steps.sh` | sourced by both build scripts |
+
+## Builders
+
+- **host**: `harness.py` runs the OS build script via
+  `sudo -n --preserve-env=<build vars>` (sudo-rs ignores `-E`) and then
+  `chown`s the artifacts back so rootless QEMU can read them. Build variables
+  outside that list (`DEBIAN_SUITE`, `DEBIAN_MIRROR`) only take effect when the
+  build script runs as root directly.
+- **container**: an Arch cell on a host without `pacstrap` (Ubuntu CI) builds
+  inside a privileged `archlinux:latest` container. The host's `/dev` is bind
+  mounted so loop and device-mapper nodes appear, and the work and repository
+  directories are mounted at their host paths so `image.env` stays valid. The
+  build variables, the passphrase included, are passed by name (`--env NAME`),
+  never on the command line. QEMU then boots the image on the host with KVM.
+  Ubuntu's own `pacman`/`archlinux-keyring` packages lag the live Arch
+  repositories, which is why the container is the builder there.
+
+## Foreign architecture (aarch64 on x86_64)
+
+`scripts/debian.sh` runs `debootstrap --foreign` for an architecture other
+than the host's, copies `qemu-<arch>-static` into the rootfs and runs the second
+stage through binfmt_misc; it stops with a clear error when the emulator or its
+binfmt entry is missing. The static emulator is removed again before the rootfs
+is copied into the LUKS volume. QEMU boots the `virt` machine with a
+`cortex-a72` under TCG, so `timing.py` grants emulated boots a larger budget
+(boot, SSH attempt and first-delivery delay) than KVM boots.
 
 ## Keeping the host rootless
 
-Only `scripts/arch.sh` needs root (there is no rootless dm-crypt). To keep your
+Only the image build needs root (there is no rootless dm-crypt). To keep your
 host unprivileged, run the whole harness **inside a throwaway VM** that has
 `/dev/kvm`, and drive it from there. QEMU itself, the tor client and the unlock
 are rootless: user-mode networking (`-netdev user`) needs no tap device, and a
 Tor onion service needs no inbound port forward (its rendezvous is outbound
 from both ends).
 
-When run directly on the host, `harness.py` invokes the build via
-`sudo -n --preserve-env=<build vars>` (sudo-rs ignores `-E`) and then
-`chown`s the artifacts back so rootless QEMU can read them. Build variables
-outside that list (`DEBIAN_SUITE`, `DEBIAN_MIRROR`) only take effect when the
-build script runs as root directly.
-
 ## Requirements
 
-- `qemu-system-x86_64` (or `-aarch64` for `LIM_E2E_ARCH=aarch64`)
-- `arch-install-scripts` (`pacstrap`, `arch-chroot`)
-- `cryptsetup`, `mkinitcpio`, `tor`, `openssh`, `ncat` (SOCKS5 ProxyCommand)
-- Network access to the public Tor network, **or** `chutney` for a private one
+- `qemu-system-x86_64` (or `qemu-system-aarch64` for `LIM_E2E_ARCH=aarch64`)
+- `ssh`, `ssh-keygen`, and `tor` (offline onion key generation in the build)
+- Arch cell: `arch-install-scripts` (`pacstrap`, `arch-chroot`) and
+  `cryptsetup`, **or** `docker` (container builder)
+- Debian cells: `debootstrap`, `cryptsetup`, the Debian archive keyring at
+  `/usr/share/keyrings/debian-archive-keyring.gpg` (package
+  `debian-archive-keyring`; debootstrap refuses an unsigned mirror) and network
+  access to a Debian mirror
+- aarch64 Debian cell on x86_64: `qemu-user-static` with its binfmt_misc entry
+- Tor transport: `ncat` (SOCKS5 ProxyCommand) and the public Tor network,
+  **or** `chutney` for a private one
 - `/dev/kvm` recommended (TCG works but is slow; aarch64-on-x86 is always TCG)
 
-For the Debian build (`LIM_E2E_OS=debian`), additionally: `debootstrap`, the
-Debian archive keyring at `/usr/share/keyrings/debian-archive-keyring.gpg`
-(package `debian-archive-keyring`; debootstrap refuses an unsigned mirror) and
-network access to a Debian mirror. The guest uses the initramfs-tools backend
-(cryptsetup-initramfs + dropbear-initramfs), so the unlock SSH session runs
-`cryptroot-unlock` instead of Arch's login-time encryptssh prompt.
+The Debian guest uses the initramfs-tools backend (cryptsetup-initramfs +
+dropbear-initramfs), so the unlock SSH session runs `cryptroot-unlock` instead
+of Arch's login-time encryptssh prompt.
 
 ## Unlock transport: direct vs Tor
 
-`LIM_E2E_TRANSPORT` (default `direct`) selects how the passphrase reaches the
-guest's dropbear:
+`LIM_E2E_TRANSPORT` selects how the passphrase reaches the guest's dropbear:
 
 - **direct**: QEMU forwards a host port to the guest's dropbear (`:22`) and the
   passphrase is delivered over a plain SSH. Deterministic; it verifies the whole
-  LUKS-unlock stack (cryptsetup-initramfs + dropbear-initramfs + cryptroot-unlock
-  + LUKS + boot). This is what CI/`make` runs.
-- **tor**: the full onion path: the guest publishes its onion and the host
-  reaches it through Tor. Representative of production but **flaky over public
-  Tor inside QEMU** (fresh guest Tor + user-mode net make the onion rendezvous
-  unreliable), so it is opt-in. The onion transport itself is covered
-  deterministically by the rootless `test_tor_unlock_e2e.py`.
+  LUKS-unlock stack (initramfs + dropbear + unlock + LUKS + boot).
+- **tor**: the full onion path: the guest's initramfs tor publishes its
+  single-hop onion service and the host reaches it through its own Tor client.
+  The host client's bootstrap gets one retry: a stalled bootstrap is a network
+  failure of the test host, not a `lim` failure, and the error says so. The
+  guest side is never retried; if the onion stays unreachable the boot budget
+  runs out and the failure shows the serial console, SSH and client HS logs.
 
 ## Running
 
 ```bash
-# Arch (mkinitcpio), direct transport (deterministic, default):
-LIM_E2E_QEMU=1 pytest tests/e2e/test_qemu_unlock_e2e.py -v -s
+# Arch (mkinitcpio), direct transport:
+pytest -m e2e_vm tests/e2e/vm/test_qemu_unlock_e2e.py -v -s
 
 # Debian (initramfs-tools) via debootstrap, direct transport:
-LIM_E2E_QEMU=1 LIM_E2E_OS=debian pytest tests/e2e/test_qemu_unlock_e2e.py -v -s
+LIM_E2E_OS=debian pytest -m e2e_vm tests/e2e/vm/test_qemu_unlock_e2e.py -v -s
 
-# Full onion transport (opt-in, flaky over public Tor):
-LIM_E2E_QEMU=1 LIM_E2E_TRANSPORT=tor pytest tests/e2e/test_qemu_unlock_e2e.py -v -s
+# Full onion transport:
+LIM_E2E_OS=debian LIM_E2E_TRANSPORT=tor pytest -m e2e_vm tests/e2e/vm/test_qemu_unlock_e2e.py -v -s
+
+# Raspberry Pi architecture under emulation:
+LIM_E2E_OS=debian LIM_E2E_ARCH=aarch64 pytest -m e2e_vm tests/e2e/vm/test_qemu_unlock_e2e.py -v -s
 ```
 
-`make test-qemu` / `make test-qemu-debian` wrap the direct-transport runs.
-
-Environment knobs: `LIM_E2E_ARCH` (`x86_64` default, or `aarch64`),
-`CHUTNEY_PATH` (enables the private network), `CHUTNEY_PATH` unset → public.
+`CHUTNEY_PATH` enables a private Tor network; unset, the public one is used.
 
 ## Determinism note (chutney)
 
 For a fully private loop the **guest image** must trust the same authorities as
 the host client. `ChutneyNetwork.test_network_conf()` distils the
 `TestingTorNetwork`/`DirAuthority` lines (rewriting `127.0.0.1` to the QEMU
-user-net host alias `10.0.2.2`) into a file, which `scripts/arch.sh` appends to
+user-net host alias `10.0.2.2`) into a file, which the build scripts append to
 the baked-in torrc via `TOR_TEST_NETWORK_CONF`. The offline onion key
 generation is unaffected; it never touches the network either way.
 
-## What runs in CI without any of this
+## What runs without any of this
 
-The pure logic (`config.py`, the env parser, the chutney torrc parsing) and the
-drift guards that keep `scripts/arch.sh` aligned with what the harness expects
-are covered by [`test_qemu_harness_unit.py`](../test_qemu_harness_unit.py),
-which runs in the normal `pytest` suite with no QEMU, root, or network.
+The pure logic (`config.py`, `builder.py`, `timing.py`, the env parser, the
+chutney torrc parsing, the Tor bootstrap retry) is covered by
+[`test_qemu_harness_unit.py`](../vm/test_qemu_harness_unit.py) and
+[`test_qemu_matrix_unit.py`](../vm/test_qemu_matrix_unit.py), which run in the
+normal `pytest` suite with no QEMU, root, or network.

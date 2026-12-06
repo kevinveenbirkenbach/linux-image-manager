@@ -1,0 +1,2 @@
+#!/usr/bin/env bash
+exec make --no-print-directory quality test-unit

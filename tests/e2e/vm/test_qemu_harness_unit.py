@@ -19,6 +19,7 @@ def _spec(**overrides) -> QemuSpec:
         "mapper_name": "cryptroot",
         "passphrase": "secret",
         "ssh_key_path": Path("/work/unlock_key"),
+        "cpus": 2,
         "onion_address": "abcd.onion",
         "socks_port": 9052,
     }

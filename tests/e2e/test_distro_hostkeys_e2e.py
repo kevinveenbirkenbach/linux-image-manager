@@ -1,4 +1,3 @@
-import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -9,10 +8,10 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 DOCKER = shutil.which("docker")
 _TIMEOUT = 900
 
-pytestmark = pytest.mark.skipif(
-    DOCKER is None or os.environ.get("LIM_E2E_DOCKER") != "1",
-    reason="needs docker and LIM_E2E_DOCKER=1 (pulls images, installs packages)",
-)
+pytestmark = [
+    pytest.mark.e2e_docker,
+    pytest.mark.skipif(DOCKER is None, reason="needs docker"),
+]
 
 ARCH_SCRIPT = "tests/e2e/fixtures/hostkeys/arch.sh"
 DEBIAN_SCRIPT = "tests/e2e/fixtures/hostkeys/debian.sh"

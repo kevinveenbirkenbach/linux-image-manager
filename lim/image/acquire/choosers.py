@@ -25,7 +25,7 @@ def choose_arch(plan: ImagePlan) -> None:
         raise LimError(f"Version {version} isn't supported.")
     plan.raspberry_pi_version = version
     plan.boot_size = "+500M"
-    plan.base_download_url = ARCH_DOWNLOAD_URL
+    plan.base_download_url = catalog.override("arch_download_url", ARCH_DOWNLOAD_URL)
     plan.image_name = entry["image"]
     plan.luks_memory_cost = entry["luks_memory_cost"]
     plan.signing_key_fingerprint = entry["signing_key_fingerprint"]

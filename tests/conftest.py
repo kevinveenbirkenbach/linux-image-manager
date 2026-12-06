@@ -9,6 +9,27 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from lim.core import runner, ui
 from lim.core.errors import LimError
 
+E2E_MARKERS = ("e2e", "e2e_root", "e2e_fuse", "e2e_vm", "e2e_net", "e2e_docker")
+
+
+def pytest_addoption(parser):
+    parser.addoption(
+        "--no-e2e-skips",
+        action="store_true",
+        help="Fail every selected end-to-end test that would be skipped (CI).",
+    )
+
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_makereport(item):
+    outcome = yield
+    report = outcome.get_result()
+    if not report.skipped or not item.config.getoption("--no-e2e-skips"):
+        return
+    if any(item.get_closest_marker(marker) for marker in E2E_MARKERS):
+        report.outcome = "failed"
+        report.longrepr = f"end-to-end test skipped where it must run: {report.longrepr}"
+
 
 def _failure(cmd: list[str], error_msg: str | None) -> LimError:
     if error_msg is None:

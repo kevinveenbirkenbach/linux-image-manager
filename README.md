@@ -55,6 +55,7 @@ The only Python dependency is **PyYAML** (`>=6`), used to read the image catalog
 
 - **`--type`** *(required)*: Choose the command to execute (see table above).
 - **`--auto-confirm`** *(optional)*: Bypass the confirmation prompt before execution.
+- **`--catalog PATH`** *(optional)*: Use another image catalog instead of the bundled `lim/distributions.yml` (same schema; it may also set `arch_download_url` and `keyserver`). The image flow tests use it to point `lim` at a local mirror and a throwaway signing key.
 - **`--help`** *(optional)*: Display detailed help information.
 
 ### Example Commands
@@ -154,17 +155,20 @@ non-secret. Access control remains the SSH public key
 
 ## Development & Tests 🧪
 
-The unit suite mocks all external commands, so it runs safely on any machine:
+The unit suite mocks all external commands, so it runs safely on any machine. The end-to-end tests run the real `lim` and are grouped by pytest markers, so local runs stay fast and CI runs everything on every push:
 
-```bash
-make test
-```
+| Target | Marker | Runs |
+|---|---|---|
+| `make test-unit` | none | unit tests only |
+| `make test` | `e2e` | unit tests plus rootless, offline end-to-end tests (onion keygen, SSH host key pinning) |
+| `make test-e2e-root` | `e2e_root` | storage, boot registration, backup and the image flow against loop devices; uses `sudo` and changes `/etc/crypttab`, `/etc/fstab` (backed up and restored) |
+| `make test-fuse` | `e2e_fuse` | the encfs data store (`import`, `lock`, `unlock`, `export`) |
+| `make test-qemu`, `test-qemu-debian`, `test-qemu-tor`, `test-qemu-aarch64` | `e2e_vm` | build, boot and unlock an encrypted VM (see [tests/e2e/qemu/README.md](tests/e2e/qemu/README.md)) |
+| `make test-tor` | `e2e_net` | a passphrase over a live onion service |
+| `make test-docker` | `e2e_docker` | pinned host keys against the keys dropbear serves on Arch and Debian |
+| `make test-all` | all | everything your machine can run |
 
-`make check` runs the [Quality](https://github.com/infinito-nexus/quality) checks CI runs (`make quality`, needs the `quality` CLI on your `PATH`) and then the unit suite:
-
-```bash
-make check
-```
+`make check` runs the [Quality](https://github.com/infinito-nexus/quality) checks CI runs (`make quality`, needs the `quality` CLI on your `PATH`) and then `make test`. `make install-hooks` enables the versioned git hooks: *pre-commit* runs `make quality test-unit`, *pre-push* runs `make test`. CI passes `--no-e2e-skips`, so an end-to-end test that would be skipped there fails instead.
 
 ### Tor unlock end-to-end test
 
@@ -177,30 +181,31 @@ delivers a passphrase to a dropbear stand-in, asserting it arrives and the
 endpoint "unlocks".
 
 It needs the real `tor` binary and live Tor network access (onion bootstrap is
-slow), so it is opt-in and skipped otherwise:
+slow), so it carries the `e2e_net` marker and runs with:
 
 ```bash
-LIM_E2E_TOR=1 pytest tests/e2e/test_tor_unlock_e2e.py -v
+make test-tor
 ```
 
 The offline-only checks in that file (onion keygen, production-flag guard) run
-without network. The physical flashing half (`dd`, `cryptsetup luksFormat`,
-`mount`, `chroot`, `mkinitcpio`) requires root and a matching CPU/qemu setup and
-is not covered by this rootless test.
+without network as part of `make test`. The physical flashing half (`dd`,
+`cryptsetup luksFormat`, `mount`, `chroot`, `mkinitcpio`) is covered by
+`make test-e2e-root` and the QEMU targets.
 
 ### Full virtualized unlock (QEMU)
 
 For the *whole* process (build an encrypted image, boot it, run the real
 initramfs Tor+dropbear chain, and unlock it), `tests/e2e/qemu/` drives a QEMU
 virtual machine end to end and asserts the real system booted only after the
-passphrase was delivered over Tor. It is opt-in (`LIM_E2E_QEMU=1`) and needs
-QEMU, `arch-install-scripts`, `cryptsetup`, `tor` and `ncat`; the build stage
-needs root (ideally inside a throwaway VM to keep the host rootless). A private,
+passphrase was delivered. It carries the `e2e_vm` marker (`make test-qemu` and
+its variants) and needs QEMU, `cryptsetup`, `ssh` and, for the Arch build,
+`pacstrap` or Docker; the Tor transport also needs `tor` and `ncat`. The build
+stage needs root (ideally inside a throwaway VM to keep the host rootless). A private,
 offline Tor network via [chutney](https://gitlab.torproject.org/tpo/core/chutney)
 is supported. See [tests/e2e/qemu/README.md](tests/e2e/qemu/README.md).
 
 The harness's pure logic runs in the normal suite
-(`test_qemu_harness_unit.py`); it needs no QEMU, root, or network.
+(`tests/e2e/vm/test_qemu_harness_unit.py`); it needs no QEMU, root, or network.
 
 ## License 📜
 

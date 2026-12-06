@@ -1,10 +1,38 @@
 import subprocess
 import time
+from collections.abc import Callable
 from pathlib import Path
 
-BOOTSTRAP_TIMEOUT = 300
+BOOTSTRAP_TIMEOUT = 180
+BOOTSTRAP_ATTEMPTS = 2
 _GUEST_HOST_ALIAS = "10.0.2.2"
 _LOG_TAIL_LINES = 8
+
+
+def _failure_of(attempt: Callable[[], None]) -> str | None:
+    try:
+        attempt()
+    except RuntimeError as error:
+        return str(error)
+    return None
+
+
+def bootstrap_with_retry(
+    attempt: Callable[[], None],
+    reset: Callable[[], None],
+    attempts: int,
+) -> None:
+    failures: list[str] = []
+    for number in range(1, attempts + 1):
+        failure = _failure_of(attempt)
+        if failure is None:
+            return
+        failures.append(f"attempt {number}/{attempts}: {failure}")
+        reset()
+    raise RuntimeError(
+        "The host Tor client never bootstrapped to the public Tor network. This is a "
+        "network failure on the test host, not a lim unlock failure.\n" + "\n".join(failures)
+    )
 
 
 class PublicTorClient:
@@ -17,6 +45,13 @@ class PublicTorClient:
         self._process: subprocess.Popen | None = None
 
     def start(self) -> None:
+        bootstrap_with_retry(self._launch, self._reset, BOOTSTRAP_ATTEMPTS)
+
+    def _reset(self) -> None:
+        self.stop()
+        self._log.unlink(missing_ok=True)
+
+    def _launch(self) -> None:
         self._data.mkdir(parents=True, exist_ok=True)
         self._data.chmod(0o700)
         empty_torrc = self._work_dir / "tor-client-torrc"
@@ -49,6 +84,7 @@ class PublicTorClient:
         except subprocess.TimeoutExpired:
             self._process.kill()
             self._process.wait(timeout=5)
+        self._process = None
 
 
 class ChutneyNetwork:

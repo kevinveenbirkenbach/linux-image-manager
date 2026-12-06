@@ -2,7 +2,9 @@ import argparse
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
+from pathlib import Path
 
+from lim import catalog
 from lim.core import system, ui
 from lim.core.errors import LimError
 from lim.data import crypt, sync
@@ -139,6 +141,12 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Automatically confirm execution without prompting the user.",
     )
+    parser.add_argument(
+        "--catalog",
+        type=Path,
+        help="Image catalog to use instead of the bundled lim/distributions.yml "
+        "(same schema; may also set arch_download_url and keyserver).",
+    )
     return parser
 
 
@@ -155,6 +163,8 @@ def main(argv: list[str] | None = None) -> None:
     print(command.description)
 
     try:
+        if args.catalog is not None:
+            catalog.use_catalog(args.catalog.resolve())
         if not args.auto_confirm:
             input("Press Enter to execute or Ctrl+C to cancel...")
         command.func()

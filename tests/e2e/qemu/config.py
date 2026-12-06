@@ -7,6 +7,10 @@ HOST_KEY_ALIAS = "boot.lim-e2e"
 
 _SERIAL_CONSOLE = {"x86_64": "ttyS0", "aarch64": "ttyAMA0"}
 _QEMU_BINARY = {"x86_64": "qemu-system-x86_64", "aarch64": "qemu-system-aarch64"}
+_MACHINE = {"x86_64": "q35", "aarch64": "virt"}
+_TCG_CPU = {"x86_64": "max", "aarch64": "cortex-a72"}
+_NET_DEVICE = {"x86_64": "virtio-net-pci", "aarch64": "virtio-net-device"}
+_HOST_ARCH_ALIASES = {"AMD64": "x86_64", "amd64": "x86_64", "arm64": "aarch64"}
 
 
 @dataclass
@@ -20,6 +24,7 @@ class QemuSpec:
     mapper_name: str
     passphrase: str
     ssh_key_path: Path
+    cpus: int
     onion_address: str = ""
     socks_port: int = 9050
     memory_mb: int = 2048
@@ -55,21 +60,30 @@ def kernel_cmdline(spec: QemuSpec) -> str:
     return f"{crypt} ip=::::lim-e2e:eth0:dhcp net.ifnames=0 console=tty0 console={console}"
 
 
-def qemu_argv(spec: QemuSpec) -> list[str]:
-    argv = [qemu_binary(spec.arch)]
-    net_device = "virtio-net-pci" if spec.arch == "x86_64" else "virtio-net-device"
-    if spec.arch == "x86_64":
-        argv += ["-machine", "q35"]
-    else:
-        argv += ["-machine", "virt", "-cpu", "cortex-a72"]
+def is_foreign(arch: str, host_machine: str) -> bool:
+    if host_machine in _HOST_ARCH_ALIASES:
+        return arch != _HOST_ARCH_ALIASES[host_machine]
+    return arch != host_machine
+
+
+def _cpu_args(spec: QemuSpec) -> list[str]:
     if spec.accel == "kvm":
-        argv += ["-cpu", "host", "-accel", "kvm"]
-    elif spec.arch == "x86_64":
-        argv += ["-cpu", "max", "-accel", "tcg"]
+        return ["-cpu", "host", "-accel", "kvm"]
+    return ["-cpu", _TCG_CPU[spec.arch], "-accel", "tcg"]
+
+
+def qemu_argv(spec: QemuSpec) -> list[str]:
+    binary = qemu_binary(spec.arch)
     netdev = "user,id=net0"
     if spec.direct_ssh_port:
         netdev += f",hostfwd=tcp:127.0.0.1:{spec.direct_ssh_port}-:22"
-    argv += [
+    return [
+        binary,
+        "-machine",
+        _MACHINE[spec.arch],
+        *_cpu_args(spec),
+        "-smp",
+        str(spec.cpus),
         "-m",
         str(spec.memory_mb),
         "-kernel",
@@ -83,13 +97,12 @@ def qemu_argv(spec: QemuSpec) -> list[str]:
         "-netdev",
         netdev,
         "-device",
-        f"{net_device},netdev=net0",
+        f"{_NET_DEVICE[spec.arch]},netdev=net0",
         "-nographic",
         "-serial",
         f"file:{spec.serial_log}",
         "-no-reboot",
     ]
-    return argv
 
 
 def ssh_proxy_command(socks_port: int) -> str:

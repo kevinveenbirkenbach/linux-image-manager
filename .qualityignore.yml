@@ -1,3 +1,6 @@
 - rule: clean.folder-items
   paths: ["."]
   reason: package-manager reads main.py, requirements.yml and MIRRORS from the repository root, and installed `lim` links point at main.py, so none of them can move into a subfolder
+- rule: clean.prefix-groups
+  paths: [".githooks"]
+  reason: git runs hooks by their fixed names pre-commit and pre-push from core.hooksPath, so they cannot be renamed or moved into a subfolder

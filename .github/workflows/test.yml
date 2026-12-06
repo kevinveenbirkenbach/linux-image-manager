@@ -9,6 +9,9 @@ on:
 permissions:
   contents: read
 
+env:
+  PYTEST_FLAGS: --no-e2e-skips
+
 jobs:
   quality:
     uses: infinito-nexus/quality/.github/workflows/quality.yml@51ac36ccacec8a8dc13fcf3c348d53ba7dfabf55 # v1.5.0
@@ -30,21 +33,57 @@ jobs:
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.x"
-      - &tor
-        run: sudo apt-get update && sudo apt-get install -y tor
+      - run: >-
+          sudo apt-get update && sudo apt-get install -y tor openssh-client openssh-server
+          wget gnupg dirmngr mtools dosfstools xz-utils
       - &pytest
         run: pip install pytest pyyaml
       - run: make test PYTHON=python
 
   tor-network-e2e:
     runs-on: ubuntu-24.04
-    continue-on-error: true
+    timeout-minutes: 15
     steps:
       - *checkout
       - *python
-      - *tor
+      - run: sudo apt-get update && sudo apt-get install -y tor
       - *pytest
       - run: make test-tor PYTHON=python
+
+  docker-hostkeys-e2e:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - *checkout
+      - *python
+      - *pytest
+      - run: make test-docker PYTHON=python
+
+  root-e2e:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - *checkout
+      - *python
+      - run: >-
+          sudo apt-get update && sudo apt-get install -y cryptsetup btrfs-progs fdisk util-linux
+          encfs fuse3 rsync dosfstools e2fsprogs mtools libarchive-tools wget gnupg dirmngr
+          xz-utils busybox-static qemu-user-static
+      - *pytest
+      - run: make test-e2e-root PYTHON=python
+      - run: make test-fuse PYTHON=python
+
+  qemu-e2e-arch:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - *checkout
+      - *python
+      - run: sudo apt-get update && sudo apt-get install -y qemu-system-x86 tor
+      - &kvm
+        run: bash .github/scripts/enable-kvm.sh
+      - *pytest
+      - run: make test-qemu PYTHON=python
 
   qemu-e2e-debian:
     runs-on: ubuntu-24.04
@@ -53,6 +92,28 @@ jobs:
       - *checkout
       - *python
       - run: sudo apt-get update && sudo apt-get install -y qemu-system-x86 debootstrap debian-archive-keyring cryptsetup tor
-      - run: bash .github/scripts/enable-kvm.sh
+      - *kvm
       - *pytest
       - run: make test-qemu-debian PYTHON=python
+
+  qemu-e2e-debian-tor:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - *checkout
+      - *python
+      - run: sudo apt-get update && sudo apt-get install -y qemu-system-x86 debootstrap debian-archive-keyring cryptsetup tor ncat
+      - *kvm
+      - *pytest
+      - run: make test-qemu-tor PYTHON=python
+
+  qemu-e2e-debian-aarch64:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - *checkout
+      - *python
+      - run: sudo apt-get update && sudo apt-get install -y qemu-system-arm qemu-user-static binfmt-support debootstrap debian-archive-keyring cryptsetup tor
+      - run: test -e /proc/sys/fs/binfmt_misc/qemu-aarch64
+      - *pytest
+      - run: make test-qemu-aarch64 PYTHON=python

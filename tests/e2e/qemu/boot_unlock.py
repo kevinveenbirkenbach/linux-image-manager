@@ -6,12 +6,9 @@ from pathlib import Path
 
 from tests.e2e.qemu import config
 from tests.e2e.qemu.config import QemuSpec
+from tests.e2e.qemu.timing import BootBudget
 
-UNLOCK_TIMEOUT = 480
 DELIVERY_INTERVAL = 8
-INITIAL_DELIVERY_DELAY = 100
-_DIRECT_INITIAL_DELIVERY_DELAY = 15
-_SSH_ATTEMPT_TIMEOUT = 45
 _POLL_INTERVAL = 2
 _PROMPT_WAIT = 4
 _SERIAL_TAIL_LINES = 15
@@ -79,7 +76,7 @@ def _client_tor_tail(spec: QemuSpec) -> str:
     return "\nclient tor HS log:\n  " + "\n  ".join(lines_out)
 
 
-def _deliver_holding_session_open(spec: QemuSpec) -> None:
+def _deliver_holding_session_open(spec: QemuSpec, attempt_timeout: int) -> None:
     log_file = _ssh_log_path(spec).open("a")
     log_file.write("--- delivery attempt ---\n")
     log_file.flush()
@@ -98,7 +95,7 @@ def _deliver_holding_session_open(spec: QemuSpec) -> None:
                 proc.stdin.flush()
             except OSError:
                 pass
-        proc.wait(timeout=_SSH_ATTEMPT_TIMEOUT)
+        proc.wait(timeout=attempt_timeout)
     except subprocess.TimeoutExpired:
         proc.kill()
     finally:
@@ -108,11 +105,10 @@ def _deliver_holding_session_open(spec: QemuSpec) -> None:
         log_file.close()
 
 
-def _unlock_target(spec: QemuSpec) -> tuple[str, int]:
+def _unlock_target(spec: QemuSpec) -> str:
     if spec.direct_ssh_port:
-        target = f"127.0.0.1:{spec.direct_ssh_port} -> guest dropbear (direct)"
-        return target, _DIRECT_INITIAL_DELIVERY_DELAY
-    return f"{spec.onion_address}:22 (Tor onion)", INITIAL_DELIVERY_DELAY
+        return f"127.0.0.1:{spec.direct_ssh_port} -> guest dropbear (direct)"
+    return f"{spec.onion_address}:22 (Tor onion)"
 
 
 def _stop_qemu(qemu: subprocess.Popen) -> None:
@@ -134,6 +130,7 @@ def _require_qemu_running(spec: QemuSpec, qemu: subprocess.Popen) -> None:
 
 def _schedule_delivery(
     spec: QemuSpec,
+    budget: BootBudget,
     delivery: threading.Thread | None,
     next_delivery: float,
 ) -> tuple[threading.Thread | None, float]:
@@ -141,17 +138,22 @@ def _schedule_delivery(
     if not idle or time.monotonic() < next_delivery:
         return delivery, next_delivery
     print("\n[harness] delivering passphrase (holding session open) ...", flush=True)
-    delivery = threading.Thread(target=_deliver_holding_session_open, args=(spec,), daemon=True)
+    delivery = threading.Thread(
+        target=_deliver_holding_session_open,
+        args=(spec, budget.ssh_attempt_timeout),
+        daemon=True,
+    )
     delivery.start()
     return delivery, time.monotonic() + DELIVERY_INTERVAL
 
 
-def _await_boot_ok(spec: QemuSpec, qemu: subprocess.Popen, initial_delay: int) -> None:
-    deadline = time.monotonic() + UNLOCK_TIMEOUT
+def _await_boot_ok(spec: QemuSpec, qemu: subprocess.Popen, budget: BootBudget) -> None:
+    deadline = time.monotonic() + budget.unlock_timeout
     offset = 0
-    next_delivery = time.monotonic() + initial_delay
+    next_delivery = time.monotonic() + budget.initial_delivery_delay
     print(
-        f"[harness] waiting {initial_delay}s for the unlock endpoint before delivering...",
+        f"[harness] waiting {budget.initial_delivery_delay}s for the unlock endpoint "
+        "before delivering...",
         flush=True,
     )
     delivery: threading.Thread | None = None
@@ -161,20 +163,20 @@ def _await_boot_ok(spec: QemuSpec, qemu: subprocess.Popen, initial_delay: int) -
             print("\n[harness] boot-ok marker seen: LUKS root unlocked and booted.")
             return
         _require_qemu_running(spec, qemu)
-        delivery, next_delivery = _schedule_delivery(spec, delivery, next_delivery)
+        delivery, next_delivery = _schedule_delivery(spec, budget, delivery, next_delivery)
         time.sleep(_POLL_INTERVAL)
     raise RuntimeError(
-        f"Boot-ok marker never appeared within {UNLOCK_TIMEOUT}s.\n"
+        f"Boot-ok marker never appeared within {budget.unlock_timeout}s "
+        f"(accel={spec.accel}).\n"
         f"{_serial_tail(spec, _SERIAL_TAIL_LINES_ON_TIMEOUT)}{_qemu_stderr_tail(spec)}"
         f"{_ssh_log_tail(spec)}{_client_tor_tail(spec)}"
     )
 
 
-def boot_and_unlock(spec: QemuSpec) -> None:
+def boot_and_unlock(spec: QemuSpec, budget: BootBudget) -> None:
     spec.serial_log.unlink(missing_ok=True)
-    target, initial_delay = _unlock_target(spec)
     print(f"\n========== booting in QEMU ({spec.arch}, accel={spec.accel}) ==========")
-    print(f"Unlock target: {target}  (budget {UNLOCK_TIMEOUT}s)")
+    print(f"Unlock target: {_unlock_target(spec)}  (budget {budget.unlock_timeout}s)")
     print("---- guest serial console ----", flush=True)
     with _qemu_stderr_path(spec).open("wb") as qemu_stderr:
         qemu = subprocess.Popen(
@@ -183,7 +185,7 @@ def boot_and_unlock(spec: QemuSpec) -> None:
             stderr=qemu_stderr,
         )
         try:
-            _await_boot_ok(spec, qemu, initial_delay)
+            _await_boot_ok(spec, qemu, budget)
         finally:
             _stop_qemu(qemu)
 
