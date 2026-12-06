@@ -27,10 +27,13 @@ ROOT_TOOLS = (
     "umount",
 )
 
-requires_root_storage = pytest.mark.skipif(
-    os.geteuid() != 0 or any(shutil.which(tool) is None for tool in ROOT_TOOLS),
-    reason=f"needs root and {', '.join(ROOT_TOOLS)}",
-)
+ROOT_STORAGE = [
+    pytest.mark.e2e_root,
+    pytest.mark.skipif(
+        os.geteuid() != 0 or any(shutil.which(tool) is None for tool in ROOT_TOOLS),
+        reason=f"needs root and {', '.join(ROOT_TOOLS)}",
+    ),
+]
 
 
 def run(argv: list[str], *, stdin_text: str | None) -> subprocess.CompletedProcess:

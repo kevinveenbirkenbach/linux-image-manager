@@ -39,6 +39,9 @@ if [ -x /usr/local/bin/busybox ]; then
         || log_warning_msg "tor: NTP sync failed, keeping current clock"
 fi
 
+/usr/local/bin/busybox ip link set lo up \
+    || log_warning_msg "tor: loopback is down, the onion service cannot reach dropbear"
+
 mkdir -p /var/lib/tor
 chmod 0700 /var/lib/tor /etc/tor/onion
 chmod 0600 /etc/tor/onion/hs_ed25519_secret_key

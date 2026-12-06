@@ -5,9 +5,21 @@ import pytest
 
 from lim.core import luks
 from lim.storage.common import StorageTarget
+from tests.e2e.dialog import MAIN_PATH, Outcome, Step
 from tests.e2e.storage import blockdev
+from tests.e2e.storage.dialogue import lim_env, lim_ok
 
 BOOT_REGISTRY_PATHS = (luks.CRYPTTAB_PATH, luks.FSTAB_PATH, luks.LUKS_KEY_DIRECTORY)
+
+
+@pytest.fixture
+def lim(tmp_path):
+    env = lim_env(tmp_path)
+
+    def run(command: str, steps: list[Step]) -> Outcome:
+        return lim_ok(main_path=MAIN_PATH, command=command, steps=steps, env=env)
+
+    return run
 
 
 @pytest.fixture
