@@ -17,13 +17,19 @@ DETACHED = (
 )
 
 
-def system_tarball(target, architecture):
+def add_file(archive, name, content):
+    member = tarfile.TarInfo("./" + name)
+    member.size = len(content)
+    archive.addfile(member, io.BytesIO(content))
+
+
+def system_tarball(target, architecture, *, firmware):
     machine = refresh_pins.ELF_MACHINES[architecture].to_bytes(2, "little")
     header = b"\x7fELF\x01\x01\x01" + bytes(11) + machine
-    probe = tarfile.TarInfo("./" + refresh_pins.ARCHITECTURE_PROBE)
-    probe.size = len(header)
     with tarfile.open(target, "w:gz") as archive:
-        archive.addfile(probe, io.BytesIO(header))
+        if firmware:
+            add_file(archive, refresh_pins.PI_FIRMWARE[0], b"firmware")
+        add_file(archive, refresh_pins.ARCHITECTURE_PROBE, header)
 
 
 def release(tag, *names):
@@ -89,7 +95,7 @@ class TestRefreshRetroflag:
 class TestRefreshAlarm:
     @pytest.fixture
     def signed_at(self, monkeypatch):
-        def sign(timestamp, packets, swapped=()):
+        def sign(timestamp, packets, swapped=(), generic=()):
             status = (
                 f"[GNUPG:] GOODSIG 77193F152BDBE6A6 Arch Linux ARM\n"
                 f"[GNUPG:] VALIDSIG {FINGERPRINT} 2026-01-01 {timestamp} 0 4 0 1 8 00 "
@@ -109,7 +115,11 @@ class TestRefreshAlarm:
                     return
                 requested = next(arch for arch in refresh_pins.ELF_MACHINES if arch in url)
                 other = next(arch for arch in refresh_pins.ELF_MACHINES if arch != requested)
-                system_tarball(target, other if requested in swapped else requested)
+                system_tarball(
+                    target,
+                    other if requested in swapped else requested,
+                    firmware=requested not in generic,
+                )
 
             monkeypatch.setattr(refresh_pins, "download", download)
 
@@ -125,10 +135,17 @@ class TestRefreshAlarm:
         with pytest.raises(refresh_pins.SignatureError, match="holds no aarch64 system"):
             refresh_pins.refresh_alarm({"armv7": 100, "aarch64": 200}, tmp_path)
 
+    def test_other_product_of_the_same_architecture_never_raises_the_floor(
+        self, signed_at, tmp_path
+    ):
+        signed_at(300, DETACHED, generic=("aarch64",))
+        with pytest.raises(refresh_pins.SignatureError, match="holds no Raspberry Pi firmware"):
+            refresh_pins.refresh_alarm({"armv7": 100, "aarch64": 200}, tmp_path)
+
     def test_unreadable_tarball_is_refused_without_a_traceback(self, tmp_path):
         image = tmp_path / "image.tar.gz"
         image.write_bytes(b"truncated")
-        assert "no readable tarball" in refresh_pins.architecture_problem(image, "aarch64")
+        assert "no readable tarball" in refresh_pins.image_problem(image, "aarch64")
 
     def test_truncated_probe_binary_is_refused(self, tmp_path):
         image = tmp_path / "image.tar.gz"
@@ -136,13 +153,13 @@ class TestRefreshAlarm:
         probe.size = 5
         with tarfile.open(image, "w:gz") as archive:
             archive.addfile(probe, io.BytesIO(b"\x7fELF\x01"))
-        assert "holds no ELF" in refresh_pins.architecture_problem(image, "aarch64")
+        assert "holds no ELF" in refresh_pins.image_problem(image, "aarch64")
 
     def test_tarball_without_the_probe_binary_is_refused(self, tmp_path):
         image = tmp_path / "image.tar.gz"
         with tarfile.open(image, "w:gz"):
             pass
-        assert "holds no ELF" in refresh_pins.architecture_problem(image, "aarch64")
+        assert "holds no ELF" in refresh_pins.image_problem(image, "aarch64")
 
     def test_signature_older_than_the_floor_stops_the_bot(self, signed_at, tmp_path):
         signed_at(50, DETACHED)

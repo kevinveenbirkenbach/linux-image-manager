@@ -11,6 +11,7 @@ fi
 
 git config user.name "github-actions[bot]"
 git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+gh auth setup-git
 git switch -C "$branch"
 git commit -m "$title" -- lim/pins.yml
 git push --force origin "$branch"

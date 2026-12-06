@@ -34,6 +34,7 @@ SOFT_FAILURES = (OSError, LookupError, subprocess.CalledProcessError)
 ELF_MACHINES = {"armv7": 40, "aarch64": 183}
 ARCHITECTURE_PROBE = "usr/bin/bash"
 ELF_HEADER_BYTES = 20
+PI_FIRMWARE = ("boot/start.elf", "boot/start4.elf")
 
 
 class SignatureError(Exception):
@@ -116,26 +117,40 @@ def _gpg(arguments: list[str], gnupg: Path) -> subprocess.CompletedProcess:
     )
 
 
-def tarball_machine(image: Path) -> int | None:
+def elf_machine(header: bytes) -> int | None:
+    if len(header) < ELF_HEADER_BYTES or header[:4] != b"\x7fELF":
+        return None
+    return int.from_bytes(header[18:20], "little" if header[5] == 1 else "big")
+
+
+def tarball_probe(image: Path) -> tuple[int | None, bool]:
+    machine, probed, firmware = None, False, False
     with tarfile.open(image, "r|gz") as archive:
         for member in archive:
-            if member.name.removeprefix("./") == ARCHITECTURE_PROBE and member.isfile():
-                header = archive.extractfile(member).read(ELF_HEADER_BYTES)
-                if len(header) < ELF_HEADER_BYTES or header[:4] != b"\x7fELF":
-                    return None
-                return int.from_bytes(header[18:20], "little" if header[5] == 1 else "big")
-    return None
+            name = member.name.removeprefix("./")
+            if not member.isfile():
+                continue
+            if name in PI_FIRMWARE:
+                firmware = True
+            elif name == ARCHITECTURE_PROBE:
+                probed = True
+                machine = elf_machine(archive.extractfile(member).read(ELF_HEADER_BYTES))
+            if probed and firmware:
+                break
+    return machine, firmware
 
 
-def architecture_problem(image: Path, architecture: str) -> str | None:
+def image_problem(image: Path, architecture: str) -> str | None:
     try:
-        machine = tarball_machine(image)
+        machine, firmware = tarball_probe(image)
     except (tarfile.TarError, EOFError) as error:
         return f"is no readable tarball ({error})"
     if machine is None:
         return f"holds no ELF {ARCHITECTURE_PROBE}"
     if machine != ELF_MACHINES[architecture]:
         return f"holds no {architecture} system (ELF machine {machine})"
+    if not firmware:
+        return f"holds no Raspberry Pi firmware ({' or '.join(PI_FIRMWARE)})"
     return None
 
 
@@ -158,7 +173,7 @@ def refresh_alarm(floors: dict, workdir: Path) -> dict:
         problem = (
             detached_signature_problem(packets.stdout)
             or signature_problem(status, fingerprint, floors[architecture])
-            or architecture_problem(image, architecture)
+            or image_problem(image, architecture)
         )
         image.unlink()
         if problem is not None:
