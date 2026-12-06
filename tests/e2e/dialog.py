@@ -1,3 +1,4 @@
+import contextlib
 import os
 import signal
 import subprocess
@@ -91,7 +92,8 @@ def run_lim(
         process.stdin.close()
         returncode = process.wait(max(deadline - time.monotonic(), 1))
     except BaseException:
-        os.killpg(process.pid, signal.SIGKILL)
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(process.pid, signal.SIGKILL)
         process.wait()
         raise
     output = transcript.finish(timeout)

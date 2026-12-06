@@ -24,8 +24,11 @@ def _converse(script: str, steps: list[Step], timeout: float):
 
 
 def _alive(pid: int) -> bool:
-    stat = Path(f"/proc/{pid}/stat")
-    return stat.exists() and stat.read_text().rsplit(")", 1)[1].split()[0] != "Z"
+    try:
+        stat = Path(f"/proc/{pid}/stat").read_text()
+    except FileNotFoundError:
+        return False
+    return stat.rsplit(")", 1)[1].split()[0] != "Z"
 
 
 def test_replies_reach_prompts_that_end_without_a_newline():
@@ -36,12 +39,17 @@ def test_replies_reach_prompts_that_end_without_a_newline():
 
 def test_a_prompt_that_never_comes_fails_with_the_transcript():
     with pytest.raises(AssertionError, match="never printed 'Retype'"):
-        _converse("prompter.py", [Step("Retype", "loop7")], 1)
+        _converse("prompter.py", [Step("Retype", "loop7")], 3)
+
+
+def test_lim_exiting_before_a_prompt_fails_with_the_transcript():
+    with pytest.raises(AssertionError, match="never printed 'Retype'"):
+        _converse("__init__.py", [Step("Retype", "loop7")], 5)
 
 
 def test_a_failed_conversation_also_kills_the_tools_lim_started():
     with pytest.raises(AssertionError) as failure:
-        _converse("forker.py", [Step("Retype", "loop7")], 1)
+        _converse("forker.py", [Step("Retype", "loop7")], 5)
     child = int(re.search(r"child (\d+)", str(failure.value)).group(1))
     deadline = time.monotonic() + REAP_SECONDS
     while _alive(child) and time.monotonic() < deadline:
