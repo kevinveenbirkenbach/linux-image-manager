@@ -1,4 +1,5 @@
 import os
+import signal
 import subprocess
 import sys
 import threading
@@ -90,7 +91,7 @@ def run_lim(
         process.stdin.close()
         returncode = process.wait(max(deadline - time.monotonic(), 1))
     except BaseException:
-        process.kill()
+        os.killpg(process.pid, signal.SIGKILL)
         process.wait()
         raise
     output = transcript.finish(timeout)

@@ -45,8 +45,6 @@ def loop_device(backing: Path, size: int) -> Iterator[str]:
         else:
             msg = f"every probed loop device collides with a mounted one: {attached}"
             raise RuntimeError(msg)
-        for spare in attached[:-1]:
-            run(["losetup", "-d", spare], None)
         yield attached[-1]
     finally:
         for device in attached:

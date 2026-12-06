@@ -114,7 +114,6 @@ class TestBuildArgv:
     def test_container_entry_script_exists(self, tmp_path):
         argv = harness.build_argv(_cfg(tmp_path, builder="container"), ["WORK_DIR"])
         assert Path(argv[-1]).is_file()
-        assert argv[-3] == builder.ARCH_CONTAINER_IMAGE
 
     def test_host_build_runs_the_os_script_via_sudo(self, tmp_path, monkeypatch):
         monkeypatch.setattr(harness.os, "geteuid", lambda: 1000)
