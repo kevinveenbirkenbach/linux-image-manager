@@ -1,13 +1,19 @@
-.PHONY: install test test-tor test-qemu test-qemu-debian test-docker test-all
+.PHONY: install check quality test test-tor test-qemu test-qemu-debian test-docker test-all
 
 PREFIX := $(HOME)/.local
 PYTHON := python3
+QUALITY := quality
 
 install:
 	chmod +x main.py
 	install -d $(PREFIX)/bin
 	ln -sf $(CURDIR)/main.py $(PREFIX)/bin/lim
 	@echo "Installed lim to $(PREFIX)/bin/lim"
+
+check: quality test
+
+quality:
+	$(QUALITY) check --all
 
 test:
 	$(PYTHON) -m pytest

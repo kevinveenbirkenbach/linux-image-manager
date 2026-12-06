@@ -157,7 +157,13 @@ non-secret. Access control remains the SSH public key
 The unit suite mocks all external commands, so it runs safely on any machine:
 
 ```bash
-pytest
+make test
+```
+
+`make check` runs the [Quality](https://github.com/infinito-nexus/quality) checks CI runs (`make quality`, needs the `quality` CLI on your `PATH`) and then the unit suite:
+
+```bash
+make check
 ```
 
 ### Tor unlock end-to-end test
