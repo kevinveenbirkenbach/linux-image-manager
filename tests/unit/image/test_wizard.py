@@ -40,6 +40,20 @@ class TestCatalogAndChooser:
         with pytest.raises(LimError, match="isn't supported"):
             choosers.choose_raspios(ImagePlan(distribution="raspios"))
 
+    def test_moode_refuses_32_bit_targets(self, answers):
+        answers("n")
+        plan = ImagePlan(distribution="moode")
+        with pytest.raises(LimError, match="64-bit"):
+            choosers.choose_moode(plan)
+        assert plan.image_name is None
+
+    def test_moode_marks_its_image_aarch64(self, answers):
+        answers("y")
+        plan = ImagePlan(distribution="moode")
+        choosers.choose_moode(plan)
+        assert plan.architecture == "aarch64"
+        assert plan.image_name == catalog.release_image("moode", "lite")["image"]
+
     def test_raspios_is_registered(self):
         assert choosers.DISTRIBUTION_CHOOSERS["raspios"] is choosers.choose_raspios
 

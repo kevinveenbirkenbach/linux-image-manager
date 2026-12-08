@@ -1,5 +1,4 @@
 import os
-import platform
 import shutil
 from pathlib import Path
 
@@ -51,7 +50,7 @@ def raspberry_chroot() -> pytest.MarkDecorator:
 
 
 def cross_arch_ready() -> pytest.MarkDecorator:
-    ready = platform.machine() in crossarch._NATIVE_ARM or crossarch.qemu_binfmt_enabled()
+    ready = crossarch.runs_natively(None) or crossarch.qemu_binfmt_enabled(None)
     return pytest.mark.skipif(
         not ready, reason="the guided flow needs qemu binfmt handlers (qemu-user-static)"
     )
