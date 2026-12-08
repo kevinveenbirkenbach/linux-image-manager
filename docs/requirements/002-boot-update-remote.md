@@ -1,0 +1,106 @@
+# 002 - Remote boot update over SSH or Tor
+
+## User Story
+
+As the owner of a headless Raspberry Pi with a lim-encrypted root, I want to
+run `lim boot-update --remote <saved name>` from my computer while the Pi is
+up, so that its boot side gets the same update as in requirement 001 without
+taking the SD card out.
+
+## Decisions (operator-confirmed 2026-12-08; do not re-litigate)
+
+1. **Depends on 001**: the remote update applies the same steps, flags and
+   defaults as the offline `lim boot-update` (identity kept, `--check`,
+   backup, idempotence, the four scope items); only the transport differs.
+2. **Transport**: SSH to the running system, through `torsocks` when the
+   saved target is an `.onion`, with `StrictHostKeyChecking=yes` against the
+   alias lim pinned. Rejected: copying a prepared initramfs from the host,
+   because the target's kernel version and modules decide its content.
+3. **Rebuild on the target**: lim copies its unlock files to the target and
+   runs `update-initramfs -u` or `mkinitcpio -P` there with sudo.
+4. **Lock-out guard**: before the reboot prompt lim checks on the target that
+   the new initramfs contains dropbear, the authorized keys and, with Tor
+   unlock, tor and the onion key; a failed check restores the backup on the
+   target and never offers the reboot.
+5. **Reboot is the operator's**: lim prints the unlock command for the next
+   boot and asks before rebooting; it never reboots on its own.
+
+## Approach
+
+```mermaid
+flowchart TD
+    subgraph P["🧭 0 · Preparation"]
+        P1["📋 Write requirement 002"] --> P2{"✅ Operator approves, 001 done?"}
+        P2 -- "✏️ corrections" --> P1
+    end
+    P2 -- "🤖 yes" --> A1
+    subgraph A["🔌 A · Connect"]
+        A1["📇 Pick the saved unlock record"]
+        A2["🧅 SSH, torsocks for .onion, pinned host key"]
+        A1 --> A2
+        A2 --> A3["🔎 Detect backend and kernel on the target"]
+        A3 --> AT{"🧪 Unit tests green?"}
+        AT -- "🔴 no: fix" --> A1
+    end
+    AT -- "🟢 yes" --> B1
+    subgraph B["🛠️ B · Update on the target"]
+        B1["🗄️ Back up initramfs and boot files on the target"]
+        B2["📦 Copy lim's unlock files, apply 001's steps"]
+        B1 --> B2
+        B2 --> B3["🏗️ Rebuild initramfs with sudo"]
+        B3 --> B4{"🛡️ New initramfs holds dropbear, keys, tor?"}
+        B4 -- "❌ no" --> B5["♻️ Restore backup on the target"]
+        B4 -- "✔️ yes" --> BT{"🧪 Integration tests green?"}
+        BT -- "🔴 no: fix" --> B1
+    end
+    BT -- "🟢 yes" --> C1
+    subgraph C["🚀 C · End to end"]
+        C1["🖥️ QEMU: guest, remote update via Tor, reboot, unlock"]
+        C1 --> CT{"🧪 E2E green in CI?"}
+        CT -- "🔴 no: fix" --> B1
+        CT -- "🟢 yes" --> CF{"💬 Operator feedback?"}
+        CF -- "✏️ changes" --> B1
+    end
+    CF -- "👍 fits" --> D1["🏁 Review, commit with operator OK, hand-over"]
+    B5 --> D2["🛑 Abort, no reboot offered"]
+```
+
+## Acceptance Criteria
+
+### Connection
+
+- [ ] `lim boot-update --remote NAME` reads `~/.config/lim/unlocks/NAME.json`;
+  an unknown NAME exits non-zero listing the saved names.
+- [ ] For an `.onion` target the SSH argv starts with `torsocks` and carries
+  `StrictHostKeyChecking=yes` and the record's `HostKeyAlias`; a host key
+  mismatch exits non-zero before any file is copied.
+
+### Update
+
+- [ ] Every flag of requirement 001 (`--check`, `--add-tor-unlock`,
+  `--authorized-key`, `--replace-authorized-keys`, `--rotate-onion`,
+  `--rotate-host-keys`) has the same effect on the target as offline.
+- [ ] The backup is written on the target under
+  `/var/backups/lim/boot/<timestamp>/`, mode 0700, before the first write.
+
+### Lock-out guard
+
+- [ ] After the rebuild, lim lists the new initramfs (`lsinitramfs` or
+  `lsinitcpio`) and requires dropbear, `authorized_keys` and, with Tor
+  unlock, `tor` and the onion key; any missing entry restores the backup and
+  exits non-zero without the reboot prompt.
+- [ ] lim never runs `reboot` unless the operator answers `y` to the reboot
+  prompt.
+
+### Tests
+
+- Unit
+  - [ ] The SSH argv construction, the record lookup and the initramfs
+    content check are covered under `tests/unit/image/` without network.
+- Integration
+  - [ ] A rootless test runs the remote steps against a local SSH server in a
+    container with a fake initramfs listing, covering the restore path.
+- E2E
+  - [ ] A QEMU test in CI boots a lim-encrypted Debian guest, runs
+    `lim boot-update --remote` over the Tor test network, reboots it and
+    unlocks it over the same onion address.
