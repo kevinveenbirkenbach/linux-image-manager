@@ -109,6 +109,17 @@ jobs:
       - *pytest
       - run: make test-qemu-tor PYTHON=python
 
+  qemu-e2e-boot-update:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - *checkout
+      - *python
+      - run: sudo apt-get update && sudo apt-get install -y qemu-system-x86 debootstrap debian-archive-keyring cryptsetup tor ncat dosfstools fdisk
+      - *kvm
+      - *pytest
+      - run: make test-qemu-boot-update PYTHON=python
+
   qemu-e2e-debian-aarch64:
     runs-on: ubuntu-24.04
     timeout-minutes: 90

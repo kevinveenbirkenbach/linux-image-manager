@@ -1,16 +1,18 @@
+import contextlib
 import logging
 import os
 import platform
 import socket
 import subprocess
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
 from lim.image.initramfs import get_backend
 from lim.image.security import hostkeys
-from tests.e2e.qemu import boot_unlock, builder, config, timing, tor_net
+from tests.e2e.qemu import builder, config, timing, tor_net
+from tests.e2e.qemu.boot import unlock as boot_unlock
 from tests.e2e.qemu.config import QemuSpec
 
 IMAGE_ENV_NAME = "image.env"
@@ -33,6 +35,8 @@ class HarnessConfig:
     os_family: str = "arch"
     unlock_transport: str = "direct"
     builder: str = "host"
+    partitioned: bool = False
+    stale_torrc: bool = False
 
 
 class _NullNet:
@@ -44,6 +48,9 @@ class _NullNet:
 
     def stop(self) -> None:
         pass
+
+
+TorNet = _NullNet | tor_net.PublicTorClient | tor_net.ChutneyNetwork
 
 
 def _free_port() -> int:
@@ -121,6 +128,8 @@ def _build_image(cfg: HarnessConfig, ssh_key: Path, test_network_conf: Path | No
         "ARCH": cfg.arch,
         "PASSPHRASE": cfg.passphrase,
         "SSH_PUBKEY": f"{ssh_key}.pub",
+        "PARTITIONED": str(int(cfg.partitioned)),
+        "STALE_TORRC": str(int(cfg.stale_torrc)),
     }
     if test_network_conf is not None:
         build_env["TOR_TEST_NETWORK_CONF"] = str(test_network_conf)
@@ -188,7 +197,8 @@ def _teardown_without_masking(label: str, action: Callable[[], None]) -> None:
         _logger.exception("[harness] %s teardown failed", label)
 
 
-def run(cfg: HarnessConfig) -> QemuSpec:
+@contextlib.contextmanager
+def prepared(cfg: HarnessConfig) -> Iterator[tuple[Path, TorNet]]:
     cfg.work_dir.mkdir(parents=True, exist_ok=True)
     ssh_key = _generate_ssh_key(cfg.work_dir)
     sudo = _acquire_sudo()
@@ -197,18 +207,31 @@ def run(cfg: HarnessConfig) -> QemuSpec:
         if cfg.unlock_transport != "direct":
             print("\n[harness] bootstrapping Tor client (~30-60s)...", flush=True)
         net.start()
-        print(
-            f"[harness] transport={cfg.unlock_transport}, builder={cfg.builder}, "
-            "building encrypted image (several minutes)...",
-            flush=True,
-        )
-        _build_image(cfg, ssh_key, net.test_network_conf)
-        _pin_host_keys(cfg)
-        spec = _load_spec(cfg, ssh_key, net.socks_port)
-        boot_unlock.boot_and_unlock(spec, timing.boot_budget(spec.accel, cfg.unlock_transport))
-        return spec
+        yield ssh_key, net
     finally:
         _reclaim_work_dir(cfg, required=False)
         _teardown_without_masking("tor network", net.stop)
         if sudo is not None:
             _teardown_without_masking("sudo keepalive", sudo.stop)
+
+
+def build(cfg: HarnessConfig, ssh_key: Path, net: TorNet) -> QemuSpec:
+    print(
+        f"[harness] transport={cfg.unlock_transport}, builder={cfg.builder}, "
+        "building encrypted image (several minutes)...",
+        flush=True,
+    )
+    _build_image(cfg, ssh_key, net.test_network_conf)
+    _pin_host_keys(cfg)
+    return _load_spec(cfg, ssh_key, net.socks_port)
+
+
+def boot(cfg: HarnessConfig, spec: QemuSpec) -> None:
+    boot_unlock.boot_and_unlock(spec, timing.boot_budget(spec.accel, cfg.unlock_transport))
+
+
+def run(cfg: HarnessConfig) -> QemuSpec:
+    with prepared(cfg) as (ssh_key, net):
+        spec = build(cfg, ssh_key, net)
+        boot(cfg, spec)
+        return spec

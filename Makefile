@@ -1,4 +1,4 @@
-.PHONY: install install-hooks check quality test test-unit test-e2e-root test-fuse test-tor test-qemu test-qemu-debian test-qemu-tor test-qemu-aarch64 test-docker test-all
+.PHONY: install install-hooks check quality test test-unit test-e2e-root test-fuse test-tor test-qemu test-qemu-debian test-qemu-tor test-qemu-aarch64 test-qemu-boot-update test-docker test-all
 
 PREFIX := $(HOME)/.local
 PYTHON := python3
@@ -48,6 +48,9 @@ test-qemu-tor:
 
 test-qemu-aarch64:
 	LIM_E2E_OS=debian LIM_E2E_ARCH=aarch64 $(PYTEST) -m e2e_vm $(QEMU_TEST) -v -s
+
+test-qemu-boot-update:
+	$(PYTEST) -m e2e_vm tests/e2e/vm/test_qemu_boot_update_e2e.py -v -s
 
 test-docker:
 	$(PYTEST) -m e2e_docker -v
