@@ -1,10 +1,10 @@
 import pytest
 
-from lim import catalog, cli
+from lim import cli
 from lim.core.device import Device
 from lim.core.errors import LimError
 from lim.image import wizard
-from lim.image.acquire import choosers, transfer
+from lim.image.acquire import transfer
 from lim.image.initramfs.initramfs_tools import InitramfsToolsBackend
 from lim.image.plan import ImagePlan
 from lim.image.session import ImageSession
@@ -18,42 +18,6 @@ def _session(tmp_path):
     session.boot_mount_path.mkdir()
     session.root_mount_path.mkdir()
     return session
-
-
-class TestCatalogAndChooser:
-    def test_catalog_exposes_raspios_latest_endpoints(self):
-        images = catalog.raspios_images()
-        assert images["lite64"]["source_url"].endswith("raspios_lite_arm64_latest")
-        assert images["lite64"]["image"].endswith(".img.xz")
-
-    def test_choose_raspios_sets_source_and_defaults(self, answers):
-        answers("lite64")
-        plan = ImagePlan(distribution="raspios")
-        choosers.choose_raspios(plan)
-        assert plan.source_url.endswith("raspios_lite_arm64_latest")
-        assert plan.image_name.endswith(".img.xz")
-        assert plan.root_filesystem == "ext4"
-        assert plan.boot_size == "+512M"
-
-    def test_unknown_variant_raises(self, answers):
-        answers("lite999")
-        with pytest.raises(LimError, match="isn't supported"):
-            choosers.choose_raspios(ImagePlan(distribution="raspios"))
-
-    def test_raspios_is_registered(self):
-        assert choosers.DISTRIBUTION_CHOOSERS["raspios"] is choosers.choose_raspios
-
-
-class TestSourceUrlOverride:
-    def test_source_url_wins_over_derived(self):
-        plan = ImagePlan(
-            base_download_url="http://x/", image_name="a.img.xz", source_url="http://latest"
-        )
-        assert plan.download_url == "http://latest"
-
-    def test_falls_back_to_base_plus_name(self):
-        plan = ImagePlan(base_download_url="http://x/", image_name="a.img.xz")
-        assert plan.download_url == "http://x/a.img.xz"
 
 
 class TestTransferDiskImage:

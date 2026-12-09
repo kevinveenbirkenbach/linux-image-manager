@@ -85,7 +85,7 @@ def _collect(plan: ImagePlan) -> _Answers | None:
     login_password = _ask_login_password(login_user)
     pubkey = _ask_pubkey()
     host_user = cache.prepare_image_folder(plan)
-    crossarch.ensure_ready()
+    crossarch.ensure_ready(plan.architecture)
     ui.success("All questions answered: the build now runs unattended.")
     return _Answers(host_user, device, pubkey, hostname, login_user, login_password)
 

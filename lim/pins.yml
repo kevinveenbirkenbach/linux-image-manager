@@ -5,14 +5,14 @@ manjaro_arm_rpi4:
   images:
     gnome:
       image: Manjaro-ARM-gnome-rpi4-23.02.img.xz
-      sha256: null
+      sha256: 38362317742a27cc872d1ab3d24877672222294adafdf5af2fa2b652c37c4270
   tag: '23.02'
 moode:
   images:
     lite:
-      image: moode-r651-iso.zip
-      sha256: null
-  tag: r651prod
+      image: image_2026-10-31-moode-r1037-arm64-lite.zip
+      sha256: 68d03779411ec1e6b341732f3b608c6de4e747ab730edbe6ede61282fc5cdfe4
+  tag: r1037
 retroflag:
   commit: fb69441f66a94c68b8362e5f9e79ce9cc50a671d
   sha256: db1763202939248f3dfbe681b82fe75c96f9f417a6e5bc9ca95ea5cb936fa8bf
@@ -20,11 +20,11 @@ retropie:
   images:
     rpi1_zero:
       image: retropie-buster-4.8-rpi1_zero.img.gz
-      sha256: null
+      sha256: b7dd2ab68ba34259b24e2ef09ae442e2bd825506a967d50b05c27c1016aad9f1
     rpi2_3_zero2w:
       image: retropie-buster-4.8-rpi2_3_zero2w.img.gz
-      sha256: null
+      sha256: 3c33647e7ef7b0f4b034bf51416b32f56e8b83d0c8cf0d16248d1a8da7c9105f
     rpi4_400:
       image: retropie-buster-4.8-rpi4_400.img.gz
-      sha256: null
+      sha256: 067e9b995b339ac85f7f2909cd8626328ddda5e593d7c80eeee3e6fbe3f5ef8e
   tag: '4.8'
