@@ -38,7 +38,10 @@ def verify_checksum(image_path: str | Path, checksum: str) -> None:
         while chunk := handle.read(1024 * 1024):
             digest.update(chunk)
     if digest.hexdigest() != checksum.lower():
-        raise LimError("Verification failed. HINT: Force the download of the image.")
+        raise LimError(
+            f"Verification failed: {image_path} does not match its pinned {algorithm} "
+            "checksum. Delete it and run lim again to download a fresh copy."
+        )
     ui.info(f"{algorithm} checksum verified.")
 
 
