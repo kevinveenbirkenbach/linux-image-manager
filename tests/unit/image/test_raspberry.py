@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 
+from lim.core import device as device_module
 from lim.core.device import Device
 from lim.core.errors import LimError
 from lim.image import raspberry, setup
@@ -117,7 +118,7 @@ class TestUsersAndKeys:
 
         monkeypatch.setattr(setup.system, "is_root", lambda: True)
         monkeypatch.setattr(setup.cache, "prepare_image_folder", lambda _plan: None)
-        monkeypatch.setattr(setup, "_select_unmounted_device", lambda: Device("sda"))
+        monkeypatch.setattr(device_module, "select_unmounted_device", lambda: Device("sda"))
         monkeypatch.setattr(setup, "_choose_and_verify_image", chosen)
         answers("")
         with pytest.raises(LimError, match="public key"):

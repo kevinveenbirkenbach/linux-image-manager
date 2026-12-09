@@ -1,0 +1,55 @@
+import shutil
+from collections.abc import Iterator
+from datetime import datetime
+from pathlib import Path
+
+from lim.core import ui
+from lim.image.session import ImageSession
+
+BACKUPS_SUBPATH = ".local/share/lim/boot-backups"
+ROOT_PATHS = (
+    "etc/dropbear",
+    "etc/dropbear-initramfs",
+    "etc/initcpio",
+    "etc/initramfs-tools",
+    "etc/mkinitcpio.conf",
+    "etc/ssh",
+    "etc/tor",
+)
+
+
+def _root_paths(session: ImageSession) -> tuple[str, ...]:
+    if session.boot_bind_target() == f"{session.root_mount_path}/boot":
+        return ROOT_PATHS
+    return ("boot", *ROOT_PATHS)
+
+
+def _pairs(backup_dir: Path, session: ImageSession) -> Iterator[tuple[Path, Path]]:
+    yield session.boot_mount_path, backup_dir / "boot"
+    for relative in _root_paths(session):
+        yield session.root_mount_path / relative, backup_dir / "root" / relative
+
+
+def _copy(source: Path, target: Path) -> None:
+    if source.is_dir() and not source.is_symlink():
+        shutil.copytree(source, target, symlinks=True, dirs_exist_ok=True)
+    elif source.exists() or source.is_symlink():
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source, target, follow_symlinks=False)
+
+
+def create(home: Path, name: str, session: ImageSession) -> Path:
+    stamp = datetime.now().astimezone().strftime("%Y%m%dT%H%M%S.%f")
+    backup_dir = home / BACKUPS_SUBPATH / name / stamp
+    backup_dir.mkdir(mode=0o700, parents=True)
+    backup_dir.chmod(0o700)
+    for live, saved in _pairs(backup_dir, session):
+        _copy(live, saved)
+    ui.info(f"Backed up the boot side to {backup_dir}.")
+    return backup_dir
+
+
+def restore(backup_dir: Path, session: ImageSession) -> None:
+    ui.warning(f"Restoring the boot side from {backup_dir}...")
+    for live, saved in _pairs(backup_dir, session):
+        _copy(saved, live)

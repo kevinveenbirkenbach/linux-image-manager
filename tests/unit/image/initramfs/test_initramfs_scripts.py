@@ -7,7 +7,7 @@ from pathlib import Path
 
 from lim import config
 
-FIXTURES = Path(__file__).parents[2] / "fixtures"
+FIXTURES = Path(__file__).parents[3] / "fixtures"
 INITCPIO = config.CONFIGURATION_PATH / "initcpio"
 INITRAMFS_TOOLS = config.CONFIGURATION_PATH / "initramfs-tools"
 INITCPIO_HOOK_PATHS = (

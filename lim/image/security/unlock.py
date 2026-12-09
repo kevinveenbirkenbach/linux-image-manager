@@ -1,5 +1,6 @@
 import json
 import os
+import pwd
 from pathlib import Path
 
 from lim.core import runner, ui
@@ -11,6 +12,10 @@ RECORDS_SUBPATH = ".config/lim/unlocks"
 
 def records_dir(home: Path | None = None) -> Path:
     return (home or Path.home()) / RECORDS_SUBPATH
+
+
+def record_name(hostname: str) -> str:
+    return hostname or "device"  # nocheck: clean.default-value -- an empty /etc/hostname is allowed
 
 
 def build_unlock_argv(target: str, key: str, unlock_command: str, alias: str) -> list[str]:
@@ -47,7 +52,30 @@ def save_record(home: Path, uid: int, gid: int, name: str, record: dict) -> None
         pass
 
 
-def _read_record(path: Path) -> dict | None:
+def _pin_host_keys(
+    entry: pwd.struct_passwd, name: str, target: str, private_key: str, host_keys: list[str]
+) -> None:
+    if not host_keys:
+        ui.warning("No initramfs host key found; the first unlock asks to confirm it.")
+        return
+    try:
+        alias = hostkeys.pin(entry, name, target, private_key, host_keys)
+    except OSError as exc:
+        ui.warning(f"Could not pin the initramfs host key: {exc}")
+        return
+    ui.info(f"Pinned the initramfs host key as {alias} in ~/{hostkeys.SSH_CONFIG_SUBPATH}.")
+
+
+def save_and_pin(entry: pwd.struct_passwd, name: str, record: dict, host_keys: list[str]) -> None:
+    try:
+        save_record(Path(entry.pw_dir), entry.pw_uid, entry.pw_gid, name, record)
+        ui.info("Saved unlock target; run later with: lim --type remote-unlock")
+    except OSError as exc:
+        ui.warning(f"Could not save unlock record: {exc}")
+    _pin_host_keys(entry, name, record["target"], record["key"], host_keys)
+
+
+def read_record(path: Path) -> dict | None:
     try:
         return json.loads(path.read_text())
     except (OSError, ValueError):
@@ -58,7 +86,7 @@ def _load_records() -> list[tuple[str, dict]]:
     directory = records_dir()
     if not directory.is_dir():
         return []
-    loaded = ((path.stem, _read_record(path)) for path in sorted(directory.glob("*.json")))
+    loaded = ((path.stem, read_record(path)) for path in sorted(directory.glob("*.json")))
     return [(name, record) for name, record in loaded if record is not None]
 
 

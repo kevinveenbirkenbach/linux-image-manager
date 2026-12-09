@@ -116,3 +116,12 @@ def blkid_value(path: str, tag: str) -> str:
 def is_mounted(path_fragment: str) -> bool:
     mounts = runner.output(["mount"], check=False)
     return any(path_fragment in line for line in mounts.splitlines())
+
+
+def select_unmounted_device() -> Device:
+    device = select_device()
+    if is_mounted(device.path):
+        raise LimError(
+            f'Device {device.path} is allready mounted. Umount with "umount {device.path}*".'
+        )
+    return device

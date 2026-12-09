@@ -59,7 +59,7 @@ def configure_encryption(
 
     onion_address = None
     if plan.tor_unlock:
-        onion_address = backend.install_tor_unlock(plan, root)
+        onion_address = backend.install_tor_unlock(plan.distribution, root)
 
     backend.register_encrypted_root(plan, session, root)
     restrict_boot_mount(root / "etc/fstab")
