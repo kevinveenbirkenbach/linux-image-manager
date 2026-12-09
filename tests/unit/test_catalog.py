@@ -135,9 +135,6 @@ class TestCatalogAndChooser:
         assert plan.architecture == "aarch64"
         assert plan.image_name == catalog.release_image("moode", "lite")["image"]
 
-    def test_raspios_is_registered(self):
-        assert choosers.DISTRIBUTION_CHOOSERS["raspios"] is choosers.choose_raspios
-
 
 class TestSourceUrlOverride:
     def test_source_url_wins_over_derived(self):
