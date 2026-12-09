@@ -50,7 +50,8 @@ def raspberry_chroot() -> pytest.MarkDecorator:
 
 
 def cross_arch_ready() -> pytest.MarkDecorator:
-    ready = crossarch.runs_natively(None) or crossarch.qemu_binfmt_enabled(None)
+    ready = crossarch.runs_natively("aarch64") or crossarch.qemu_binfmt_enabled("aarch64")
     return pytest.mark.skipif(
-        not ready, reason="the guided flow needs qemu binfmt handlers (qemu-user-static)"
+        not ready,
+        reason="the guided Pi 4 flow needs an aarch64 host or the qemu-aarch64 binfmt handler",
     )

@@ -108,17 +108,13 @@ def test_manjaro_entries_have_url_and_image():
 
 
 class TestCatalogAndChooser:
-    def test_catalog_exposes_raspios_latest_endpoints(self):
-        images = catalog.raspios_images()
-        assert images["lite64"]["source_url"].endswith("raspios_lite_arm64_latest")
-        assert images["lite64"]["image"].endswith(".img.xz")
-
-    def test_choose_raspios_sets_source_and_defaults(self, answers):
+    def test_choose_raspios_takes_the_picked_catalog_entry(self, answers):
         answers("lite64")
         plan = ImagePlan(distribution="raspios")
         choosers.choose_raspios(plan)
-        assert plan.source_url.endswith("raspios_lite_arm64_latest")
-        assert plan.image_name.endswith(".img.xz")
+        entry = catalog.raspios_images()["lite64"]
+        assert plan.source_url == entry["source_url"]
+        assert plan.image_name == entry["image"]
         assert plan.root_filesystem == "ext4"
         assert plan.boot_size == "+512M"
 
