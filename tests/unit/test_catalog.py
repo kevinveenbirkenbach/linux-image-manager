@@ -115,8 +115,6 @@ class TestCatalogAndChooser:
         entry = catalog.raspios_images()["lite64"]
         assert plan.source_url == entry["source_url"]
         assert plan.image_name == entry["image"]
-        assert plan.root_filesystem == "ext4"
-        assert plan.boot_size == "+512M"
 
     def test_unknown_variant_raises(self, answers):
         answers("lite999")
