@@ -3,14 +3,14 @@
 ## User Story
 
 As the owner of a headless Raspberry Pi with a lim-encrypted root, I want to
-run `lim boot-update --remote <saved name>` from my computer while the Pi is
-up, so that its boot side gets the same update as in requirement 001 without
-taking the SD card out.
+run `lim --type boot-update --remote <saved name>` from my computer while the
+Pi is up, so that its boot side gets the same update as in requirement 001
+without taking the SD card out.
 
 ## Decisions (operator-confirmed 2026-12-08; do not re-litigate)
 
 1. **Depends on 001**: the remote update applies the same steps, flags and
-   defaults as the offline `lim boot-update` (identity kept, `--check`,
+   defaults as the offline `lim --type boot-update` (identity kept, `--check`,
    backup, idempotence, the four scope items); only the transport differs.
 2. **Transport**: SSH to the running system, through `torsocks` when the
    saved target is an `.onion`, with `StrictHostKeyChecking=yes` against the
@@ -69,8 +69,9 @@ flowchart TD
 
 ### Connection
 
-- [ ] `lim boot-update --remote NAME` reads `~/.config/lim/unlocks/NAME.json`;
-  an unknown NAME exits non-zero listing the saved names.
+- [ ] `lim --type boot-update --remote NAME` reads
+  `~/.config/lim/unlocks/NAME.json`; an unknown NAME exits non-zero listing the
+  saved names.
 - [ ] For an `.onion` target the SSH argv starts with `torsocks` and carries
   `StrictHostKeyChecking=yes` and the record's `HostKeyAlias`; a host key
   mismatch exits non-zero before any file is copied.
@@ -102,5 +103,5 @@ flowchart TD
     container with a fake initramfs listing, covering the restore path.
 - E2E
   - [ ] A QEMU test in CI boots a lim-encrypted Debian guest, runs
-    `lim boot-update --remote` over the Tor test network, reboots it and
+    `lim --type boot-update --remote` over the Tor test network, reboots it and
     unlocks it over the same onion address.

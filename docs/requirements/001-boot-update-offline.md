@@ -3,9 +3,9 @@
 ## User Story
 
 As the owner of a Raspberry Pi whose root lim encrypted, I want to plug its SD
-card or disk into my computer and run `lim boot-update`, so that its boot side
-(initramfs, dropbear, Tor remote unlock and unlock keys) matches the current
-lim without reflashing and without losing data.
+card or disk into my computer and run `lim --type boot-update`, so that its
+boot side (initramfs, dropbear, Tor remote unlock and unlock keys) matches the
+current lim without reflashing and without losing data.
 
 ## Decisions (operator-confirmed 2026-12-08; do not re-litigate)
 
@@ -23,7 +23,7 @@ lim without reflashing and without losing data.
 4. **Identity is kept by default**: the onion key in `etc/tor/initramfs-onion`
    and the dropbear host keys stay unless the operator passes
    `--rotate-onion` or `--rotate-host-keys`. A rotation re-pins the host keys in
-   `~/.ssh/known_hosts` and rewrites the unlock record in
+   `~/.config/lim/known_hosts` and rewrites the unlock record in
    `~/.config/lim/unlocks/<name>.json`.
 5. **`--check` dry run**: lists every file whose installed content differs
    from lim's current one and writes nothing. Rejected: shipping lim's unlock
@@ -98,14 +98,14 @@ flowchart TD
 
 ### Command
 
-- [ ] `lim boot-update --help` lists `--check`, `--add-tor-unlock`,
+- [ ] `lim --type boot-update --help` lists `--check`, `--add-tor-unlock`,
   `--authorized-key PATH` (repeatable), `--replace-authorized-keys`,
   `--rotate-onion` and `--rotate-host-keys`.
-- [ ] `lim boot-update` run as non-root exits non-zero with "must be executed
-  as root" and touches no device.
-- [ ] `lim boot-update` on a mounted device exits non-zero naming the device
-  and the `umount` command, before any LUKS prompt.
-- [ ] `lim boot-update` on a device whose root is not LUKS exits non-zero
+- [ ] `lim --type boot-update` run as non-root exits non-zero with "must be
+  executed as root" and touches no device.
+- [ ] `lim --type boot-update` on a mounted device exits non-zero naming the
+  device and the `umount` command, before any LUKS prompt.
+- [ ] `lim --type boot-update` on a device whose root is not LUKS exits non-zero
   with "not a lim-encrypted image" and writes nothing.
 
 ### Detection and preflight
@@ -120,7 +120,7 @@ flowchart TD
 
 ### Check mode
 
-- [ ] `lim boot-update --check` prints one line per differing file (hook,
+- [ ] `lim --type boot-update --check` prints one line per differing file (hook,
   premount, bottom, torrc, authorized_keys) with `changed`, `missing` or
   `current`, exits 0 when all are current and 1 otherwise.
 - [ ] After `--check` the sha256 of every file on the boot and root
@@ -160,14 +160,14 @@ flowchart TD
 - [ ] `--rotate-onion` produces a new `hostname`, updates `target` in
   `~/.config/lim/unlocks/<name>.json` and prints old and new address.
 - [ ] `--rotate-host-keys` regenerates the dropbear host keys and replaces
-  the alias entry in `~/.ssh/known_hosts` with the new public keys; the old
-  keys are no longer listed.
+  the alias entry in `~/.config/lim/known_hosts` with the new public keys;
+  the old keys are no longer listed.
 - [ ] Without a rotation flag, the dropbear host key files have the same
   sha256 before and after the run.
 
 ### Idempotence
 
-- [ ] A second `lim boot-update` without flags on the just-updated image
+- [ ] A second `lim --type boot-update` without flags on the just-updated image
   reports every file `current` in its `--check` stage and leaves crypttab,
   fstab and the bootloader command line byte-identical.
 
@@ -185,7 +185,7 @@ flowchart TD
     and rotation criteria.
 - E2E
   - [ ] A QEMU test in CI builds a Debian image with lim's previous Tor
-    files, runs `lim boot-update`, boots it and unlocks it over the Tor test
-    network, with the onion address unchanged.
+    files, runs `lim --type boot-update`, boots it and unlocks it over the
+    Tor test network, with the onion address unchanged.
   - [ ] The same QEMU test with `--rotate-onion` unlocks over the new address
     and fails over the old one.
