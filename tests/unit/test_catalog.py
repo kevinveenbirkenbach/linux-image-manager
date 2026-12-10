@@ -105,3 +105,44 @@ def test_manjaro_entries_have_url_and_image():
     for release, entry in catalog.manjaro_gnome_releases().items():
         assert entry["url"].startswith("https://"), release
         assert entry["image"], release
+
+
+class TestCatalogAndChooser:
+    def test_choose_raspios_takes_the_picked_catalog_entry(self, answers):
+        answers("lite64")
+        plan = ImagePlan(distribution="raspios")
+        choosers.choose_raspios(plan)
+        entry = catalog.raspios_images()["lite64"]
+        assert plan.source_url == entry["source_url"]
+        assert plan.image_name == entry["image"]
+
+    def test_unknown_variant_raises(self, answers):
+        answers("lite999")
+        with pytest.raises(LimError, match="isn't supported"):
+            choosers.choose_raspios(ImagePlan(distribution="raspios"))
+
+    def test_moode_refuses_32_bit_targets(self, answers):
+        answers("n")
+        plan = ImagePlan(distribution="moode")
+        with pytest.raises(LimError, match="64-bit"):
+            choosers.choose_moode(plan)
+        assert plan.image_name is None
+
+    def test_moode_marks_its_image_aarch64(self, answers):
+        answers("y")
+        plan = ImagePlan(distribution="moode")
+        choosers.choose_moode(plan)
+        assert plan.architecture == "aarch64"
+        assert plan.image_name == catalog.release_image("moode", "lite")["image"]
+
+
+class TestSourceUrlOverride:
+    def test_source_url_wins_over_derived(self):
+        plan = ImagePlan(
+            base_download_url="http://x/", image_name="a.img.xz", source_url="http://latest"
+        )
+        assert plan.download_url == "http://latest"
+
+    def test_falls_back_to_base_plus_name(self):
+        plan = ImagePlan(base_download_url="http://x/", image_name="a.img.xz")
+        assert plan.download_url == "http://x/a.img.xz"

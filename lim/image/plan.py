@@ -18,6 +18,7 @@ class ImagePlan:
     boot_size: str = ""
     luks_memory_cost: str | None = None
     raspberry_pi_version: str | None = None
+    architecture: str | None = None
     encrypt_system: bool = False
     tor_unlock: bool = False
     root_filesystem: str = ""

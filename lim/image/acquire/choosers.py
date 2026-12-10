@@ -24,6 +24,7 @@ def choose_arch(plan: ImagePlan) -> None:
     if entry is None:
         raise LimError(f"Version {version} isn't supported.")
     plan.raspberry_pi_version = version
+    plan.architecture = entry["architecture"]
     plan.boot_size = "+500M"
     plan.base_download_url = catalog.override("arch_download_url", ARCH_DOWNLOAD_URL)
     plan.image_name = entry["image"]
@@ -57,6 +58,12 @@ def choose_manjaro(plan: ImagePlan) -> None:
 
 
 def choose_moode(plan: ImagePlan) -> None:
+    if not ui.confirm(
+        "moOde ships only a 64-bit image: it boots on Raspberry Pi 3, 4, 400, 5 and "
+        "Zero 2 W, not on Pi 1, Pi 2 or Zero (W). Is the target one of those models?"
+    ):
+        raise LimError("moOde needs a 64-bit Raspberry Pi: 3, 4, 400, 5 or Zero 2 W.")
+    plan.architecture = "aarch64"
     plan.boot_size = "+200M"
     entry = catalog.release_image("moode", "lite")
     plan.image_checksum = entry["checksum"]
