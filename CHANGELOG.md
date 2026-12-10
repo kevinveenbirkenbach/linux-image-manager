@@ -1,5 +1,28 @@
 # Changelog
 
+## [3.1.0] - 2026-12-10
+
+Added:
+
+- CLI: *--catalog PATH* loads another image catalog with the same schema
+- Tests: *make install-hooks* runs Quality and unit tests before commits
+- Tests: end-to-end tests cover every lim command, also aarch64 and Tor
+
+Changed:
+
+- Images: moOde builds from its 64-bit r1037 image, only for 64-bit Pis
+- Images: Manjaro GNOME and RetroPie downloads must match a SHA-256 pin
+
+Fixed:
+
+- Remote unlock over Tor: the boot onion service reaches dropbear again
+- Cross builds: lim checks the emulator of the image's own architecture
+- Images: a checksum failure names the cached file and how to retry
+
+Contributors:
+
+- [Kevin Veen-Birkenbach](https://veen.world): remote unlock, moOde, tests, CI
+
 ## [3.0.2] - 2026-12-06
 
 Added:
