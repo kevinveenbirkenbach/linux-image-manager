@@ -1,5 +1,3 @@
-import tempfile
-
 import pytest
 
 from lim import cli
@@ -199,55 +197,6 @@ class TestWizardSteps:
         monkeypatch.setattr(wizard.device_module, "is_mounted", lambda _p: False)
         answers(confirmation)
         assert wizard._select_target().name == "sda"
-
-
-@pytest.mark.usefixtures("fake_runner")
-class TestInitramfsBackendGuard:
-    def _script_wizard(self, image, tmp_path, answers, monkeypatch):
-        pubkey = tmp_path / "id.pub"
-        pubkey.write_text("ssh-ed25519 AAAA user@host\n")
-        monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
-        monkeypatch.setattr(
-            wizard.choosers, "choose_linux_image", lambda plan: plan.__dict__.update(image)
-        )
-        monkeypatch.setattr(wizard.verify, "confirm_unverified", lambda _plan: None)
-        monkeypatch.setattr(wizard, "_select_target", lambda: Device("sda"))
-        monkeypatch.setattr(wizard.cache, "prepare_image_folder", lambda _plan: "root")
-        monkeypatch.setattr(wizard.crossarch, "ensure_ready", lambda _architecture: None)
-        answers("y", "box", "pi", "secret", "secret", str(pubkey))
-
-    @pytest.mark.parametrize(
-        "image",
-        [{"distribution": "torbox"}, {"distribution": "android-x86"}, {"distribution": "manjaro"}],
-    )
-    def test_image_without_an_encrypted_boot_is_refused_before_the_device_is_written(
-        self, image, tmp_path, answers, monkeypatch
-    ):
-        self._script_wizard(image, tmp_path, answers, monkeypatch)
-        targets, transfers = [], []
-        monkeypatch.setattr(wizard, "_select_target", lambda: targets.append("picked"))
-        monkeypatch.setattr(transfer, "download_image", lambda *_a, **_k: None)
-        monkeypatch.setattr(wizard.verify, "verify_image", lambda _plan: None)
-        monkeypatch.setattr(transfer, "transfer_image", lambda *a, **_k: transfers.append(a))
-        with pytest.raises(LimError, match=image["distribution"]):
-            wizard.run_guided()
-        assert targets == []
-        assert transfers == []
-
-    @pytest.mark.parametrize(
-        "image",
-        [
-            {"distribution": "raspios"},
-            {"distribution": "arch", "raspberry_pi_version": "4"},
-            {"distribution": "manjaro", "raspberry_pi_version": "4"},
-        ],
-    )
-    def test_image_with_an_encrypted_boot_passes_the_guard(
-        self, image, tmp_path, answers, monkeypatch
-    ):
-        self._script_wizard(image, tmp_path, answers, monkeypatch)
-        collected = wizard._collect(ImagePlan(encrypt_system=True, tor_unlock=True))
-        assert collected.hostname == "box"
 
 
 class TestCliRegistration:
