@@ -1,5 +1,6 @@
 import hashlib
 import shutil
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -136,6 +137,61 @@ class TestUsersAndKeys:
         with pytest.raises(LimError, match="symlink"):
             raspberry._select_target_user(tmp_path)
         assert fake_runner.calls == []
+
+
+@pytest.mark.usefixtures("fake_runner")
+class TestEncryptionPath:
+    def _script_setup(self, image, tmp_path, monkeypatch):
+        steps = {"download": [], "transfer": [], "configure": []}
+        monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+        monkeypatch.setattr(setup.system, "is_root", lambda: True)
+        monkeypatch.setattr(setup.cache, "prepare_image_folder", lambda _plan: None)
+        monkeypatch.setattr(setup, "_select_unmounted_device", lambda: Device("sda"))
+        monkeypatch.setattr(
+            setup.choosers, "choose_linux_image", lambda plan: plan.__dict__.update(image)
+        )
+        monkeypatch.setattr(
+            setup.transfer, "download_image", lambda plan, **_k: steps["download"].append(plan)
+        )
+        monkeypatch.setattr(setup.verify, "confirm_unverified", lambda _plan: None)
+        monkeypatch.setattr(setup.verify, "verify_image", lambda _plan: None)
+        monkeypatch.setattr(setup, "ask_public_key", lambda **_k: "id.pub")
+        monkeypatch.setattr(
+            setup.transfer, "transfer_image", lambda plan, _s: steps["transfer"].append(plan)
+        )
+        monkeypatch.setattr(
+            setup, "configure_raspberry_image", lambda plan, *_a: steps["configure"].append(plan)
+        )
+        return steps
+
+    @pytest.mark.parametrize("distribution", ["raspios", "torbox", "manjaro-architect"])
+    def test_encryption_without_a_configuration_path_is_refused_before_any_write(
+        self, distribution, tmp_path, answers, monkeypatch
+    ):
+        steps = self._script_setup({"distribution": distribution}, tmp_path, monkeypatch)
+        answers("linux", "y", "y", "ext4", "y")
+        with pytest.raises(LimError, match=distribution):
+            setup.run_setup()
+        assert steps["transfer"] == []
+        assert steps["download"] == []
+
+    def test_encryption_with_a_configuration_path_is_configured(
+        self, tmp_path, answers, monkeypatch
+    ):
+        image = {"distribution": "arch", "raspberry_pi_version": "4"}
+        steps = self._script_setup(image, tmp_path, monkeypatch)
+        answers("linux", "y", "N", "ext4", "y")
+        setup.run_setup()
+        assert [plan.encrypt_system for plan in steps["configure"]] == [True]
+
+    def test_unencrypted_image_without_a_configuration_path_is_still_written(
+        self, tmp_path, answers, monkeypatch
+    ):
+        steps = self._script_setup({"distribution": "torbox"}, tmp_path, monkeypatch)
+        answers("linux", "N", "ext4", "y")
+        setup.run_setup()
+        assert len(steps["transfer"]) == 1
+        assert steps["configure"] == []
 
 
 class TestRetroFlag:

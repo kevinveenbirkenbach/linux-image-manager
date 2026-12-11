@@ -1,3 +1,5 @@
+import tempfile
+
 import pytest
 
 from lim import cli
@@ -197,6 +199,45 @@ class TestWizardSteps:
         monkeypatch.setattr(wizard.device_module, "is_mounted", lambda _p: False)
         answers(confirmation)
         assert wizard._select_target().name == "sda"
+
+
+@pytest.mark.usefixtures("fake_runner")
+class TestInitramfsBackendGuard:
+    def _script_wizard(self, distribution, tmp_path, answers, monkeypatch):
+        pubkey = tmp_path / "id.pub"
+        pubkey.write_text("ssh-ed25519 AAAA user@host\n")
+        monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+        monkeypatch.setattr(
+            wizard.choosers,
+            "choose_linux_image",
+            lambda plan: setattr(plan, "distribution", distribution),
+        )
+        monkeypatch.setattr(wizard.verify, "confirm_unverified", lambda _plan: None)
+        monkeypatch.setattr(wizard, "_select_target", lambda: Device("sda"))
+        monkeypatch.setattr(wizard.cache, "prepare_image_folder", lambda _plan: "root")
+        monkeypatch.setattr(wizard.crossarch, "ensure_ready", lambda _architecture: None)
+        answers("y", "box", "pi", "secret", "secret", str(pubkey))
+
+    @pytest.mark.parametrize("distribution", ["torbox", "android-x86"])
+    def test_distribution_without_backend_is_refused_before_the_device_is_written(
+        self, distribution, tmp_path, answers, monkeypatch
+    ):
+        self._script_wizard(distribution, tmp_path, answers, monkeypatch)
+        transfers = []
+        monkeypatch.setattr(transfer, "download_image", lambda *_a, **_k: None)
+        monkeypatch.setattr(wizard.verify, "verify_image", lambda _plan: None)
+        monkeypatch.setattr(transfer, "transfer_image", lambda *a, **_k: transfers.append(a))
+        with pytest.raises(LimError, match="No initramfs backend"):
+            wizard.run_guided()
+        assert transfers == []
+
+    @pytest.mark.parametrize("distribution", ["raspios", "arch"])
+    def test_distribution_with_backend_passes_the_guard(
+        self, distribution, tmp_path, answers, monkeypatch
+    ):
+        self._script_wizard(distribution, tmp_path, answers, monkeypatch)
+        collected = wizard._collect(ImagePlan(encrypt_system=True, tor_unlock=True))
+        assert collected.hostname == "box"
 
 
 class TestCliRegistration:

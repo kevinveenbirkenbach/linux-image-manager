@@ -73,6 +73,7 @@ def _collect(plan: ImagePlan) -> _Answers | None:
         return None
     choosers.choose_linux_image(plan)
     verify.confirm_unverified(plan)
+    get_backend(plan.distribution)
     plan.root_filesystem = (
         plan.root_filesystem or "ext4"  # nocheck: clean.default-value -- wizard formats ext4
     )

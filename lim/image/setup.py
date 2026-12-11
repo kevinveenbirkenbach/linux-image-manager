@@ -16,6 +16,18 @@ def _select_unmounted_device() -> device_module.Device:
     return device
 
 
+def _configures_image(plan: ImagePlan) -> bool:
+    return bool(plan.raspberry_pi_version)
+
+
+def _refuse_unconfigurable_encryption(plan: ImagePlan) -> None:
+    if plan.encrypt_system and not _configures_image(plan):
+        raise LimError(
+            f"Encryption isn't supported for {plan.distribution}: lim configures "
+            "encryption only for Raspberry Pi images."
+        )
+
+
 def _choose_and_verify_image(plan: ImagePlan) -> None:
     plan.operation_system = ui.ask(
         "Which operation system would you like to use [linux,windows,...]?"
@@ -27,6 +39,7 @@ def _choose_and_verify_image(plan: ImagePlan) -> None:
             plan.tor_unlock = ui.confirm(
                 "Should the system be remotely unlockable via a Tor onion service?"
             )
+        _refuse_unconfigurable_encryption(plan)
         ui.info("Generating os-image...")
         transfer.download_image(plan, force_prompt=True)
     else:
@@ -47,7 +60,7 @@ def run_setup() -> None:
     device = _select_unmounted_device()
     _choose_and_verify_image(plan)
     public_key_path = (
-        ask_public_key(required=plan.encrypt_system) if plan.raspberry_pi_version else ""
+        ask_public_key(required=plan.encrypt_system) if _configures_image(plan) else ""
     )
 
     session = ImageSession(device)
@@ -62,7 +75,7 @@ def run_setup() -> None:
         else:
             ui.info("Skipping image transfer...")
 
-        if plan.raspberry_pi_version:
+        if _configures_image(plan):
             configure_raspberry_image(plan, session, public_key_path)
     finally:
         session.destructor()
