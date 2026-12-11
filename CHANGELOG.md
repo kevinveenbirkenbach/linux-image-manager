@@ -1,5 +1,15 @@
 # Changelog
 
+## [3.1.1] - 2026-12-11
+
+Fixed:
+
+- Cross builds: a disabled qemu binfmt handler no longer counts as ready
+
+Contributors:
+
+- [Kevin Veen-Birkenbach](https://veen.world): cross build check, CI
+
 ## [3.1.0] - 2026-12-10
 
 Added:
