@@ -82,6 +82,7 @@ class TestCrossArch:
         [
             ("enabled\ninterpreter /usr/bin/qemu-aarch64-static\n", True),
             ("disabled\ninterpreter /usr/bin/qemu-aarch64-static\n", False),
+            ("disabled\ninterpreter /opt/enabled/qemu-aarch64-static\n", False),
             ("", False),
         ],
     )
