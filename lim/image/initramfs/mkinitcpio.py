@@ -82,6 +82,9 @@ class MkinitcpioBackend(InitramfsBackend):
         paths = (root / f"etc/ssh/ssh_host_{kind}_key.pub" for kind in DROPBEAR_KEY_TYPES)
         return [path.read_text().strip() for path in paths if path.is_file()]
 
+    def configures_boot(self, plan: ImagePlan) -> bool:
+        return bool(plan.raspberry_pi_version)
+
     def configure_bootloader(
         self, plan: ImagePlan, session: image_session.ImageSession, root: Path
     ) -> None:

@@ -164,16 +164,45 @@ class TestEncryptionPath:
         )
         return steps
 
-    @pytest.mark.parametrize("distribution", ["raspios", "torbox", "manjaro-architect"])
+    @pytest.fixture
+    def script(self, tmp_path, monkeypatch):
+        return lambda image: self._script_setup(image, tmp_path, monkeypatch)
+
+    @pytest.mark.parametrize(
+        ("distribution", "wizard_can_encrypt"),
+        [("raspios", True), ("moode", True), ("torbox", False), ("manjaro", False)],
+    )
     def test_encryption_without_a_configuration_path_is_refused_before_any_write(
-        self, distribution, tmp_path, answers, monkeypatch
+        self, distribution, wizard_can_encrypt, script, answers
     ):
-        steps = self._script_setup({"distribution": distribution}, tmp_path, monkeypatch)
+        steps = script({"distribution": distribution})
         answers("linux", "y", "y", "ext4", "y")
-        with pytest.raises(LimError, match=distribution):
+        with pytest.raises(LimError, match=distribution) as refusal:
             setup.run_setup()
+        assert ("--type guided" in str(refusal.value)) is wizard_can_encrypt
         assert steps["transfer"] == []
         assert steps["download"] == []
+
+    def test_skipped_transfer_onto_a_plain_root_refuses_encryption(
+        self, tmp_path, answers, fake_runner, monkeypatch
+    ):
+        fake_runner.outputs["-s TYPE"] = "ext4"
+        image = {"distribution": "arch", "raspberry_pi_version": "4"}
+        steps = self._script_setup(image, tmp_path, monkeypatch)
+        answers("linux", "y", "N", "ext4", "N")
+        with pytest.raises(LimError, match="not LUKS"):
+            setup.run_setup()
+        assert steps["configure"] == []
+
+    def test_skipped_transfer_onto_a_luks_root_is_configured(
+        self, tmp_path, answers, fake_runner, monkeypatch
+    ):
+        fake_runner.outputs["-s TYPE"] = "crypto_LUKS"
+        image = {"distribution": "arch", "raspberry_pi_version": "4"}
+        steps = self._script_setup(image, tmp_path, monkeypatch)
+        answers("linux", "y", "N", "ext4", "N")
+        setup.run_setup()
+        assert [plan.encrypt_system for plan in steps["configure"]] == [True]
 
     def test_encryption_with_a_configuration_path_is_configured(
         self, tmp_path, answers, monkeypatch
