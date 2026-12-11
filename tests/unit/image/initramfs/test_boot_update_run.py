@@ -147,6 +147,25 @@ class TestUpdateImage:
             boot_update.update_image(_options(authorized_keys=(new_key,)), session, backend)
         assert _sha(keys) == original
 
+    @pytest.mark.usefixtures("home")
+    def test_failed_rebuild_restores_a_tree_with_symlinks(self, tmp_path, fake_runner):
+        backend = InitramfsToolsBackend()
+        session = _image(tmp_path, backend)
+        link = session.root_mount_path / "etc/ssh/moduli.link"
+        link.symlink_to("moduli")
+        fake_runner.failures.add("update-initramfs")
+        with pytest.raises(LimError, match="restored the backup"):
+            boot_update.update_image(_options(), session, backend)
+        assert os.readlink(link) == "moduli"
+
+    @pytest.mark.usefixtures("fake_runner")
+    def test_underscore_hostname_names_the_backup(self, tmp_path, home):
+        backend = InitramfsToolsBackend()
+        session = _image(tmp_path, backend)
+        (session.root_mount_path / "etc/hostname").write_text("my_host\n")
+        boot_update.update_image(_options(), session, backend)
+        assert (home / backup.BACKUPS_SUBPATH / "my_host").is_dir()
+
     @pytest.mark.usefixtures("fake_runner")
     def test_path_like_hostname_is_refused_before_any_backup(self, tmp_path, home):
         backend = InitramfsToolsBackend()

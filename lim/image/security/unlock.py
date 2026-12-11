@@ -9,7 +9,7 @@ from lim.core.errors import LimError
 from lim.image.security import hostkeys
 
 RECORDS_SUBPATH = ".config/lim/unlocks"
-HOSTNAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9.-]{0,252}")
+HOSTNAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._-]{0,252}")
 
 
 def records_dir(home: Path | None = None) -> Path:

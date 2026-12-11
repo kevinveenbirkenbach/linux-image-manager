@@ -78,6 +78,7 @@ def _collect(plan: ImagePlan) -> _Answers | None:
     )
     device = _select_target()
     hostname = ui.ask("Hostname for the system:").strip()
+    unlock.record_name(hostname)
     login_user = (
         ui.ask("Login username to create on the system (default pi):").strip()
         or "pi"  # nocheck: clean.default-value -- prompt advertises pi
