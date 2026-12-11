@@ -32,7 +32,7 @@ test-e2e-root:
 	sudo env "PATH=$$PATH" $(PYTEST) -m e2e_root -v
 
 test-tor:
-	$(PYTEST) -m e2e_net -v
+	$(PYTEST) -m "e2e_net and not e2e_vm" -v
 
 test-fuse:
 	$(PYTEST) -m e2e_fuse -v
