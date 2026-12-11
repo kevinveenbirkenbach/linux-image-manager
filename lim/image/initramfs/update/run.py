@@ -86,7 +86,7 @@ def update_image(
     session.copy_resolv_conf()
     try:
         onion = _apply(options, session, backend)
-    except LimError as exc:
+    except Exception as exc:
         backup.restore(backup_dir, session)
         raise LimError(f"Boot update failed ({exc}); restored the backup {backup_dir}.") from exc
     _register(options, backend, root, hostname, onion)

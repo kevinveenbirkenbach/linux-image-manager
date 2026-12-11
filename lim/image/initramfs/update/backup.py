@@ -49,7 +49,21 @@ def create(home: Path, name: str, session: ImageSession) -> Path:
     return backup_dir
 
 
+def _prune(live: Path, saved: Path, top: bool) -> None:
+    if live.is_dir() and not live.is_symlink():
+        if not top and live.is_mount():
+            return
+        for child in live.iterdir():
+            _prune(child, saved / child.name, False)
+        if not saved.is_dir():
+            live.rmdir()
+    elif not (saved.exists() or saved.is_symlink()):
+        live.unlink()
+
+
 def restore(backup_dir: Path, session: ImageSession) -> None:
     ui.warning(f"Restoring the boot side from {backup_dir}...")
     for live, saved in _pairs(backup_dir, session):
+        if live.exists() or live.is_symlink():
+            _prune(live, saved, True)
         _copy(saved, live)

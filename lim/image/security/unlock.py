@@ -1,6 +1,7 @@
 import json
 import os
 import pwd
+import re
 from pathlib import Path
 
 from lim.core import runner, ui
@@ -8,6 +9,7 @@ from lim.core.errors import LimError
 from lim.image.security import hostkeys
 
 RECORDS_SUBPATH = ".config/lim/unlocks"
+HOSTNAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9.-]{0,252}")
 
 
 def records_dir(home: Path | None = None) -> Path:
@@ -15,6 +17,8 @@ def records_dir(home: Path | None = None) -> Path:
 
 
 def record_name(hostname: str) -> str:
+    if hostname and not HOSTNAME.fullmatch(hostname):
+        raise LimError(f"{hostname!r} is no valid hostname; refusing it as a file name.")
     return hostname or "device"  # nocheck: clean.default-value -- an empty /etc/hostname is allowed
 
 

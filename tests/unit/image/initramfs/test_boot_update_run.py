@@ -118,6 +118,44 @@ class TestUpdateImage:
         assert stamp.stat().st_mode & 0o777 == 0o700
         assert (stamp / "boot/initramfs8").read_bytes() == b"old initramfs"
 
+    @pytest.mark.usefixtures("home")
+    def test_failed_rebuild_removes_files_the_update_added(self, tmp_path, fake_runner):
+        backend = InitramfsToolsBackend()
+        session = _image(tmp_path, backend)
+        added = [target for _, target, _ in backend.tor_files(session.root_mount_path)]
+        for target in added:
+            target.unlink()
+        fake_runner.failures.add("update-initramfs")
+        with pytest.raises(LimError, match="restored the backup"):
+            boot_update.update_image(_options(add_tor_unlock=True), session, backend)
+        assert [target for target in added if target.exists()] == []
+
+    @pytest.mark.usefixtures("home", "fake_runner")
+    def test_os_error_during_update_restores_the_backup(self, tmp_path, monkeypatch):
+        backend = InitramfsToolsBackend()
+        session = _image(tmp_path, backend)
+        keys = backend.authorized_keys_path(session.root_mount_path)
+        original = _sha(keys)
+        new_key = tmp_path / "new.pub"
+        new_key.write_text(f"{NEW_KEY}\n")
+
+        def broken(_root):
+            raise OSError("disk full")
+
+        monkeypatch.setattr(backend, "rebuild_initramfs", broken)
+        with pytest.raises(LimError, match="restored the backup"):
+            boot_update.update_image(_options(authorized_keys=(new_key,)), session, backend)
+        assert _sha(keys) == original
+
+    @pytest.mark.usefixtures("fake_runner")
+    def test_path_like_hostname_is_refused_before_any_backup(self, tmp_path, home):
+        backend = InitramfsToolsBackend()
+        session = _image(tmp_path, backend)
+        (session.root_mount_path / "etc/hostname").write_text("../x\n")
+        with pytest.raises(LimError, match="no valid hostname"):
+            boot_update.update_image(_options(), session, backend)
+        assert not (home / backup.BACKUPS_SUBPATH).exists()
+
     @pytest.mark.usefixtures("fake_runner")
     def test_rotate_onion_rewrites_the_record(self, tmp_path, home, monkeypatch):
         backend = InitramfsToolsBackend()
@@ -167,6 +205,13 @@ def _tree_digest(path):
     return {str(entry): _sha(entry) for entry in sorted(path.rglob("*")) if entry.is_file()}
 
 
+def _plugged_device(monkeypatch, mount_folders):
+    monkeypatch.setattr(system, "is_root", lambda: True)
+    monkeypatch.setattr(device_module, "select_unmounted_device", lambda: Device("sda"))
+    monkeypatch.setattr(boot_update.ImageSession, "make_working_folder", lambda _self: None)
+    monkeypatch.setattr(boot_update.ImageSession, "make_mount_folders", mount_folders)
+
+
 class TestRunBootUpdate:
     def test_replace_without_keys_is_refused_before_any_device(self, monkeypatch):
         monkeypatch.setattr(device_module, "select_unmounted_device", lambda: pytest.fail("device"))
@@ -174,10 +219,7 @@ class TestRunBootUpdate:
             boot_update.run_boot_update(_options(replace_authorized_keys=True))
 
     def test_non_luks_root_is_refused_before_decrypting(self, monkeypatch, fake_runner):
-        monkeypatch.setattr(system, "is_root", lambda: True)
-        monkeypatch.setattr(device_module, "select_unmounted_device", lambda: Device("sda"))
-        monkeypatch.setattr(boot_update.ImageSession, "make_working_folder", lambda _self: None)
-        monkeypatch.setattr(boot_update.ImageSession, "make_mount_folders", lambda _self: None)
+        _plugged_device(monkeypatch, lambda _self: None)
         fake_runner.outputs["TYPE"] = "ext4"
         with pytest.raises(LimError, match="not a lim-encrypted image"):
             boot_update.run_boot_update(_options())
@@ -197,10 +239,7 @@ class TestRunBootUpdate:
             session.boot_mount_path = image.boot_mount_path
 
         architectures = []
-        monkeypatch.setattr(system, "is_root", lambda: True)
-        monkeypatch.setattr(device_module, "select_unmounted_device", lambda: Device("sda"))
-        monkeypatch.setattr(boot_update.ImageSession, "make_working_folder", lambda _self: None)
-        monkeypatch.setattr(boot_update.ImageSession, "make_mount_folders", mount_folders)
+        _plugged_device(monkeypatch, mount_folders)
         monkeypatch.setattr(crossarch, "ensure_ready", architectures.append)
         fake_runner.outputs["TYPE"] = "crypto_LUKS"
         before = _tree_digest(tmp_path)
