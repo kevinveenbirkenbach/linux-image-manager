@@ -57,7 +57,7 @@ def _prune(live: Path, saved: Path, top: bool) -> None:
             _prune(child, saved / child.name, False)
         if not saved.is_dir():
             live.rmdir()
-    elif live.is_symlink() or not (saved.exists() or saved.is_symlink()):
+    elif live.is_symlink() or saved.is_symlink() or not saved.exists():
         live.unlink()
 
 

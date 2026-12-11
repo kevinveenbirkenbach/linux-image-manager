@@ -158,6 +158,23 @@ class TestUpdateImage:
             boot_update.update_image(_options(), session, backend)
         assert os.readlink(link) == "moduli"
 
+    @pytest.mark.usefixtures("home", "fake_runner")
+    def test_failed_update_restores_a_symlink_it_replaced(self, tmp_path, monkeypatch):
+        backend = InitramfsToolsBackend()
+        session = _image(tmp_path, backend)
+        link = session.root_mount_path / "etc/ssh/moduli.link"
+        link.symlink_to("moduli")
+
+        def replace_then_fail(_root):
+            link.unlink()
+            link.write_text("regular file\n")
+            raise OSError("rebuild failed")
+
+        monkeypatch.setattr(backend, "rebuild_initramfs", replace_then_fail)
+        with pytest.raises(LimError, match="restored the backup"):
+            boot_update.update_image(_options(), session, backend)
+        assert os.readlink(link) == "moduli"
+
     @pytest.mark.usefixtures("fake_runner")
     def test_underscore_hostname_names_the_backup(self, tmp_path, home):
         backend = InitramfsToolsBackend()
