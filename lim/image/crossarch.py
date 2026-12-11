@@ -22,7 +22,7 @@ _BINFMT_INSTALLERS = {
 
 def _entry_enabled(entry: Path) -> bool:
     try:
-        return "enabled" in entry.read_text()
+        return entry.read_text().splitlines()[:1] == ["enabled"]
     except OSError:
         return False
 

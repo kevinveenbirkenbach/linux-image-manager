@@ -76,3 +76,17 @@ class TestCrossArch:
     def test_auto_enable_without_manager_returns_false(self, monkeypatch):
         monkeypatch.setattr(crossarch.shutil, "which", lambda _tool: None)
         assert crossarch.auto_enable("aarch64") is False
+
+    @pytest.mark.parametrize(
+        ("content", "expected"),
+        [
+            ("enabled\ninterpreter /usr/bin/qemu-aarch64-static\n", True),
+            ("disabled\ninterpreter /usr/bin/qemu-aarch64-static\n", False),
+            ("disabled\ninterpreter /opt/enabled/qemu-aarch64-static\n", False),
+            ("", False),
+        ],
+    )
+    def test_binfmt_entry_status_line_decides(self, tmp_path, content, expected):
+        entry = tmp_path / "qemu-aarch64"
+        entry.write_text(content)
+        assert crossarch._entry_enabled(entry) is expected
