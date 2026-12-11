@@ -62,7 +62,12 @@ def update(spec: QemuSpec, flags: list[str]) -> QemuSpec:
             ["--type", "boot-update", "--auto-confirm", *flags],
             main_path=MAIN_PATH,
             steps=steps,
-            env={"PATH": os.environ["PATH"], "HOME": os.environ["HOME"], "LC_ALL": "C"},
+            env={
+                "PATH": os.environ["PATH"],
+                "HOME": os.environ["HOME"],
+                "LC_ALL": "C",
+                "PYTHONUNBUFFERED": "1",
+            },
             timeout=UPDATE_TIMEOUT,
         )
         if outcome.returncode != 0:
