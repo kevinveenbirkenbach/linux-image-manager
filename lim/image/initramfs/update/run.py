@@ -1,0 +1,150 @@
+import pwd
+import shutil
+from pathlib import Path
+
+from lim.core import device as device_module
+from lim.core import fsutil, system, ui
+from lim.core.errors import LimError
+from lim.image import crossarch
+from lim.image.initramfs import InitramfsBackend, detect_backend, keygen
+from lim.image.initramfs.update import backup, files
+from lim.image.initramfs.update.options import BootUpdateOptions
+from lim.image.security import unlock
+from lim.image.session import ImageSession
+
+
+def _validate(options: BootUpdateOptions) -> None:
+    if options.replace_authorized_keys and not options.authorized_keys:
+        raise LimError("--replace-authorized-keys needs at least one --authorized-key.")
+    for path in options.authorized_keys:
+        if not path.is_file():
+            raise LimError(f"Authorized key {path} does not exist.")
+
+
+def _refresh_tor(options: BootUpdateOptions, backend: InitramfsBackend, root: Path) -> str:
+    installed = files.tor_enabled(backend, root)
+    onion_dir = root / keygen.ONION_STAGING_DIR
+    hostname = onion_dir / "hostname"
+    old = hostname.read_text().strip() if hostname.is_file() else None
+    if options.rotate_onion and onion_dir.exists():
+        fsutil.refuse_symlinks(root, onion_dir)
+        shutil.rmtree(onion_dir)
+    if installed:
+        onion = backend.install_tor_files(root, backend.tor_files(root))
+    else:
+        onion = backend.install_tor_unlock(backend.package_family(), root)
+    if options.rotate_onion:
+        ui.warning(f"Onion address rotated: {old} -> {onion}")
+    return onion
+
+
+def _apply(options: BootUpdateOptions, session: ImageSession, backend: InitramfsBackend) -> str:
+    root = session.root_mount_path
+    onion = ""
+    if options.authorized_keys:
+        files.write_authorized_keys(backend, root, options)
+    if options.add_tor_unlock or files.tor_enabled(backend, root):
+        onion = _refresh_tor(options, backend, root)
+        backend.enable_tor_boot(root, session.boot_mount_path)
+    if options.rotate_host_keys:
+        backend.rotate_host_keys(root)
+    backend.rebuild_initramfs(root)
+    return onion
+
+
+def _identity(options: BootUpdateOptions, record: dict) -> str:
+    if options.authorized_keys and (options.replace_authorized_keys or not record.get("key")):
+        return str(options.authorized_keys[0]).removesuffix(".pub")
+    return record.get("key", "")
+
+
+def _register(
+    options: BootUpdateOptions, backend: InitramfsBackend, root: Path, hostname: str, onion: str
+) -> None:
+    if not (
+        options.add_tor_unlock
+        or options.rotate_onion
+        or options.rotate_host_keys
+        or options.replace_authorized_keys
+    ):
+        return
+    entry = pwd.getpwnam(system.real_user())
+    name = unlock.record_name(hostname)
+    path = unlock.records_dir(Path(entry.pw_dir)) / f"{name}.json"
+    record = unlock.read_record(path) or {}
+    target = onion or record.get("target", "")
+    if not target:
+        ui.warning(f"No unlock target is known for {name}; nothing to record or pin.")
+        return
+    record.update(
+        target=target,
+        key=_identity(options, record),
+        unlock_command=backend.unlock_command(),
+        hostname=hostname,
+    )
+    unlock.store_and_pin(entry, name, record, backend.host_public_keys(root))
+
+
+def _restore(backup_dir: Path, session: ImageSession, failure: BaseException) -> None:
+    try:
+        backup.restore(backup_dir, session)
+    except OSError as exc:
+        raise LimError(
+            f"Boot update failed ({failure!r}) and restoring the backup failed too ({exc}); "
+            f"restore {backup_dir} by hand."
+        ) from failure
+
+
+def update_image(
+    options: BootUpdateOptions, session: ImageSession, backend: InitramfsBackend
+) -> None:
+    root = session.root_mount_path
+    if options.rotate_onion and not (options.add_tor_unlock or files.tor_enabled(backend, root)):
+        raise LimError("--rotate-onion needs Tor unlock; add it with --add-tor-unlock.")
+    hostname_path = root / "etc/hostname"
+    hostname = hostname_path.read_text().strip() if hostname_path.is_file() else ""
+    backup_dir = backup.create(system.real_home(), unlock.record_name(hostname), session)
+    session.mount_chroot_binds()
+    session.copy_resolv_conf()
+    try:
+        onion = _apply(options, session, backend)
+    except BaseException as exc:
+        _restore(backup_dir, session, exc)
+        if not isinstance(exc, Exception):
+            raise
+        raise LimError(f"Boot update failed ({exc}); restored the backup {backup_dir}.") from exc
+    backup.restore_resolver(backup_dir, session)
+    try:
+        _register(options, backend, root, hostname, onion)
+    except OSError as exc:
+        raise LimError(
+            f"Boot side updated, but saving the unlock record or host key pin failed ({exc}); "
+            f"the previous state is kept in {backup_dir}."
+        ) from exc
+    ui.success(f"Boot side updated; the previous state is kept in {backup_dir}.")
+
+
+def run_boot_update(options: BootUpdateOptions) -> None:
+    _validate(options)
+    if not system.is_root():
+        raise LimError("This script must be executed as root!")
+    device = device_module.select_unmounted_device()
+    session = ImageSession(device)
+    try:
+        session.make_working_folder()
+        session.make_mount_folders()
+        if not session.root_is_luks():
+            raise LimError(f"{device.path} is not a lim-encrypted image: its root is no LUKS.")
+        session.decrypt_root()
+        session.mount_partitions()
+        root = session.root_mount_path
+        backend = detect_backend(root)
+        crossarch.ensure_ready(crossarch.image_architecture(root))
+        current = files.report(backend, root, options)
+        if options.check:
+            if not current:
+                raise SystemExit(1)
+            return
+        update_image(options, session, backend)
+    finally:
+        session.destructor()

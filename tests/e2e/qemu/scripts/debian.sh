@@ -7,6 +7,8 @@ set -euo pipefail
 : "${PASSPHRASE:?set PASSPHRASE}"
 : "${SSH_PUBKEY:?set SSH_PUBKEY}"
 : "${ARCH:?set ARCH to x86_64 or aarch64}"
+: "${PARTITIONED:?set PARTITIONED to 1 for a boot partition before the LUKS root, else 0}"
+: "${STALE_TORRC:?set STALE_TORRC to 1 to bake an empty initramfs torrc, else 0}"
 SUITE="${DEBIAN_SUITE:-stable}"  # nocheck: clean.default-value -- optional manual override; the harness never sets it
 MIRROR="${DEBIAN_MIRROR:-http://deb.debian.org/debian}"  # nocheck: clean.default-value -- optional manual override; the harness never sets it
 DEBIAN_KEYRING=/usr/share/keyrings/debian-archive-keyring.gpg
@@ -16,7 +18,9 @@ DEBIAN_CHROOT_PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 ROOTFS="$WORK_DIR/rootfs"
 IMAGE="$WORK_DIR/image.raw"
 HOOK_SRC="$REPO_ROOT/lim/configuration/initramfs-tools"
+BOOT_PARTITION_TABLE="$(dirname "${BASH_SOURCE[0]}")/boot-partition.sfdisk"
 LOOP=""
+LUKS_DEV=""
 
 # shellcheck source=tests/e2e/qemu/scripts/steps.sh
 source "$(dirname "${BASH_SOURCE[0]}")/steps.sh"
@@ -79,9 +83,18 @@ done
 
 banner "creating the LUKS image (UUID must exist before update-initramfs)"
 truncate -s 6G "$IMAGE"
-LOOP="$(losetup -f --show "$IMAGE")"
-luks_format_image "$LOOP" "$PASSPHRASE"
-LUKS_UUID="$(cryptsetup luksUUID "$LOOP")"
+if [ "$PARTITIONED" = 1 ]; then
+  sfdisk -q "$IMAGE" < "$BOOT_PARTITION_TABLE"
+  LOOP="$(losetup -f --show --partscan "$IMAGE")"
+  mkfs.vfat "${LOOP}p1"
+  LUKS_DEV="${LOOP}p2"
+  install -d "$ROOTFS/boot/firmware"
+else
+  LOOP="$(losetup -f --show "$IMAGE")"
+  LUKS_DEV="$LOOP"
+fi
+luks_format_image "$LUKS_DEV" "$PASSPHRASE"
+LUKS_UUID="$(cryptsetup luksUUID "$LUKS_DEV")"
 
 banner "configuring crypttab / fstab / networking"
 echo "$MAPPER_NAME UUID=$LUKS_UUID none luks,initramfs" > "$ROOTFS/etc/crypttab"
@@ -98,6 +111,10 @@ install -D -m0755 "$HOOK_SRC/premount" "$ROOTFS/etc/initramfs-tools/scripts/init
 install -D -m0755 "$HOOK_SRC/bottom"   "$ROOTFS/etc/initramfs-tools/scripts/init-bottom/tor"
 install -D -m0644 "$HOOK_SRC/torrc"        "$ROOTFS/etc/tor/initramfs-torrc"
 append_test_network_conf "$ROOTFS/etc/tor/initramfs-torrc" "${TOR_TEST_NETWORK_CONF:-}"
+if [ "$STALE_TORRC" = 1 ]; then
+  banner "emptying the initramfs torrc so only a boot-update can bring the onion up"
+  : > "$ROOTFS/etc/tor/initramfs-torrc"
+fi
 
 generate_onion_keys "$ROOTFS/etc/tor/initramfs-onion" "$WORK_DIR"
 ONION_ADDRESS="$(cat "$ROOTFS/etc/tor/initramfs-onion/hostname")"
@@ -120,7 +137,7 @@ banner "unbinding chroot filesystems"
 for m in dev/pts dev proc sys; do umount -l "$ROOTFS/$m"; done
 rm -f "$QEMU_USER_IN_ROOTFS"
 
-open_luks_volume "$LOOP" "$MAPPER_NAME" "$PASSPHRASE"
+open_luks_volume "$LUKS_DEV" "$MAPPER_NAME" "$PASSPHRASE"
 copy_rootfs_into_volume "$ROOTFS" "$WORK_DIR/mnt" "$MAPPER_NAME"
 close_image_volume "$WORK_DIR/mnt" "$MAPPER_NAME" "$LOOP"
 LOOP=""

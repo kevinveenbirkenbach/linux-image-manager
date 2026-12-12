@@ -4,7 +4,8 @@ from pathlib import Path
 import pytest
 
 from lim import config as lim_config
-from tests.e2e.qemu import boot_unlock, config, harness, tor_net
+from tests.e2e.qemu import config, harness, tor_net
+from tests.e2e.qemu.boot import unlock as boot_unlock
 from tests.e2e.qemu.config import QemuSpec
 
 

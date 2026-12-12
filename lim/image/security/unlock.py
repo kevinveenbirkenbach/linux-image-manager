@@ -1,5 +1,7 @@
 import json
 import os
+import pwd
+import re
 from pathlib import Path
 
 from lim.core import runner, ui
@@ -7,10 +9,17 @@ from lim.core.errors import LimError
 from lim.image.security import hostkeys
 
 RECORDS_SUBPATH = ".config/lim/unlocks"
+HOSTNAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._-]{0,252}")
 
 
 def records_dir(home: Path | None = None) -> Path:
     return (home or Path.home()) / RECORDS_SUBPATH
+
+
+def record_name(hostname: str) -> str:
+    if hostname and not HOSTNAME.fullmatch(hostname):
+        raise LimError(f"{hostname!r} is no valid hostname; refusing it as a file name.")
+    return hostname or "device"  # nocheck: clean.default-value -- an empty /etc/hostname is allowed
 
 
 def build_unlock_argv(target: str, key: str, unlock_command: str, alias: str) -> list[str]:
@@ -47,7 +56,36 @@ def save_record(home: Path, uid: int, gid: int, name: str, record: dict) -> None
         pass
 
 
-def _read_record(path: Path) -> dict | None:
+def _save(entry: pwd.struct_passwd, name: str, record: dict) -> None:
+    save_record(Path(entry.pw_dir), entry.pw_uid, entry.pw_gid, name, record)
+    ui.info("Saved unlock target; run later with: lim --type remote-unlock")
+
+
+def _pin(entry: pwd.struct_passwd, name: str, record: dict, host_keys: list[str]) -> None:
+    if not host_keys:
+        ui.warning("No initramfs host key found; the first unlock asks to confirm it.")
+        return
+    alias = hostkeys.pin(entry, name, record["target"], record["key"], host_keys)
+    ui.info(f"Pinned the initramfs host key as {alias} in ~/{hostkeys.SSH_CONFIG_SUBPATH}.")
+
+
+def save_and_pin(entry: pwd.struct_passwd, name: str, record: dict, host_keys: list[str]) -> None:
+    try:
+        _save(entry, name, record)
+    except OSError as exc:
+        ui.warning(f"Could not save unlock record: {exc}")
+    try:
+        _pin(entry, name, record, host_keys)
+    except OSError as exc:
+        ui.warning(f"Could not pin the initramfs host key: {exc}")
+
+
+def store_and_pin(entry: pwd.struct_passwd, name: str, record: dict, host_keys: list[str]) -> None:
+    _save(entry, name, record)
+    _pin(entry, name, record, host_keys)
+
+
+def read_record(path: Path) -> dict | None:
     try:
         return json.loads(path.read_text())
     except (OSError, ValueError):
@@ -58,7 +96,7 @@ def _load_records() -> list[tuple[str, dict]]:
     directory = records_dir()
     if not directory.is_dir():
         return []
-    loaded = ((path.stem, _read_record(path)) for path in sorted(directory.glob("*.json")))
+    loaded = ((path.stem, read_record(path)) for path in sorted(directory.glob("*.json")))
     return [(name, record) for name, record in loaded if record is not None]
 
 

@@ -1,9 +1,13 @@
+import io
+import sys
+
 import pytest
 
 from lim import catalog, cli
 from lim.cli import Command
 from lim.core import system
 from lim.core.errors import LimError
+from lim.image.initramfs.update.options import BootUpdateOptions
 
 
 @pytest.fixture(autouse=True)
@@ -20,6 +24,17 @@ def test_every_command_dispatches_to_its_function(monkeypatch):
     )
     cli.main(["--type", "lock", "--auto-confirm"])
     assert executed == ["lock"]
+
+
+def test_output_reaches_a_pipe_before_the_command_runs(monkeypatch):
+    raw = io.BytesIO()
+    monkeypatch.setattr(sys, "stdout", io.TextIOWrapper(raw, encoding="utf-8"))
+    written = []
+    monkeypatch.setitem(
+        cli.COMMANDS, "lock", Command(lambda: written.append(raw.getvalue()), "d", needs_root=False)
+    )
+    cli.main(["--type", "lock", "--auto-confirm"])
+    assert b"Selected command: lock" in written[0]
 
 
 def test_needs_root_command_requests_root(monkeypatch):
@@ -88,3 +103,27 @@ def test_all_registered_commands_have_descriptions():
     for name, command in cli.COMMANDS.items():
         assert command.description, name
         assert callable(command.func), name
+
+
+def test_boot_update_receives_its_options(monkeypatch, tmp_path):
+    seen = []
+    monkeypatch.setitem(cli.COMMANDS, "boot-update", Command(seen.append, "d", needs_root=False))
+    key = tmp_path / "k.pub"
+    cli.main(["--type", "boot-update", "--auto-confirm", "--check", "--authorized-key", str(key)])
+    assert seen == [
+        BootUpdateOptions(
+            check=True,
+            add_tor_unlock=False,
+            authorized_keys=(key,),
+            replace_authorized_keys=False,
+            rotate_onion=False,
+            rotate_host_keys=False,
+        )
+    ]
+
+
+def test_boot_update_flags_need_the_boot_update_type(monkeypatch):
+    monkeypatch.setitem(cli.COMMANDS, "lock", Command(lambda: None, "d", needs_root=False))
+    with pytest.raises(SystemExit) as excinfo:
+        cli.main(["--type", "lock", "--auto-confirm", "--rotate-onion"])
+    assert excinfo.value.code == 2

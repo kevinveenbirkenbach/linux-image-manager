@@ -78,6 +78,7 @@ def _collect(plan: ImagePlan) -> _Answers | None:
     )
     device = _select_target()
     hostname = ui.ask("Hostname for the system:").strip()
+    unlock.record_name(hostname)
     login_user = (
         ui.ask("Login username to create on the system (default pi):").strip()
         or "pi"  # nocheck: clean.default-value -- prompt advertises pi
@@ -117,52 +118,28 @@ def _configure_login_user(session: ImageSession, user: str, password: str, pubke
     )
 
 
-def _record_name(hostname: str) -> str:
-    return hostname or "device"  # nocheck: clean.default-value -- an empty /etc/hostname is allowed
-
-
-def _pin_host_keys(
-    entry: pwd.struct_passwd, name: str, target: str, private_key: str, host_keys: list[str]
-) -> None:
-    if not host_keys:
-        ui.warning("No initramfs host key found; the first unlock asks to confirm it.")
-        return
-    try:
-        alias = hostkeys.pin(entry, name, target, private_key, host_keys)
-    except OSError as exc:
-        ui.warning(f"Could not pin the initramfs host key: {exc}")
-        return
-    ui.info(f"Pinned the initramfs host key as {alias} in ~/{hostkeys.SSH_CONFIG_SUBPATH}.")
-
-
 def _save_unlock_record(
     plan: ImagePlan, answers: _Answers, hostname: str, onion: str | None, host_keys: list[str]
 ) -> None:
     if not onion:
         return
-    name = _record_name(hostname)
+    name = unlock.record_name(hostname)
     private_key = str(answers.pubkey).removesuffix(".pub")
-    unlock_command = "" if plan.distribution in ("arch", "manjaro") else "cryptroot-unlock"
+    unlock_command = get_backend(plan.distribution).unlock_command()
     record = {
         "target": onion,
         "key": private_key,
         "unlock_command": unlock_command,
         "hostname": hostname,
     }
-    entry = pwd.getpwnam(answers.host_user)
-    try:
-        unlock.save_record(Path(entry.pw_dir), entry.pw_uid, entry.pw_gid, name, record)
-        ui.info("Saved unlock target; run later with: lim --type remote-unlock")
-    except OSError as exc:
-        ui.warning(f"Could not save unlock record: {exc}")
-    _pin_host_keys(entry, name, onion, private_key, host_keys)
+    unlock.save_and_pin(pwd.getpwnam(answers.host_user), name, record, host_keys)
 
 
 def _print_summary(answers: _Answers, hostname: str, onion: str | None) -> None:
     ui.success("Encrypted Linux image is ready.")
     ui.info(f"Target device : {answers.device.path}  (hostname: {hostname})")
     if onion:
-        alias = hostkeys.host_key_alias(_record_name(hostname))
+        alias = hostkeys.host_key_alias(unlock.record_name(hostname))
         ui.info(f"Onion address : {onion}")
         ui.info(f"Unlock later  : lim --type remote-unlock   (or: torsocks ssh {alias})")
     ui.info(f"After unlock, log in: ssh {answers.login_user}@<the box>")

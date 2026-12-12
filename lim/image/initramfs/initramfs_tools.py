@@ -1,16 +1,17 @@
 import re
 from pathlib import Path
 
-from lim import config, packages
+from lim import config
 from lim.core import fsutil, runner, ui
 from lim.core.errors import LimError
 from lim.image.initramfs import keygen
 from lim.image.initramfs.base import InitramfsBackend
 from lim.image.plan import ImagePlan
-from lim.image.session import ImageSession, chroot_run, install_packages
+from lim.image.session import ImageSession, chroot_run
 
 _NTP_SERVER_IP = "162.159.200.123"
 _DROPBEAR_KEY_DIRS = ("etc/dropbear/initramfs", "etc/dropbear-initramfs")
+_DROPBEAR_KEY_KINDS = ("ed25519", "ecdsa", "rsa")
 INITRAMFS_CONF_PATH = "etc/initramfs-tools/initramfs.conf"
 INITRAMFS_UMASK_LINE = "UMASK=0077"
 
@@ -19,37 +20,71 @@ class InitramfsToolsBackend(InitramfsBackend):
     def luks_package_collection(self) -> str:
         return "server/luks-debian"
 
+    def authorized_keys_path(self, root: Path) -> Path:
+        return root / "etc/dropbear/initramfs/authorized_keys"
+
     def install_authorized_key(self, root: Path, authorized_keys: Path) -> None:
-        target = root / "etc/dropbear/initramfs/authorized_keys"
+        target = self.authorized_keys_path(root)
         ui.info(f"Adding {authorized_keys} to {target}...")
         runner.run(
             ["install", "-D", "-m", "0600", str(authorized_keys), str(target)],
             sudo=True,
         )
 
-    def install_tor_unlock(self, plan: ImagePlan, root: Path) -> str:
-        ui.info("Setting up remote unlock via Tor onion service (initramfs-tools)...")
-        install_packages(
-            plan.distribution, root, " ".join(packages.get_packages("server/tor-debian"))
-        )
+    def tor_files(self, root: Path) -> tuple[tuple[Path, Path, str], ...]:
         source_dir = config.CONFIGURATION_PATH / "initramfs-tools"
-        return self.install_tor_files(
-            root,
+        return (
+            (source_dir / "hook", root / "etc/initramfs-tools/hooks/tor", "0755"),
             (
-                (source_dir / "hook", root / "etc/initramfs-tools/hooks/tor", "0755"),
-                (
-                    source_dir / "premount",
-                    root / "etc/initramfs-tools/scripts/init-premount/tor",
-                    "0755",
-                ),
-                (
-                    source_dir / "bottom",
-                    root / "etc/initramfs-tools/scripts/init-bottom/tor",
-                    "0755",
-                ),
-                (source_dir / "torrc", root / keygen.TORRC_STAGING_PATH, "0644"),
+                source_dir / "premount",
+                root / "etc/initramfs-tools/scripts/init-premount/tor",
+                "0755",
             ),
+            (
+                source_dir / "bottom",
+                root / "etc/initramfs-tools/scripts/init-bottom/tor",
+                "0755",
+            ),
+            (source_dir / "torrc", root / keygen.TORRC_STAGING_PATH, "0644"),
         )
+
+    def tor_package_collection(self) -> str:
+        return "server/tor-debian"
+
+    def enable_tor_boot(self, _root: Path, boot: Path) -> None:
+        cmdline_txt = boot / "cmdline.txt"
+        fsutil.refuse_symlinks(boot, cmdline_txt)
+        if not cmdline_txt.is_file():
+            ui.warning(
+                f"No {cmdline_txt}; add tor_ntp={_NTP_SERVER_IP} to the kernel command line."
+            )
+            return
+        text = cmdline_txt.read_text().strip()
+        if "tor_ntp=" in text:
+            return
+        ui.info(f"Adding tor_ntp to {cmdline_txt}...")
+        cmdline_txt.write_text(f"{text} tor_ntp={_NTP_SERVER_IP}\n")
+
+    def rebuild_initramfs(self, root: Path) -> None:
+        ui.info("Rebuilding the Debian initramfs (update-initramfs)...")
+        chroot_run(root, ["update-initramfs", "-u", "-k", "all"])
+
+    def rotate_host_keys(self, root: Path) -> None:
+        key_dirs = [root / key_dir for key_dir in _DROPBEAR_KEY_DIRS if (root / key_dir).is_dir()]
+        if not key_dirs:
+            raise LimError(f"No dropbear initramfs key directory in {root}.")
+        for key_dir in key_dirs:
+            for kind in _DROPBEAR_KEY_KINDS:
+                key = key_dir / f"dropbear_{kind}_host_key"
+                fsutil.refuse_symlinks(root, key)
+                key.unlink(missing_ok=True)
+                chroot_run(root, ["dropbearkey", "-t", kind, "-f", f"/{key.relative_to(root)}"])
+
+    def package_family(self) -> str:
+        return "raspios"
+
+    def unlock_command(self) -> str:
+        return "cryptroot-unlock"
 
     def register_encrypted_root(self, plan: ImagePlan, session: ImageSession, root: Path) -> None:
         fstab_path = root / "etc/fstab"
@@ -102,7 +137,7 @@ class InitramfsToolsBackend(InitramfsBackend):
         key_paths = [
             f"{key_dir}/dropbear_{kind}_host_key"
             for key_dir in _DROPBEAR_KEY_DIRS
-            for kind in ("ed25519", "ecdsa", "rsa")
+            for kind in _DROPBEAR_KEY_KINDS
         ]
         printed = [
             runner.output(["chroot", str(root), "dropbearkey", "-y", "-f", f"/{path}"], sudo=True)

@@ -1,7 +1,9 @@
+import re
 from pathlib import Path
 
-from lim import catalog, config, packages
+from lim import catalog, config
 from lim.core import fsutil, runner, ui
+from lim.core.errors import LimError
 from lim.image import session as image_session
 from lim.image.initramfs import keygen
 from lim.image.initramfs.base import InitramfsBackend
@@ -11,32 +13,75 @@ MKINITCPIO_HOOKS_PREFIX = (
     "base udev autodetect microcode modconf kms keyboard keymap consolefont block"
 )
 MKINITCPIO_HOOKS_SUFFIX = "filesystems fsck"
+MKINITCPIO_CONF_PATH = "etc/mkinitcpio.conf"
 DROPBEAR_KEY_TYPES = ("ecdsa", "rsa")
+_ACTIVE_HOOKS = re.compile(r"^[ \t]*HOOKS=\(([^)]*)\)", re.MULTILINE)
+_DROPBEAR_TOKEN = re.compile(r"(?<!\S)dropbear(?!\S)")
 
 
 class MkinitcpioBackend(InitramfsBackend):
     def luks_package_collection(self) -> str:
         return "server/luks"
 
-    def install_authorized_key(self, root: Path, authorized_keys: Path) -> None:
-        dropbear_root_key_path = root / "etc/dropbear/root_key"
-        ui.info(f"Adding {authorized_keys} to dropbear...")
-        runner.run(["cp", "-v", str(authorized_keys), str(dropbear_root_key_path)], sudo=True)
+    def authorized_keys_path(self, root: Path) -> Path:
+        return root / "etc/dropbear/root_key"
 
-    def install_tor_unlock(self, plan: ImagePlan, root: Path) -> str:
-        ui.info("Setting up remote unlock via Tor onion service...")
-        image_session.install_packages(
-            plan.distribution, root, " ".join(packages.get_packages("server/tor"))
+    def install_authorized_key(self, root: Path, authorized_keys: Path) -> None:
+        ui.info(f"Adding {authorized_keys} to dropbear...")
+        runner.run(
+            ["cp", "-v", str(authorized_keys), str(self.authorized_keys_path(root))], sudo=True
         )
+
+    def tor_package_collection(self) -> str:
+        return "server/tor"
+
+    def tor_files(self, root: Path) -> tuple[tuple[Path, Path, str], ...]:
         source_dir = config.CONFIGURATION_PATH / "initcpio"
-        return self.install_tor_files(
-            root,
-            (
-                (source_dir / "install", root / "etc/initcpio/install/tor", "0644"),
-                (source_dir / "hook", root / "etc/initcpio/hooks/tor", "0644"),
-                (source_dir / "torrc", root / keygen.TORRC_STAGING_PATH, "0644"),
-            ),
+        return (
+            (source_dir / "install", root / "etc/initcpio/install/tor", "0644"),
+            (source_dir / "hook", root / "etc/initcpio/hooks/tor", "0644"),
+            (source_dir / "torrc", root / keygen.TORRC_STAGING_PATH, "0644"),
         )
+
+    def enable_tor_boot(self, root: Path, _boot: Path) -> None:
+        mkinitcpio_path = root / MKINITCPIO_CONF_PATH
+        fsutil.refuse_symlinks(root, mkinitcpio_path)
+        text = mkinitcpio_path.read_text()
+        hooks = list(_ACTIVE_HOOKS.finditer(text))
+        if not hooks:
+            raise LimError(f"No active HOOKS array in {mkinitcpio_path}.")
+        array = hooks[-1]
+        tokens = array.group(1).split()
+        if "tor" in tokens:
+            return
+        dropbear = _DROPBEAR_TOKEN.search(array.group(1))
+        if dropbear is None:
+            raise LimError(f"The active HOOKS array in {mkinitcpio_path} has no dropbear hook.")
+        ui.info(f"Adding the tor hook to {mkinitcpio_path}...")
+        position = array.start(1) + dropbear.start()
+        mkinitcpio_path.write_text(f"{text[:position]}tor {text[position:]}")
+
+    def rebuild_initramfs(self, root: Path) -> None:
+        ui.info("Rebuilding mkinitcpio...")
+        image_session.chroot_run(root, ["mkinitcpio", "-vP"])
+
+    def rotate_host_keys(self, root: Path) -> None:
+        ui.warning(
+            "mkinitcpio's dropbear reuses the OpenSSH host keys: rotating them changes the "
+            "host key of the booted system too; re-pin it on every client."
+        )
+        for kind in DROPBEAR_KEY_TYPES:
+            for suffix in ("", ".pub"):
+                key = root / f"etc/ssh/ssh_host_{kind}_key{suffix}"
+                fsutil.refuse_symlinks(root, key)
+                key.unlink(missing_ok=True)
+        image_session.chroot_run(root, ["ssh-keygen", "-A"])
+
+    def package_family(self) -> str:
+        return "arch"
+
+    def unlock_command(self) -> str:
+        return ""
 
     def register_encrypted_root(
         self, plan: ImagePlan, session: image_session.ImageSession, root: Path
@@ -57,7 +102,7 @@ class MkinitcpioBackend(InitramfsBackend):
         ui.info(f"Content of {crypttab_path}:{crypttab_path.read_text()}")
 
     def configure_initramfs(self, plan: ImagePlan, root: Path) -> None:
-        mkinitcpio_path = root / "etc/mkinitcpio.conf"
+        mkinitcpio_path = root / MKINITCPIO_CONF_PATH
         ui.info(f"Configuring {mkinitcpio_path}...")
         additional_modules = catalog.mkinitcpio_modules_by_rpi().get(plan.raspberry_pi_version)
         if additional_modules is None:

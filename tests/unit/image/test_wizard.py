@@ -199,6 +199,17 @@ class TestWizardSteps:
         assert wizard._select_target().name == "sda"
 
 
+def test_path_like_hostname_is_refused_at_its_prompt(answers, monkeypatch):
+    monkeypatch.setattr(wizard, "_intro", lambda: None)
+    monkeypatch.setattr(wizard.ui, "confirm", lambda _question: True)
+    monkeypatch.setattr(wizard.choosers, "choose_linux_image", lambda _plan: None)
+    monkeypatch.setattr(wizard.verify, "confirm_unverified", lambda _plan: None)
+    monkeypatch.setattr(wizard, "_select_target", lambda: Device("sda"))
+    answers("../x")
+    with pytest.raises(LimError, match="no valid hostname"):
+        wizard._collect(ImagePlan())
+
+
 class TestCliRegistration:
     def test_guided_command_registered(self):
         command = cli.COMMANDS["guided"]

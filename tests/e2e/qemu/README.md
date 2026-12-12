@@ -53,7 +53,7 @@ with `--no-e2e-skips`, so a skip fails there). The cells CI runs:
 | Arch build in a container | `scripts/arch-container.sh` | privileged Docker container |
 | Build encrypted image (Debian) | `scripts/debian.sh` | **root** (debootstrap, loop, cryptsetup, chroot) |
 | Tor network | `tor_net.py` | rootless |
-| Boot + unlock | `boot_unlock.py` | rootless (QEMU user-mode net) |
+| Boot + unlock | `boot/unlock.py` | rootless (QEMU user-mode net) |
 | Orchestration | `harness.py` | mixed (uses `sudo` for the build only) |
 | Pure command builders | `config.py`, `builder.py`, `timing.py` | none (unit-tested offline) |
 | Shared build steps | `scripts/steps.sh` | sourced by both build scripts |

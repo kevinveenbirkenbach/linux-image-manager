@@ -82,3 +82,17 @@ def test_is_mounted(fake_runner):
     assert device.is_mounted("/dev/sda1")
     assert device.is_mounted("/media/x")
     assert not device.is_mounted("/dev/sdb")
+
+
+def test_device_with_a_mounted_mapper_child_is_refused(fake_runner, monkeypatch):
+    monkeypatch.setattr(device, "select_device", lambda: Device("sda"))
+    fake_runner.outputs["mount"] = "/dev/mapper/root on /mnt type ext4 (rw)"
+    fake_runner.outputs["lsblk -nr -o MOUNTPOINT /dev/sda"] = "\n\n/mnt\n"
+    with pytest.raises(LimError, match="allready mounted"):
+        device.select_unmounted_device()
+
+
+def test_device_without_mounts_is_selected(fake_runner, monkeypatch):
+    monkeypatch.setattr(device, "select_device", lambda: Device("sda"))
+    fake_runner.outputs["lsblk -nr -o MOUNTPOINT /dev/sda"] = "\n\n\n"
+    assert device.select_unmounted_device().path == "/dev/sda"
