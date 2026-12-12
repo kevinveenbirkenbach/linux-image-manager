@@ -1,3 +1,6 @@
+import io
+import sys
+
 import pytest
 
 from lim import catalog, cli
@@ -21,6 +24,17 @@ def test_every_command_dispatches_to_its_function(monkeypatch):
     )
     cli.main(["--type", "lock", "--auto-confirm"])
     assert executed == ["lock"]
+
+
+def test_output_reaches_a_pipe_before_the_command_runs(monkeypatch):
+    raw = io.BytesIO()
+    monkeypatch.setattr(sys, "stdout", io.TextIOWrapper(raw, encoding="utf-8"))
+    written = []
+    monkeypatch.setitem(
+        cli.COMMANDS, "lock", Command(lambda: written.append(raw.getvalue()), "d", needs_root=False)
+    )
+    cli.main(["--type", "lock", "--auto-confirm"])
+    assert b"Selected command: lock" in written[0]
 
 
 def test_needs_root_command_requests_root(monkeypatch):
