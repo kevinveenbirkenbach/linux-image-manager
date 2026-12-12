@@ -56,27 +56,33 @@ def save_record(home: Path, uid: int, gid: int, name: str, record: dict) -> None
         pass
 
 
-def _pin_host_keys(
-    entry: pwd.struct_passwd, name: str, target: str, private_key: str, host_keys: list[str]
-) -> None:
+def _save(entry: pwd.struct_passwd, name: str, record: dict) -> None:
+    save_record(Path(entry.pw_dir), entry.pw_uid, entry.pw_gid, name, record)
+    ui.info("Saved unlock target; run later with: lim --type remote-unlock")
+
+
+def _pin(entry: pwd.struct_passwd, name: str, record: dict, host_keys: list[str]) -> None:
     if not host_keys:
         ui.warning("No initramfs host key found; the first unlock asks to confirm it.")
         return
-    try:
-        alias = hostkeys.pin(entry, name, target, private_key, host_keys)
-    except OSError as exc:
-        ui.warning(f"Could not pin the initramfs host key: {exc}")
-        return
+    alias = hostkeys.pin(entry, name, record["target"], record["key"], host_keys)
     ui.info(f"Pinned the initramfs host key as {alias} in ~/{hostkeys.SSH_CONFIG_SUBPATH}.")
 
 
 def save_and_pin(entry: pwd.struct_passwd, name: str, record: dict, host_keys: list[str]) -> None:
     try:
-        save_record(Path(entry.pw_dir), entry.pw_uid, entry.pw_gid, name, record)
-        ui.info("Saved unlock target; run later with: lim --type remote-unlock")
+        _save(entry, name, record)
     except OSError as exc:
         ui.warning(f"Could not save unlock record: {exc}")
-    _pin_host_keys(entry, name, record["target"], record["key"], host_keys)
+    try:
+        _pin(entry, name, record, host_keys)
+    except OSError as exc:
+        ui.warning(f"Could not pin the initramfs host key: {exc}")
+
+
+def store_and_pin(entry: pwd.struct_passwd, name: str, record: dict, host_keys: list[str]) -> None:
+    _save(entry, name, record)
+    _pin(entry, name, record, host_keys)
 
 
 def read_record(path: Path) -> dict | None:

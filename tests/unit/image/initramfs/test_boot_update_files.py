@@ -171,6 +171,26 @@ class TestBackendBootSteps:
         generated = [cmd[cmd.index("dropbearkey") + 2] for cmd in fake_runner.find("dropbearkey")]
         assert generated == ["ed25519", "ecdsa", "rsa"]
 
+    def test_mkinitcpio_reads_only_the_active_hooks_array(self, tmp_path):
+        (tmp_path / "etc").mkdir()
+        conf = tmp_path / "etc/mkinitcpio.conf"
+        conf.write_text("# HOOKS=(netconf tor dropbear encryptssh)\nHOOKS=(netconf\tdropbear)\n")
+        MkinitcpioBackend().enable_tor_boot(tmp_path, tmp_path)
+        assert conf.read_text().splitlines()[1] == "HOOKS=(netconf\ttor dropbear)"
+
+    def test_mkinitcpio_without_a_dropbear_hook_is_refused(self, tmp_path):
+        (tmp_path / "etc").mkdir()
+        (tmp_path / "etc/mkinitcpio.conf").write_text("HOOKS=(base udev filesystems)\n")
+        with pytest.raises(LimError, match="no dropbear hook"):
+            MkinitcpioBackend().enable_tor_boot(tmp_path, tmp_path)
+
+    def test_initramfs_tools_rotation_renews_both_key_directories(self, tmp_path, fake_runner):
+        for key_dir in ("etc/dropbear/initramfs", "etc/dropbear-initramfs"):
+            (tmp_path / key_dir).mkdir(parents=True)
+        InitramfsToolsBackend().rotate_host_keys(tmp_path)
+        assert len(fake_runner.find("dropbearkey", "/etc/dropbear/initramfs/")) == 3
+        assert len(fake_runner.find("dropbearkey", "/etc/dropbear-initramfs/")) == 3
+
     def test_initramfs_tools_rotation_needs_a_key_directory(self, tmp_path):
         with pytest.raises(LimError, match="No dropbear initramfs key directory"):
             InitramfsToolsBackend().rotate_host_keys(tmp_path)

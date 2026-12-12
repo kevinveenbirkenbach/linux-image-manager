@@ -16,6 +16,7 @@ from lim.image.initramfs.update import run as boot_update
 from lim.image.security import hostkeys, unlock
 from tests.unit.image.initramfs.boot_update_image import (
     HOST_KEY,
+    NEW_KEY,
     build_image,
     digest,
     make_options,
@@ -69,6 +70,45 @@ class TestUpdateImage:
         assert record["target"] == "fresh.onion"
         assert record["key"] == "/k"
         assert record["unlock_command"] == "cryptroot-unlock"
+
+    @pytest.mark.usefixtures("fake_runner")
+    def test_replacing_keys_saves_the_new_identity(self, tmp_path, home, monkeypatch):
+        backend = InitramfsToolsBackend()
+        session = build_image(tmp_path, backend)
+        unlock.save_record(
+            home, os.getuid(), os.getgid(), "pi", {"target": "keep.onion", "key": "/home/op/old"}
+        )
+        new_key = tmp_path / "new.pub"
+        new_key.write_text(f"{NEW_KEY}\n")
+        stub_new_onion(monkeypatch, "unused.onion")
+        options = make_options(authorized_keys=(new_key,), replace_authorized_keys=True)
+        boot_update.update_image(options, session, backend)
+        record = json.loads((unlock.records_dir(home) / "pi.json").read_text())
+        assert record["key"] == str(tmp_path / "new")
+
+    @pytest.mark.usefixtures("fake_runner")
+    def test_failed_pin_is_reported_as_an_error(self, tmp_path, home, monkeypatch):
+        backend = InitramfsToolsBackend()
+        session = build_image(tmp_path, backend)
+        unlock.save_record(
+            home, os.getuid(), os.getgid(), "pi", {"target": "keep.onion", "key": "/k"}
+        )
+        stub_new_onion(monkeypatch, "fresh.onion")
+        monkeypatch.setattr(backend, "host_public_keys", lambda _root: [HOST_KEY])
+
+        def unwritable(*_args):
+            raise OSError("read-only home")
+
+        monkeypatch.setattr(hostkeys, "pin", unwritable)
+        with pytest.raises(LimError, match="host key pin failed"):
+            boot_update.update_image(make_options(rotate_onion=True), session, backend)
+
+    @pytest.mark.usefixtures("home")
+    def test_refresh_leaves_the_installed_tor_packages_alone(self, tmp_path, fake_runner):
+        backend = InitramfsToolsBackend()
+        session = build_image(tmp_path, backend)
+        boot_update.update_image(make_options(), session, backend)
+        assert fake_runner.find("apt-get") == []
 
     @pytest.mark.usefixtures("fake_runner")
     def test_rotate_onion_without_tor_is_refused(self, tmp_path, home):

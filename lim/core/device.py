@@ -118,9 +118,14 @@ def is_mounted(path_fragment: str) -> bool:
     return any(path_fragment in line for line in mounts.splitlines())
 
 
+def has_mounts(device_path: str) -> bool:
+    tree = runner.output(["lsblk", "-nr", "-o", "MOUNTPOINT", device_path], check=False)
+    return any(line.strip() for line in tree.splitlines())
+
+
 def select_unmounted_device() -> Device:
     device = select_device()
-    if is_mounted(device.path):
+    if is_mounted(device.path) or has_mounts(device.path):
         raise LimError(
             f'Device {device.path} is allready mounted. Umount with "umount {device.path}*".'
         )

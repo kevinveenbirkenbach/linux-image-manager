@@ -7,12 +7,14 @@ from lim.core import ui
 from lim.image.session import ImageSession
 
 BACKUPS_SUBPATH = ".local/share/lim/boot-backups"
+RESOLVER_PATH = "etc/resolv.conf"
 ROOT_PATHS = (
     "etc/dropbear",
     "etc/dropbear-initramfs",
     "etc/initcpio",
     "etc/initramfs-tools",
     "etc/mkinitcpio.conf",
+    RESOLVER_PATH,
     "etc/ssh",
     "etc/tor",
 )
@@ -59,6 +61,13 @@ def _prune(live: Path, saved: Path, *, top: bool) -> None:
             live.rmdir()
     elif live.is_symlink() or saved.is_symlink() or not saved.exists():
         live.unlink()
+
+
+def restore_resolver(backup_dir: Path, session: ImageSession) -> None:
+    live = session.root_mount_path / RESOLVER_PATH
+    if live.exists() or live.is_symlink():
+        live.unlink()
+    _copy(backup_dir / "root" / RESOLVER_PATH, live)
 
 
 def restore(backup_dir: Path, session: ImageSession) -> None:

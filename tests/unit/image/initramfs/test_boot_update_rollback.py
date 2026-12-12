@@ -86,3 +86,55 @@ class TestRollback:
         with pytest.raises(LimError, match="restored the backup"):
             boot_update.update_image(make_options(), session, backend)
         assert str(link.readlink()) == "moduli"
+
+    @pytest.mark.usefixtures("home", "fake_runner")
+    def test_cancelled_update_restores_the_backup_and_stays_cancelled(self, tmp_path, monkeypatch):
+        backend = InitramfsToolsBackend()
+        session = build_image(tmp_path, backend)
+        keys = backend.authorized_keys_path(session.root_mount_path)
+        original = digest(keys)
+        new_key = tmp_path / "new.pub"
+        new_key.write_text(f"{NEW_KEY}\n")
+
+        def cancel(_root):
+            raise KeyboardInterrupt
+
+        monkeypatch.setattr(backend, "rebuild_initramfs", cancel)
+        with pytest.raises(KeyboardInterrupt):
+            boot_update.update_image(make_options(authorized_keys=(new_key,)), session, backend)
+        assert digest(keys) == original
+
+    @pytest.mark.usefixtures("fake_runner")
+    def test_failed_restore_keeps_the_update_error_and_names_the_backup(
+        self, tmp_path, home, monkeypatch
+    ):
+        backend = InitramfsToolsBackend()
+        session = build_image(tmp_path, backend)
+
+        def rebuild(_root):
+            raise OSError("rebuild failed")
+
+        def restore(_backup_dir, _session):
+            raise OSError("restore failed")
+
+        monkeypatch.setattr(backend, "rebuild_initramfs", rebuild)
+        monkeypatch.setattr(backup, "restore", restore)
+        with pytest.raises(LimError, match="restoring the backup failed too") as excinfo:
+            boot_update.update_image(make_options(), session, backend)
+        assert str(excinfo.value.__cause__) == "rebuild failed"
+        assert str(home / backup.BACKUPS_SUBPATH / "pi") in str(excinfo.value)
+
+    @pytest.mark.usefixtures("home", "fake_runner")
+    def test_update_puts_the_image_resolver_back(self, tmp_path, monkeypatch):
+        backend = InitramfsToolsBackend()
+        session = build_image(tmp_path, backend)
+        resolver = session.root_mount_path / "etc/resolv.conf"
+        resolver.symlink_to("../run/systemd/resolve/stub-resolv.conf")
+
+        def copy_host_resolver():
+            resolver.unlink()
+            resolver.write_text("nameserver 10.0.2.3\n")
+
+        monkeypatch.setattr(session, "copy_resolv_conf", copy_host_resolver)
+        boot_update.update_image(make_options(), session, backend)
+        assert str(resolver.readlink()) == "../run/systemd/resolve/stub-resolv.conf"

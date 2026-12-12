@@ -1,7 +1,9 @@
+import re
 from pathlib import Path
 
 from lim import catalog, config
 from lim.core import fsutil, runner, ui
+from lim.core.errors import LimError
 from lim.image import session as image_session
 from lim.image.initramfs import keygen
 from lim.image.initramfs.base import InitramfsBackend
@@ -13,6 +15,8 @@ MKINITCPIO_HOOKS_PREFIX = (
 MKINITCPIO_HOOKS_SUFFIX = "filesystems fsck"
 MKINITCPIO_CONF_PATH = "etc/mkinitcpio.conf"
 DROPBEAR_KEY_TYPES = ("ecdsa", "rsa")
+_ACTIVE_HOOKS = re.compile(r"^[ \t]*HOOKS=\(([^)]*)\)", re.MULTILINE)
+_DROPBEAR_TOKEN = re.compile(r"(?<!\S)dropbear(?!\S)")
 
 
 class MkinitcpioBackend(InitramfsBackend):
@@ -42,10 +46,20 @@ class MkinitcpioBackend(InitramfsBackend):
     def enable_tor_boot(self, root: Path, _boot: Path) -> None:
         mkinitcpio_path = root / MKINITCPIO_CONF_PATH
         fsutil.refuse_symlinks(root, mkinitcpio_path)
-        if " tor dropbear " in mkinitcpio_path.read_text():
+        text = mkinitcpio_path.read_text()
+        hooks = list(_ACTIVE_HOOKS.finditer(text))
+        if not hooks:
+            raise LimError(f"No active HOOKS array in {mkinitcpio_path}.")
+        array = hooks[-1]
+        tokens = array.group(1).split()
+        if "tor" in tokens:
             return
+        dropbear = _DROPBEAR_TOKEN.search(array.group(1))
+        if dropbear is None:
+            raise LimError(f"The active HOOKS array in {mkinitcpio_path} has no dropbear hook.")
         ui.info(f"Adding the tor hook to {mkinitcpio_path}...")
-        fsutil.replace_in_file(" netconf dropbear ", " netconf tor dropbear ", mkinitcpio_path)
+        position = array.start(1) + dropbear.start()
+        mkinitcpio_path.write_text(f"{text[:position]}tor {text[position:]}")
 
     def rebuild_initramfs(self, root: Path) -> None:
         ui.info("Rebuilding mkinitcpio...")

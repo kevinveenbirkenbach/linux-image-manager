@@ -70,17 +70,15 @@ class InitramfsToolsBackend(InitramfsBackend):
         chroot_run(root, ["update-initramfs", "-u", "-k", "all"])
 
     def rotate_host_keys(self, root: Path) -> None:
-        key_dir = next(
-            (root / key_dir for key_dir in _DROPBEAR_KEY_DIRS if (root / key_dir).is_dir()),
-            None,
-        )
-        if key_dir is None:
+        key_dirs = [root / key_dir for key_dir in _DROPBEAR_KEY_DIRS if (root / key_dir).is_dir()]
+        if not key_dirs:
             raise LimError(f"No dropbear initramfs key directory in {root}.")
-        for kind in _DROPBEAR_KEY_KINDS:
-            key = key_dir / f"dropbear_{kind}_host_key"
-            fsutil.refuse_symlinks(root, key)
-            key.unlink(missing_ok=True)
-            chroot_run(root, ["dropbearkey", "-t", kind, "-f", f"/{key.relative_to(root)}"])
+        for key_dir in key_dirs:
+            for kind in _DROPBEAR_KEY_KINDS:
+                key = key_dir / f"dropbear_{kind}_host_key"
+                fsutil.refuse_symlinks(root, key)
+                key.unlink(missing_ok=True)
+                chroot_run(root, ["dropbearkey", "-t", kind, "-f", f"/{key.relative_to(root)}"])
 
     def package_family(self) -> str:
         return "raspios"
