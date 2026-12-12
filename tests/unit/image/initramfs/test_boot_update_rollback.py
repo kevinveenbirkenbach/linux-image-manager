@@ -5,21 +5,17 @@ from lim.image.initramfs.initramfs_tools import InitramfsToolsBackend
 from lim.image.initramfs.update import backup
 from lim.image.initramfs.update import run as boot_update
 from tests.unit.image.initramfs.boot_update_image import (
-    NEW_KEY,
     build_image,
     digest,
+    image_with_new_key,
     make_options,
 )
 
 
 class TestRollback:
     def test_failed_rebuild_restores_the_backup(self, tmp_path, home, fake_runner):
-        backend = InitramfsToolsBackend()
-        session = build_image(tmp_path, backend)
-        keys = backend.authorized_keys_path(session.root_mount_path)
+        backend, session, keys, new_key = image_with_new_key(tmp_path)
         original = digest(keys)
-        new_key = tmp_path / "new.pub"
-        new_key.write_text(f"{NEW_KEY}\n")
         fake_runner.failures.add("update-initramfs")
         with pytest.raises(LimError, match="restored the backup") as excinfo:
             boot_update.update_image(make_options(authorized_keys=(new_key,)), session, backend)
@@ -44,12 +40,8 @@ class TestRollback:
 
     @pytest.mark.usefixtures("home", "fake_runner")
     def test_os_error_during_update_restores_the_backup(self, tmp_path, monkeypatch):
-        backend = InitramfsToolsBackend()
-        session = build_image(tmp_path, backend)
-        keys = backend.authorized_keys_path(session.root_mount_path)
+        backend, session, keys, new_key = image_with_new_key(tmp_path)
         original = digest(keys)
-        new_key = tmp_path / "new.pub"
-        new_key.write_text(f"{NEW_KEY}\n")
 
         def broken(_root):
             raise OSError("disk full")
@@ -89,12 +81,8 @@ class TestRollback:
 
     @pytest.mark.usefixtures("home", "fake_runner")
     def test_cancelled_update_restores_the_backup_and_stays_cancelled(self, tmp_path, monkeypatch):
-        backend = InitramfsToolsBackend()
-        session = build_image(tmp_path, backend)
-        keys = backend.authorized_keys_path(session.root_mount_path)
+        backend, session, keys, new_key = image_with_new_key(tmp_path)
         original = digest(keys)
-        new_key = tmp_path / "new.pub"
-        new_key.write_text(f"{NEW_KEY}\n")
 
         def cancel(_root):
             raise KeyboardInterrupt

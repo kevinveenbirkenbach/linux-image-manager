@@ -1,5 +1,4 @@
 import json
-import os
 
 import pytest
 
@@ -16,10 +15,11 @@ from lim.image.initramfs.update import run as boot_update
 from lim.image.security import hostkeys, unlock
 from tests.unit.image.initramfs.boot_update_image import (
     HOST_KEY,
-    NEW_KEY,
     build_image,
     digest,
     make_options,
+    new_key_file,
+    recorded_image,
     stub_new_onion,
 )
 
@@ -59,11 +59,7 @@ class TestUpdateImage:
 
     @pytest.mark.usefixtures("fake_runner")
     def test_rotate_onion_rewrites_the_record(self, tmp_path, home, monkeypatch):
-        backend = InitramfsToolsBackend()
-        session = build_image(tmp_path, backend)
-        unlock.save_record(
-            home, os.getuid(), os.getgid(), "pi", {"target": "keep.onion", "key": "/k"}
-        )
+        backend, session = recorded_image(tmp_path, home, "/k")
         stub_new_onion(monkeypatch, "fresh.onion")
         boot_update.update_image(make_options(rotate_onion=True), session, backend)
         record = json.loads((unlock.records_dir(home) / "pi.json").read_text())
@@ -73,13 +69,8 @@ class TestUpdateImage:
 
     @pytest.mark.usefixtures("fake_runner")
     def test_replacing_keys_saves_the_new_identity(self, tmp_path, home, monkeypatch):
-        backend = InitramfsToolsBackend()
-        session = build_image(tmp_path, backend)
-        unlock.save_record(
-            home, os.getuid(), os.getgid(), "pi", {"target": "keep.onion", "key": "/home/op/old"}
-        )
-        new_key = tmp_path / "new.pub"
-        new_key.write_text(f"{NEW_KEY}\n")
+        backend, session = recorded_image(tmp_path, home, "/home/op/old")
+        new_key = new_key_file(tmp_path)
         stub_new_onion(monkeypatch, "unused.onion")
         options = make_options(authorized_keys=(new_key,), replace_authorized_keys=True)
         boot_update.update_image(options, session, backend)
@@ -88,11 +79,7 @@ class TestUpdateImage:
 
     @pytest.mark.usefixtures("fake_runner")
     def test_failed_pin_is_reported_as_an_error(self, tmp_path, home, monkeypatch):
-        backend = InitramfsToolsBackend()
-        session = build_image(tmp_path, backend)
-        unlock.save_record(
-            home, os.getuid(), os.getgid(), "pi", {"target": "keep.onion", "key": "/k"}
-        )
+        backend, session = recorded_image(tmp_path, home, "/k")
         stub_new_onion(monkeypatch, "fresh.onion")
         monkeypatch.setattr(backend, "host_public_keys", lambda _root: [HOST_KEY])
 
