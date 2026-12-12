@@ -2,17 +2,25 @@ from lim.core.errors import LimError
 from lim.image.initramfs.base import InitramfsBackend
 from lim.image.initramfs.initramfs_tools import InitramfsToolsBackend
 from lim.image.initramfs.mkinitcpio import MkinitcpioBackend
+from lim.image.plan import ImagePlan
 
-_MKINITCPIO = frozenset({"arch", "manjaro"})
-_INITRAMFS_TOOLS = frozenset({"raspios", "moode", "retropie"})
+_BACKENDS: dict[str, type[InitramfsBackend]] = {
+    "arch": MkinitcpioBackend,
+    "manjaro": MkinitcpioBackend,
+    "raspios": InitramfsToolsBackend,
+    "moode": InitramfsToolsBackend,
+    "retropie": InitramfsToolsBackend,
+}
 
 
 def get_backend(distribution: str | None) -> InitramfsBackend:
-    if distribution in _MKINITCPIO:
-        return MkinitcpioBackend()
-    if distribution in _INITRAMFS_TOOLS:
-        return InitramfsToolsBackend()
-    raise LimError(f"No initramfs backend for distribution {distribution!r}.")
+    if distribution not in _BACKENDS:
+        raise LimError(f"No initramfs backend for distribution {distribution!r}.")
+    return _BACKENDS[distribution]()
 
 
-__all__ = ["InitramfsBackend", "get_backend"]
+def can_encrypt(plan: ImagePlan) -> bool:
+    return plan.distribution in _BACKENDS and get_backend(plan.distribution).configures_boot(plan)
+
+
+__all__ = ["InitramfsBackend", "can_encrypt", "get_backend"]

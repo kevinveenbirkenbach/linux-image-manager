@@ -26,6 +26,9 @@ class InitramfsBackend(ABC):
     def configure_initramfs(self, plan: ImagePlan, root: Path) -> None: ...
 
     @abstractmethod
+    def configures_boot(self, plan: ImagePlan) -> bool: ...
+
+    @abstractmethod
     def configure_bootloader(self, plan: ImagePlan, session: ImageSession, root: Path) -> None: ...
 
     @abstractmethod
