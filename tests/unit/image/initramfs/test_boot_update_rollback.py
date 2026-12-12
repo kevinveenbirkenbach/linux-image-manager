@@ -1,3 +1,6 @@
+import shutil
+from pathlib import Path
+
 import pytest
 
 from lim.core.errors import LimError
@@ -78,6 +81,30 @@ class TestRollback:
         with pytest.raises(LimError, match="restored the backup"):
             boot_update.update_image(make_options(), session, backend)
         assert str(link.readlink()) == "moduli"
+
+    @pytest.mark.usefixtures("home", "fake_runner")
+    def test_failed_update_keeps_the_restored_firmware_partition(self, tmp_path, monkeypatch):
+        backend = InitramfsToolsBackend()
+        session = build_image(tmp_path, backend)
+        firmware = session.root_mount_path / "boot/firmware"
+        firmware.mkdir()
+        (firmware / "initramfs8").write_bytes(b"stale hidden copy")
+
+        def bind():
+            shutil.rmtree(firmware)
+            shutil.copytree(session.boot_mount_path, firmware)
+            session.boot_mount_path = firmware
+
+        def rebuild(_root):
+            (firmware / "initramfs8").write_bytes(b"new initramfs")
+            raise OSError("rebuild failed")
+
+        monkeypatch.setattr(session, "mount_chroot_binds", bind)
+        monkeypatch.setattr(backend, "rebuild_initramfs", rebuild)
+        monkeypatch.setattr(Path, "is_mount", lambda path: path == firmware)
+        with pytest.raises(LimError, match="restored the backup"):
+            boot_update.update_image(make_options(), session, backend)
+        assert (firmware / "initramfs8").read_bytes() == b"old initramfs"
 
     @pytest.mark.usefixtures("home", "fake_runner")
     def test_cancelled_update_restores_the_backup_and_stays_cancelled(self, tmp_path, monkeypatch):
