@@ -76,6 +76,9 @@ class InitramfsToolsBackend(InitramfsBackend):
         except LimError:
             chroot_run(root, ["update-initramfs", "-u", "-k", "all"])
 
+    def configures_boot(self, _plan: ImagePlan) -> bool:
+        return True
+
     def configure_bootloader(self, plan: ImagePlan, session: ImageSession, root: Path) -> None:
         hostname = (root / "etc/hostname").read_text().strip()
         boot = session.boot_mount_path

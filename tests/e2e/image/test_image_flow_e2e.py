@@ -1,4 +1,6 @@
 import contextlib
+import lzma
+from pathlib import Path
 
 import pytest
 
@@ -68,17 +70,13 @@ def test_signed_arch_tarball_lands_on_a_luks_root_with_the_pi_configured(world, 
         assert "mkinitcpio -vP" in (root / artifacts.TOOL_LOG).read_text()
 
 
-def test_checksummed_disk_image_is_copied_into_a_luks_root(world, target, tmp_path):
+def test_checksummed_disk_image_is_written_to_the_device_as_is(world, target, tmp_path):
     image = artifacts.disk_image_xz(tmp_path / "disk.img.xz", tmp_path).read_bytes()
     world.publish_disk(image, image)
 
     _flash(world, answers.disk_image(target))
 
     assert world.downloaded() == [world.disk_image]
-    boot_uuid = blockdev.uuid(f"{target}p1")
-    with blockdev.mounted(f"{target}p1", tmp_path / "boot") as boot:
-        assert (boot / "cmdline.txt").read_bytes() == (
-            artifacts.ROOTFS / "boot/cmdline.txt"
-        ).read_bytes()
-    with _copied_root(target, tmp_path / "root") as root:
-        assert (root / "etc/fstab").read_text().split()[0] == f"UUID={boot_uuid}"
+    raw = lzma.decompress(image)
+    with Path(target).open("rb") as device:
+        assert device.read(len(raw)) == raw
