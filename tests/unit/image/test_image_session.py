@@ -32,8 +32,9 @@ def test_decrypt_root_skips_plain_partition(fake_runner):
     assert fake_runner.find("cryptsetup") == []
 
 
-def _read_only_mounts(fake_runner, tmp_path, root_type):
-    fake_runner.outputs["-s TYPE"] = root_type
+def _read_only_mounts(fake_runner, tmp_path, boot_type, root_type):
+    fake_runner.outputs["/dev/sda1 -s TYPE"] = boot_type
+    fake_runner.outputs["/dev/sda2 -s TYPE"] = root_type
     session = ImageSession(Device("sda"))
     session.working_folder = tmp_path
     session.boot_mount_path = tmp_path / "boot"
@@ -44,8 +45,13 @@ def _read_only_mounts(fake_runner, tmp_path, root_type):
 
 @pytest.mark.parametrize("root_type", sorted(READ_ONLY_MOUNT_OPTIONS))
 def test_read_only_mount_skips_the_journal_replay(tmp_path, fake_runner, root_type):
-    mounts = _read_only_mounts(fake_runner, tmp_path, root_type)
-    assert mounts == [["-o", "ro"], ["-o", READ_ONLY_MOUNT_OPTIONS[root_type]]]
+    fake_runner.outputs["dumpe2fs"] = "Filesystem features:      has_journal extent"
+    fake_runner.outputs["dump-super"] = "log_root\t\t\t0"
+    mounts = _read_only_mounts(fake_runner, tmp_path, "vfat", root_type)
+    assert mounts == [
+        ["-o", READ_ONLY_MOUNT_OPTIONS["vfat"]],
+        ["-o", READ_ONLY_MOUNT_OPTIONS[root_type]],
+    ]
     assert "ro" in READ_ONLY_MOUNT_OPTIONS[root_type].split(",")
 
 
@@ -62,7 +68,31 @@ def test_read_only_mount_refuses_an_unreplayed_journal(
 ):
     fake_runner.outputs[probe] = superblock
     with pytest.raises(LimError, match="not cleanly unmounted"):
-        _read_only_mounts(fake_runner, tmp_path, root_type)
+        _read_only_mounts(fake_runner, tmp_path, "vfat", root_type)
+    assert [command for command in fake_runner.commands() if command[0] == "mount"] == []
+
+
+def test_read_only_mount_refuses_an_unreplayed_boot_journal(tmp_path, fake_runner):
+    fake_runner.outputs["dumpe2fs"] = "Filesystem features:      has_journal needs_recovery"
+    fake_runner.outputs["dump-super"] = "log_root\t\t\t0"
+    with pytest.raises(LimError, match="/dev/sda1 was not cleanly unmounted"):
+        _read_only_mounts(fake_runner, tmp_path, "ext4", "btrfs")
+    assert [command for command in fake_runner.commands() if command[0] == "mount"] == []
+
+
+@pytest.mark.parametrize(
+    ("root_type", "probe", "report"),
+    [
+        ("ext4", "dumpe2fs", "Dateisystemmerkmale:      has_journal needs_recovery"),
+        ("btrfs", "dump-super", ""),
+    ],
+)
+def test_read_only_mount_refuses_an_unrecognized_probe_report(
+    tmp_path, fake_runner, root_type, probe, report
+):
+    fake_runner.outputs[probe] = report
+    with pytest.raises(LimError, match="Cannot tell"):
+        _read_only_mounts(fake_runner, tmp_path, "vfat", root_type)
     assert [command for command in fake_runner.commands() if command[0] == "mount"] == []
 
 
@@ -77,12 +107,12 @@ def test_read_only_mount_accepts_a_clean_journal(
     tmp_path, fake_runner, root_type, probe, superblock
 ):
     fake_runner.outputs[probe] = superblock
-    assert len(_read_only_mounts(fake_runner, tmp_path, root_type)) == 2
+    assert len(_read_only_mounts(fake_runner, tmp_path, "vfat", root_type)) == 2
 
 
 def test_read_only_mount_refuses_a_root_it_cannot_keep_unchanged(tmp_path, fake_runner):
     with pytest.raises(LimError, match="xfs"):
-        _read_only_mounts(fake_runner, tmp_path, "xfs")
+        _read_only_mounts(fake_runner, tmp_path, "vfat", "xfs")
     assert [command for command in fake_runner.commands() if command[0] == "mount"] == []
 
 

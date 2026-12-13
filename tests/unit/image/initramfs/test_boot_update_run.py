@@ -183,7 +183,9 @@ class TestRunBootUpdate:
         architectures = []
         _plugged_device(monkeypatch, mount_folders)
         monkeypatch.setattr(crossarch, "ensure_ready", architectures.append)
+        fake_runner.outputs["dumpe2fs"] = "Filesystem features:      has_journal extent"
         fake_runner.outputs["mapper"] = "ext4"
+        fake_runner.outputs["/dev/sda1 -s TYPE"] = "vfat"
         fake_runner.outputs["TYPE"] = "crypto_LUKS"
         before = _tree_digest(tmp_path)
         with pytest.raises(SystemExit) as excinfo:
@@ -192,5 +194,8 @@ class TestRunBootUpdate:
         assert architectures == []
         assert len(fake_runner.find("cryptsetup", "--readonly", "luksOpen")) == 1
         mounts = [command[2:4] for command in fake_runner.commands() if command[0] == "mount"]
-        assert mounts == [["-o", "ro"], ["-o", READ_ONLY_MOUNT_OPTIONS["ext4"]]]
+        assert mounts == [
+            ["-o", READ_ONLY_MOUNT_OPTIONS["vfat"]],
+            ["-o", READ_ONLY_MOUNT_OPTIONS["ext4"]],
+        ]
         assert _tree_digest(tmp_path) == before

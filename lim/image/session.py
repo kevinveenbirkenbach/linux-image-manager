@@ -94,7 +94,10 @@ class ImageSession:
         self._mount([], [])
 
     def mount_partitions_read_only(self) -> None:
-        self._mount(["-o", "ro"], ["-o", readonly.root_mount_options(self.root_mapper_path)])
+        self._mount(
+            ["-o", readonly.read_only_mount_options(self.boot_partition_path)],
+            ["-o", readonly.read_only_mount_options(self.root_mapper_path)],
+        )
 
     def boot_bind_target(self) -> str:
         if (self.root_mount_path / "boot/firmware").is_dir():
