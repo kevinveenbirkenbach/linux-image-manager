@@ -124,6 +124,14 @@ def update_image(
     ui.success(f"Boot side updated; the previous state is kept in {backup_dir}.")
 
 
+def _check(options: BootUpdateOptions, session: ImageSession) -> None:
+    session.decrypt_root_read_only()
+    session.mount_partitions_read_only()
+    root = session.root_mount_path
+    if not files.report(detect_backend(root), root, options):
+        raise SystemExit(1)
+
+
 def run_boot_update(options: BootUpdateOptions) -> None:
     _validate(options)
     if not system.is_root():
@@ -135,16 +143,15 @@ def run_boot_update(options: BootUpdateOptions) -> None:
         session.make_mount_folders()
         if not session.root_is_luks():
             raise LimError(f"{device.path} is not a lim-encrypted image: its root is no LUKS.")
+        if options.check:
+            _check(options, session)
+            return
         session.decrypt_root()
         session.mount_partitions()
         root = session.root_mount_path
         backend = detect_backend(root)
         crossarch.ensure_ready(crossarch.image_architecture(root))
-        current = files.report(backend, root, options)
-        if options.check:
-            if not current:
-                raise SystemExit(1)
-            return
+        files.report(backend, root, options)
         update_image(options, session, backend)
     finally:
         session.destructor()

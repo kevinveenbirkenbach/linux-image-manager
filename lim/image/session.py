@@ -9,6 +9,12 @@ from lim.core.errors import LimError
 
 CHROOT_BINDS = ("dev", "sys", "proc", "dev/pts")
 QEMU_TARGET = "usr/bin/qemu-arm-static"
+READ_ONLY_MOUNT_OPTIONS = {
+    "ext2": "ro,noload",
+    "ext3": "ro,noload",
+    "ext4": "ro,noload",
+    "btrfs": "ro,nologreplay",
+}
 
 
 class ImageSession:
@@ -48,7 +54,7 @@ class ImageSession:
             self.root_mapper_name = f"linux-image-manager-{self.root_partition_uuid}"
             self.root_mapper_path = f"/dev/mapper/{self.root_mapper_name}"
 
-    def decrypt_root(self) -> None:
+    def _open_root(self, flags: list[str]) -> None:
         if not self.root_is_luks():
             return
         self.root_partition_uuid = device_module.blkid_value(self.root_partition_path, "UUID")
@@ -59,6 +65,7 @@ class ImageSession:
             [
                 "cryptsetup",
                 "-v",
+                *flags,
                 "luksOpen",
                 self.root_partition_path,
                 self.root_mapper_name,
@@ -66,19 +73,40 @@ class ImageSession:
             sudo=True,
         )
 
-    def mount_partitions(self) -> None:
+    def decrypt_root(self) -> None:
+        self._open_root([])
+
+    def decrypt_root_read_only(self) -> None:
+        self._open_root(["--readonly"])
+
+    def _mount(self, boot_options: list[str], root_options: list[str]) -> None:
         if self.boot_mount_path is None:
             raise LimError("Mount folders are not prepared yet.")
         ui.info("Mount boot and root partition...")
         runner.run(
-            ["mount", "-v", self.boot_partition_path, str(self.boot_mount_path)],
+            ["mount", "-v", *boot_options, self.boot_partition_path, str(self.boot_mount_path)],
             sudo=True,
         )
-        runner.run(["mount", "-v", self.root_mapper_path, str(self.root_mount_path)], sudo=True)
+        runner.run(
+            ["mount", "-v", *root_options, self.root_mapper_path, str(self.root_mount_path)],
+            sudo=True,
+        )
         ui.info("Setting uuid variables...")
         self.read_partition_uuids()
         ui.info("The following mounts refering this setup exist:")
         runner.run(["findmnt", "-R", str(self.working_folder)], check=False)
+
+    def mount_partitions(self) -> None:
+        self._mount([], [])
+
+    def mount_partitions_read_only(self) -> None:
+        root_type = device_module.blkid_value(self.root_mapper_path, "TYPE")
+        if root_type not in READ_ONLY_MOUNT_OPTIONS:
+            raise LimError(
+                f"Cannot mount the root (filesystem type {root_type!r}) read-only without a "
+                f"journal replay; supported: {', '.join(READ_ONLY_MOUNT_OPTIONS)}."
+            )
+        self._mount(["-o", "ro"], ["-o", READ_ONLY_MOUNT_OPTIONS[root_type]])
 
     def boot_bind_target(self) -> str:
         if (self.root_mount_path / "boot/firmware").is_dir():

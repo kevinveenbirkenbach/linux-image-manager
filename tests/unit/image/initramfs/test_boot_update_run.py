@@ -168,10 +168,14 @@ class TestRunBootUpdate:
         architectures = []
         _plugged_device(monkeypatch, mount_folders)
         monkeypatch.setattr(crossarch, "ensure_ready", architectures.append)
+        fake_runner.outputs["mapper"] = "ext4"
         fake_runner.outputs["TYPE"] = "crypto_LUKS"
         before = _tree_digest(tmp_path)
         with pytest.raises(SystemExit) as excinfo:
             boot_update.run_boot_update(make_options(check=True))
         assert excinfo.value.code == 1
-        assert architectures == ["aarch64"]
+        assert architectures == []
+        assert len(fake_runner.find("cryptsetup", "--readonly", "luksOpen")) == 1
+        mounts = [command[2:4] for command in fake_runner.commands() if command[0] == "mount"]
+        assert mounts == [["-o", "ro"], ["-o", "ro,noload"]]
         assert _tree_digest(tmp_path) == before

@@ -31,6 +31,30 @@ def test_decrypt_root_skips_plain_partition(fake_runner):
     assert fake_runner.find("cryptsetup") == []
 
 
+def _read_only_mounts(fake_runner, tmp_path, root_type):
+    fake_runner.outputs["-s TYPE"] = root_type
+    session = ImageSession(Device("sda"))
+    session.working_folder = tmp_path
+    session.boot_mount_path = tmp_path / "boot"
+    session.root_mount_path = tmp_path / "root"
+    session.mount_partitions_read_only()
+    return [command[2:4] for command in fake_runner.commands() if command[0] == "mount"]
+
+
+@pytest.mark.parametrize(
+    ("root_type", "root_options"), [("ext4", "ro,noload"), ("btrfs", "ro,nologreplay")]
+)
+def test_read_only_mount_skips_the_journal_replay(tmp_path, fake_runner, root_type, root_options):
+    mounts = _read_only_mounts(fake_runner, tmp_path, root_type)
+    assert mounts == [["-o", "ro"], ["-o", root_options]]
+
+
+def test_read_only_mount_refuses_a_root_it_cannot_keep_unchanged(tmp_path, fake_runner):
+    with pytest.raises(LimError, match="xfs"):
+        _read_only_mounts(fake_runner, tmp_path, "xfs")
+    assert [command for command in fake_runner.commands() if command[0] == "mount"] == []
+
+
 def test_destructor_unmounts_everything_despite_failures(tmp_path, fake_runner):
     session = ImageSession(Device("sda"))
     session.working_folder = tmp_path
