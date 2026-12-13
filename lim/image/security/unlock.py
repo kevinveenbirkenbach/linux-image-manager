@@ -98,7 +98,8 @@ def disk_record(path: Path, luks_uuid: str) -> dict:
     if bound and bound != luks_uuid:
         raise LimError(
             f"{path} belongs to the disk with LUKS UUID {bound}, not {luks_uuid}; "
-            "give this image its own hostname or move that record away first."
+            "give this image its own hostname to keep both disks unlockable; moving that "
+            "record away instead retires the other disk's pinned unlock alias."
         )
     return {**record, "luks_uuid": luks_uuid}
 
