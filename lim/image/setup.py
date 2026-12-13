@@ -8,15 +8,6 @@ from lim.image.raspberry import ask_public_key, configure_raspberry_image
 from lim.image.session import ImageSession
 
 
-def _select_unmounted_device() -> device_module.Device:
-    device = device_module.select_device()
-    if device_module.is_mounted(device.path):
-        raise LimError(
-            f'Device {device.path} is allready mounted. Umount with "umount {device.path}*".'
-        )
-    return device
-
-
 def _configures_image(plan: ImagePlan) -> bool:
     return bool(plan.raspberry_pi_version)
 
@@ -67,7 +58,7 @@ def run_setup() -> None:
 
     plan = ImagePlan()
     cache.prepare_image_folder(plan)
-    device = _select_unmounted_device()
+    device = device_module.select_unmounted_device()
     _choose_and_verify_image(plan)
     public_key_path = (
         ask_public_key(required=plan.encrypt_system) if _configures_image(plan) else ""

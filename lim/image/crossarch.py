@@ -2,15 +2,18 @@ import platform
 import shutil
 from pathlib import Path
 
-from lim.core import runner, ui
+from lim.core import fsutil, runner, ui
 from lim.core.errors import LimError
 
 _NATIVE_HOSTS = {
     None: ("aarch64", "armv7l", "armv6l", "arm64"),
     "aarch64": ("aarch64", "arm64"),
     "armv7": ("aarch64", "arm64", "armv7l"),
+    "x86_64": ("x86_64",),
 }
-_HANDLERS = {"aarch64": "qemu-aarch64", "armv7": "qemu-arm"}
+_HANDLERS = {"aarch64": "qemu-aarch64", "armv7": "qemu-arm", "x86_64": "qemu-x86_64"}
+_ELF_MACHINES = {40: "armv7", 62: "x86_64", 183: "aarch64"}
+_ELF_PROBES = ("usr/bin/env", "bin/busybox")
 
 _BINFMT_INSTALLERS = {
     "apt-get": ["apt-get", "install", "-y", "qemu-user-static", "binfmt-support"],
@@ -70,3 +73,27 @@ def ensure_ready(architecture: str | None) -> None:
         "then: sudo systemctl restart systemd-binfmt\n"
         "  Debian/Ubuntu: sudo apt install qemu-user-static binfmt-support"
     )
+
+
+def _elf_probe(root: Path) -> Path:
+    for relative in _ELF_PROBES:
+        probe = root / relative
+        try:
+            fsutil.refuse_symlinks(root, probe)
+        except LimError:
+            continue
+        if probe.is_file():
+            return probe
+    raise LimError(f"None of {', '.join(_ELF_PROBES)} is a plain file in {root}.")
+
+
+def image_architecture(root: Path) -> str:
+    probe = _elf_probe(root)
+    with probe.open("rb") as handle:
+        header = handle.read(20)
+    if header[:4] != b"\x7fELF":
+        raise LimError(f"{probe} is no ELF binary; cannot tell the image architecture.")
+    machine = int.from_bytes(header[18:20], "little" if header[5] == 1 else "big")
+    if machine not in _ELF_MACHINES:
+        raise LimError(f"{probe} targets ELF machine {machine}, which lim cannot chroot into.")
+    return _ELF_MACHINES[machine]

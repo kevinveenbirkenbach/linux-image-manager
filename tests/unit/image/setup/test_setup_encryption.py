@@ -14,7 +14,7 @@ class TestEncryptionPath:
         monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
         monkeypatch.setattr(setup.system, "is_root", lambda: True)
         monkeypatch.setattr(setup.cache, "prepare_image_folder", lambda _plan: None)
-        monkeypatch.setattr(setup, "_select_unmounted_device", lambda: Device("sda"))
+        monkeypatch.setattr(setup.device_module, "select_unmounted_device", lambda: Device("sda"))
         monkeypatch.setattr(
             setup.choosers, "choose_linux_image", lambda plan: plan.__dict__.update(image)
         )

@@ -55,7 +55,7 @@ class TestMkinitcpioTorUnlock:
     def test_installs_hooks_and_returns_address(self, tmp_path, plan, fake_runner):
         _write_onion_hostname(tmp_path, "stableaddress.onion")
 
-        address = MkinitcpioBackend().install_tor_unlock(plan, tmp_path)
+        address = MkinitcpioBackend().install_tor_unlock(plan.distribution, tmp_path)
 
         assert address == "stableaddress.onion"
         assert len(fake_runner.find("chroot", "pacman", "--needed", "tor", "busybox")) == 1
@@ -66,7 +66,7 @@ class TestMkinitcpioTorUnlock:
 
     def test_generates_keys_when_missing(self, tmp_path, plan, fake_runner):
         with pytest.raises(LimError, match="produced no"):
-            MkinitcpioBackend().install_tor_unlock(plan, tmp_path)
+            MkinitcpioBackend().install_tor_unlock(plan.distribution, tmp_path)
         keygen_calls = fake_runner.find("chroot", "/bin/bash", "-s", "--")
         assert [call[-1] for call in keygen_calls] == [f"/{keygen.ONION_STAGING_DIR}"]
 
@@ -148,7 +148,7 @@ class TestInitramfsToolsBackend:
         self, tmp_path, debian_plan, fake_runner
     ):
         _write_onion_hostname(tmp_path, "debianonion.onion")
-        address = InitramfsToolsBackend().install_tor_unlock(debian_plan, tmp_path)
+        address = InitramfsToolsBackend().install_tor_unlock(debian_plan.distribution, tmp_path)
         assert address == "debianonion.onion"
         assert len(fake_runner.find("install", "hook", "hooks/tor")) == 1
         assert len(fake_runner.find("premount", "init-premount/tor")) == 1
