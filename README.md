@@ -155,7 +155,7 @@ non-secret. Access control remains the SSH public key
 
 ## Development & Tests 🧪
 
-The unit suite mocks all external commands, so it runs safely on any machine. The end-to-end tests run the real `lim` and are grouped by pytest markers, so local runs stay fast and CI runs everything on every push:
+The unit suite mocks all external commands, so it runs safely on any machine. The end-to-end tests run the real `lim` and are grouped by pytest markers, so local runs stay fast and CI runs everything on every pull request and every push to master:
 
 | Target | Marker | Runs |
 |---|---|---|

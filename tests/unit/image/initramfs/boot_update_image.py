@@ -1,13 +1,17 @@
 import hashlib
+import os
 
 from lim.core.device import Device
 from lim.image.initramfs import keygen
+from lim.image.initramfs.initramfs_tools import InitramfsToolsBackend
 from lim.image.initramfs.update.options import BootUpdateOptions
+from lim.image.security import unlock
 from lim.image.session import ImageSession
 
 OLD_KEY = "ssh-ed25519 AAAAold old@host"
 NEW_KEY = "ssh-ed25519 AAAAnew new@host"
 HOST_KEY = "ecdsa-sha2-nistp256 AAAAE2VjZHNh"
+DISK_UUID = "disk-a"
 
 
 def make_options(**flags):
@@ -30,6 +34,7 @@ def build_image(tmp_path, backend):
     session = ImageSession(Device("sda"))
     session.root_mount_path = tmp_path / "root"
     session.boot_mount_path = tmp_path / "boot"
+    session.root_partition_uuid = DISK_UUID
     root = session.root_mount_path
     for directory in ("etc/initramfs-tools", "boot", "etc/ssh", keygen.ONION_STAGING_DIR):
         (root / directory).mkdir(parents=True)
@@ -58,3 +63,23 @@ def stub_new_onion(monkeypatch, address):
         return hostname.read_text().strip()
 
     monkeypatch.setattr(keygen, "generate_onion_keys", generate)
+
+
+def new_key_file(tmp_path):
+    path = tmp_path / "new.pub"
+    path.write_text(f"{NEW_KEY}\n")
+    return path
+
+
+def image_with_new_key(tmp_path):
+    backend = InitramfsToolsBackend()
+    session = build_image(tmp_path, backend)
+    keys = backend.authorized_keys_path(session.root_mount_path)
+    return backend, session, keys, new_key_file(tmp_path)
+
+
+def recorded_image(tmp_path, home, key):
+    backend = InitramfsToolsBackend()
+    session = build_image(tmp_path, backend)
+    unlock.save_record(home, os.getuid(), os.getgid(), "pi", {"target": "keep.onion", "key": key})
+    return backend, session

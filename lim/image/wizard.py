@@ -7,7 +7,7 @@ from lim.core import fsutil, ui
 from lim.core.errors import LimError
 from lim.image import crossarch
 from lim.image.acquire import cache, choosers, transfer, verify
-from lim.image.initramfs import get_backend
+from lim.image.initramfs import can_encrypt, get_backend
 from lim.image.plan import ImagePlan
 from lim.image.security import hostkeys, unlock
 from lim.image.security.encryption import configure_encryption
@@ -73,6 +73,10 @@ def _collect(plan: ImagePlan) -> _Answers | None:
         return None
     choosers.choose_linux_image(plan)
     verify.confirm_unverified(plan)
+    if not can_encrypt(plan):
+        raise LimError(
+            f"The guided wizard cannot set up an encrypted boot for {plan.distribution}."
+        )
     plan.root_filesystem = (
         plan.root_filesystem or "ext4"  # nocheck: clean.default-value -- wizard formats ext4
     )

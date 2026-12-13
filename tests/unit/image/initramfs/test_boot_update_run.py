@@ -15,10 +15,13 @@ from lim.image.initramfs.update import backup, files
 from lim.image.initramfs.update import run as boot_update
 from lim.image.security import hostkeys, unlock
 from tests.unit.image.initramfs.boot_update_image import (
+    DISK_UUID,
     HOST_KEY,
     build_image,
     digest,
     make_options,
+    new_key_file,
+    recorded_image,
     stub_new_onion,
 )
 
@@ -58,17 +61,55 @@ class TestUpdateImage:
 
     @pytest.mark.usefixtures("fake_runner")
     def test_rotate_onion_rewrites_the_record(self, tmp_path, home, monkeypatch):
-        backend = InitramfsToolsBackend()
-        session = build_image(tmp_path, backend)
-        unlock.save_record(
-            home, os.getuid(), os.getgid(), "pi", {"target": "keep.onion", "key": "/k"}
-        )
+        backend, session = recorded_image(tmp_path, home, "/k")
         stub_new_onion(monkeypatch, "fresh.onion")
         boot_update.update_image(make_options(rotate_onion=True), session, backend)
         record = json.loads((unlock.records_dir(home) / "pi.json").read_text())
         assert record["target"] == "fresh.onion"
         assert record["key"] == "/k"
         assert record["unlock_command"] == "cryptroot-unlock"
+        assert record["luks_uuid"] == DISK_UUID
+
+    @pytest.mark.usefixtures("fake_runner")
+    def test_record_of_another_disk_is_refused_before_any_backup(self, tmp_path, home):
+        backend = InitramfsToolsBackend()
+        session = build_image(tmp_path, backend)
+        record = {"target": "other.onion", "key": "/k", "luks_uuid": "disk-b"}
+        unlock.save_record(home, os.getuid(), os.getgid(), "pi", record)
+        with pytest.raises(LimError, match="belongs to the disk with LUKS UUID disk-b"):
+            boot_update.update_image(make_options(rotate_onion=True), session, backend)
+        assert not (home / backup.BACKUPS_SUBPATH).exists()
+        assert json.loads((unlock.records_dir(home) / "pi.json").read_text()) == record
+
+    @pytest.mark.usefixtures("fake_runner")
+    def test_replacing_keys_saves_the_new_identity(self, tmp_path, home, monkeypatch):
+        backend, session = recorded_image(tmp_path, home, "/home/op/old")
+        new_key = new_key_file(tmp_path)
+        stub_new_onion(monkeypatch, "unused.onion")
+        options = make_options(authorized_keys=(new_key,), replace_authorized_keys=True)
+        boot_update.update_image(options, session, backend)
+        record = json.loads((unlock.records_dir(home) / "pi.json").read_text())
+        assert record["key"] == str(tmp_path / "new")
+
+    @pytest.mark.usefixtures("fake_runner")
+    def test_failed_pin_is_reported_as_an_error(self, tmp_path, home, monkeypatch):
+        backend, session = recorded_image(tmp_path, home, "/k")
+        stub_new_onion(monkeypatch, "fresh.onion")
+        monkeypatch.setattr(backend, "host_public_keys", lambda _root: [HOST_KEY])
+
+        def unwritable(*_args):
+            raise OSError("read-only home")
+
+        monkeypatch.setattr(hostkeys, "pin", unwritable)
+        with pytest.raises(LimError, match="host key pin failed"):
+            boot_update.update_image(make_options(rotate_onion=True), session, backend)
+
+    @pytest.mark.usefixtures("home")
+    def test_refresh_leaves_the_installed_tor_packages_alone(self, tmp_path, fake_runner):
+        backend = InitramfsToolsBackend()
+        session = build_image(tmp_path, backend)
+        boot_update.update_image(make_options(), session, backend)
+        assert fake_runner.find("apt-get") == []
 
     @pytest.mark.usefixtures("fake_runner")
     def test_rotate_onion_without_tor_is_refused(self, tmp_path, home):
