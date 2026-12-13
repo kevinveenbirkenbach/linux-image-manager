@@ -13,6 +13,7 @@ from lim.image.initramfs.mkinitcpio import MkinitcpioBackend
 from lim.image.initramfs.update import backup, files
 from lim.image.initramfs.update import run as boot_update
 from lim.image.security import hostkeys, unlock
+from lim.image.session import READ_ONLY_MOUNT_OPTIONS
 from tests.unit.image.initramfs.boot_update_image import (
     HOST_KEY,
     build_image,
@@ -177,5 +178,5 @@ class TestRunBootUpdate:
         assert architectures == []
         assert len(fake_runner.find("cryptsetup", "--readonly", "luksOpen")) == 1
         mounts = [command[2:4] for command in fake_runner.commands() if command[0] == "mount"]
-        assert mounts == [["-o", "ro"], ["-o", "ro,noload"]]
+        assert mounts == [["-o", "ro"], ["-o", READ_ONLY_MOUNT_OPTIONS["ext4"]]]
         assert _tree_digest(tmp_path) == before

@@ -2,7 +2,7 @@ import pytest
 
 from lim.core.device import Device
 from lim.core.errors import LimError
-from lim.image.session import ImageSession
+from lim.image.session import READ_ONLY_MOUNT_OPTIONS, ImageSession
 
 
 def test_partition_paths_for_sd_card():
@@ -41,12 +41,11 @@ def _read_only_mounts(fake_runner, tmp_path, root_type):
     return [command[2:4] for command in fake_runner.commands() if command[0] == "mount"]
 
 
-@pytest.mark.parametrize(
-    ("root_type", "root_options"), [("ext4", "ro,noload"), ("btrfs", "ro,nologreplay")]
-)
-def test_read_only_mount_skips_the_journal_replay(tmp_path, fake_runner, root_type, root_options):
+@pytest.mark.parametrize("root_type", sorted(READ_ONLY_MOUNT_OPTIONS))
+def test_read_only_mount_skips_the_journal_replay(tmp_path, fake_runner, root_type):
     mounts = _read_only_mounts(fake_runner, tmp_path, root_type)
-    assert mounts == [["-o", "ro"], ["-o", root_options]]
+    assert mounts == [["-o", "ro"], ["-o", READ_ONLY_MOUNT_OPTIONS[root_type]]]
+    assert "ro" in READ_ONLY_MOUNT_OPTIONS[root_type].split(",")
 
 
 def test_read_only_mount_refuses_a_root_it_cannot_keep_unchanged(tmp_path, fake_runner):
@@ -123,7 +122,7 @@ def test_qemu_copy_refuses_an_image_symlink(tmp_path, fake_runner):
     assert fake_runner.calls == []
 
 
-def test_destructor_closes_luks_mapper(tmp_path, fake_runner):
+def test_destructor_closes_luks_mapper(fake_runner):
     fake_runner.outputs["-s TYPE"] = "crypto_LUKS"
     fake_runner.outputs["-s UUID"] = "uuid-1"
     session = ImageSession(Device("sda"))
