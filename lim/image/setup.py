@@ -2,9 +2,31 @@ from lim.core import device as device_module
 from lim.core import system, ui
 from lim.core.errors import LimError
 from lim.image.acquire import cache, choosers, transfer, verify
+from lim.image.initramfs import can_encrypt
 from lim.image.plan import ImagePlan
 from lim.image.raspberry import ask_public_key, configure_raspberry_image
 from lim.image.session import ImageSession
+
+
+def _configures_image(plan: ImagePlan) -> bool:
+    return bool(plan.raspberry_pi_version)
+
+
+def _refuse_unconfigurable_encryption(plan: ImagePlan) -> None:
+    if not plan.encrypt_system or _configures_image(plan):
+        return
+    message = f"lim --type image cannot encrypt {plan.distribution}."
+    if can_encrypt(plan):
+        message += " Use lim --type guided, which can."
+    raise LimError(message)
+
+
+def _refuse_plain_root_for_encryption(plan: ImagePlan, session: ImageSession) -> None:
+    if plan.encrypt_system and not session.root_is_luks():
+        raise LimError(
+            f"Encryption was requested but the root on {session.device.path} is not LUKS: "
+            "transfer the image to encrypt it."
+        )
 
 
 def _choose_and_verify_image(plan: ImagePlan) -> None:
@@ -18,6 +40,7 @@ def _choose_and_verify_image(plan: ImagePlan) -> None:
             plan.tor_unlock = ui.confirm(
                 "Should the system be remotely unlockable via a Tor onion service?"
             )
+        _refuse_unconfigurable_encryption(plan)
         ui.info("Generating os-image...")
         transfer.download_image(plan, force_prompt=True)
     else:
@@ -38,7 +61,7 @@ def run_setup() -> None:
     device = device_module.select_unmounted_device()
     _choose_and_verify_image(plan)
     public_key_path = (
-        ask_public_key(required=plan.encrypt_system) if plan.raspberry_pi_version else ""
+        ask_public_key(required=plan.encrypt_system) if _configures_image(plan) else ""
     )
 
     session = ImageSession(device)
@@ -52,8 +75,9 @@ def run_setup() -> None:
             transfer.transfer_image(plan, session)
         else:
             ui.info("Skipping image transfer...")
+            _refuse_plain_root_for_encryption(plan, session)
 
-        if plan.raspberry_pi_version:
+        if _configures_image(plan):
             configure_raspberry_image(plan, session, public_key_path)
     finally:
         session.destructor()

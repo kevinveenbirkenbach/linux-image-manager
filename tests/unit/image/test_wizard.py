@@ -207,7 +207,7 @@ def test_path_like_hostname_is_refused_at_its_prompt(answers, monkeypatch):
     monkeypatch.setattr(wizard, "_select_target", lambda: Device("sda"))
     answers("../x")
     with pytest.raises(LimError, match="no valid hostname"):
-        wizard._collect(ImagePlan())
+        wizard._collect(ImagePlan(distribution="raspios"))
 
 
 class TestCliRegistration:

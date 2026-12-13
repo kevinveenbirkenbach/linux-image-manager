@@ -33,15 +33,23 @@ def test_image_flow_refuses_an_unauthentic_tarball_before_touching_the_device(
 ):
     served = TARBALL + b"tampered\n" if tampered else TARBALL
     world.publish_arch(TARBALL, served, world.signer if tampered else foreign_signer)
-    steps = answers.image_choice(target, ["arch", ARCH_RPI_VERSION])
+    steps = answers.image_choice(target, ["arch", ARCH_RPI_VERSION], encrypt=True)
     _refused(world, ["--type", "image"], steps, "Signature verification failed")
     assert blockdev.is_untouched(target)
 
 
 def test_image_flow_refuses_a_disk_image_with_another_checksum(world, target):
     world.publish_disk(b"served disk image\n", b"pinned disk image\n")
-    steps = answers.image_choice(target, ["manjaro", "gnome", MANJARO_RELEASE])
+    steps = answers.image_choice(target, ["manjaro", "gnome", MANJARO_RELEASE], encrypt=False)
     _refused(world, ["--type", "image"], steps, "Verification failed")
+    assert blockdev.is_untouched(target)
+
+
+def test_image_flow_refuses_to_encrypt_an_image_it_cannot_boot(world, target):
+    world.publish_disk(b"pinned disk image\n", b"pinned disk image\n")
+    steps = answers.distribution_choice(target, ["manjaro", "gnome", MANJARO_RELEASE], encrypt=True)
+    _refused(world, ["--type", "image"], steps, "lim --type image cannot encrypt manjaro")
+    assert world.downloaded() == []
     assert blockdev.is_untouched(target)
 
 
