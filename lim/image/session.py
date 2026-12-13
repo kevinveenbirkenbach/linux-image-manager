@@ -1,3 +1,4 @@
+import re
 import tempfile
 from pathlib import Path
 
@@ -10,11 +11,14 @@ from lim.core.errors import LimError
 CHROOT_BINDS = ("dev", "sys", "proc", "dev/pts")
 QEMU_TARGET = "usr/bin/qemu-arm-static"
 READ_ONLY_MOUNT_OPTIONS = {
-    "ext2": "ro,noload",
+    "ext2": "ro",
     "ext3": "ro,noload",
     "ext4": "ro,noload",
     "btrfs": "ro,nologreplay",
 }
+EXT_JOURNALED = ("ext3", "ext4")
+EXT_NEEDS_RECOVERY = re.compile(r"^Filesystem features:.*\bneeds_recovery\b", re.MULTILINE)
+BTRFS_PENDING_LOG = re.compile(r"^log_root\s+[1-9]", re.MULTILINE)
 
 
 class ImageSession:
@@ -106,7 +110,24 @@ class ImageSession:
                 f"Cannot mount the root (filesystem type {root_type!r}) read-only without a "
                 f"journal replay; supported: {', '.join(READ_ONLY_MOUNT_OPTIONS)}."
             )
+        if self._replay_pending(root_type):
+            raise LimError(
+                f"The {root_type} root was not cleanly unmounted: its journal still waits for a "
+                "replay, so a read-only view would show its contents before recovery. Repair "
+                "the filesystem (fsck or a normal mount) before checking it."
+            )
         self._mount(["-o", "ro"], ["-o", READ_ONLY_MOUNT_OPTIONS[root_type]])
+
+    def _replay_pending(self, root_type: str) -> bool:
+        if root_type in EXT_JOURNALED:
+            header = runner.output(["dumpe2fs", "-h", self.root_mapper_path], sudo=True)
+            return EXT_NEEDS_RECOVERY.search(header) is not None
+        if root_type == "btrfs":
+            superblock = runner.output(
+                ["btrfs", "inspect-internal", "dump-super", self.root_mapper_path], sudo=True
+            )
+            return BTRFS_PENDING_LOG.search(superblock) is not None
+        return False
 
     def boot_bind_target(self) -> str:
         if (self.root_mount_path / "boot/firmware").is_dir():

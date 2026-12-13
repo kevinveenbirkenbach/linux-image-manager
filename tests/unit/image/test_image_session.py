@@ -48,6 +48,37 @@ def test_read_only_mount_skips_the_journal_replay(tmp_path, fake_runner, root_ty
     assert "ro" in READ_ONLY_MOUNT_OPTIONS[root_type].split(",")
 
 
+@pytest.mark.parametrize(
+    ("root_type", "probe", "superblock"),
+    [
+        ("ext4", "dumpe2fs", "Filesystem features:      has_journal extent needs_recovery"),
+        ("ext3", "dumpe2fs", "Filesystem features:      has_journal needs_recovery"),
+        ("btrfs", "dump-super", "log_root\t\t\t30539776"),
+    ],
+)
+def test_read_only_mount_refuses_an_unreplayed_journal(
+    tmp_path, fake_runner, root_type, probe, superblock
+):
+    fake_runner.outputs[probe] = superblock
+    with pytest.raises(LimError, match="not cleanly unmounted"):
+        _read_only_mounts(fake_runner, tmp_path, root_type)
+    assert [command for command in fake_runner.commands() if command[0] == "mount"] == []
+
+
+@pytest.mark.parametrize(
+    ("root_type", "probe", "superblock"),
+    [
+        ("ext4", "dumpe2fs", "Filesystem features:      has_journal extent dir_index"),
+        ("btrfs", "dump-super", "log_root\t\t\t0"),
+    ],
+)
+def test_read_only_mount_accepts_a_clean_journal(
+    tmp_path, fake_runner, root_type, probe, superblock
+):
+    fake_runner.outputs[probe] = superblock
+    assert len(_read_only_mounts(fake_runner, tmp_path, root_type)) == 2
+
+
 def test_read_only_mount_refuses_a_root_it_cannot_keep_unchanged(tmp_path, fake_runner):
     with pytest.raises(LimError, match="xfs"):
         _read_only_mounts(fake_runner, tmp_path, "xfs")
