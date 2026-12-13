@@ -1,4 +1,5 @@
 import json
+import os
 
 import pytest
 
@@ -14,6 +15,7 @@ from lim.image.initramfs.update import backup, files
 from lim.image.initramfs.update import run as boot_update
 from lim.image.security import hostkeys, unlock
 from tests.unit.image.initramfs.boot_update_image import (
+    DISK_UUID,
     HOST_KEY,
     build_image,
     digest,
@@ -66,6 +68,18 @@ class TestUpdateImage:
         assert record["target"] == "fresh.onion"
         assert record["key"] == "/k"
         assert record["unlock_command"] == "cryptroot-unlock"
+        assert record["luks_uuid"] == DISK_UUID
+
+    @pytest.mark.usefixtures("fake_runner")
+    def test_record_of_another_disk_is_refused_before_any_backup(self, tmp_path, home):
+        backend = InitramfsToolsBackend()
+        session = build_image(tmp_path, backend)
+        record = {"target": "other.onion", "key": "/k", "luks_uuid": "disk-b"}
+        unlock.save_record(home, os.getuid(), os.getgid(), "pi", record)
+        with pytest.raises(LimError, match="belongs to the disk with LUKS UUID disk-b"):
+            boot_update.update_image(make_options(rotate_onion=True), session, backend)
+        assert not (home / backup.BACKUPS_SUBPATH).exists()
+        assert json.loads((unlock.records_dir(home) / "pi.json").read_text()) == record
 
     @pytest.mark.usefixtures("fake_runner")
     def test_replacing_keys_saves_the_new_identity(self, tmp_path, home, monkeypatch):

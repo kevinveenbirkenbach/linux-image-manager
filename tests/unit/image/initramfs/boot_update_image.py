@@ -11,6 +11,7 @@ from lim.image.session import ImageSession
 OLD_KEY = "ssh-ed25519 AAAAold old@host"
 NEW_KEY = "ssh-ed25519 AAAAnew new@host"
 HOST_KEY = "ecdsa-sha2-nistp256 AAAAE2VjZHNh"
+DISK_UUID = "disk-a"
 
 
 def make_options(**flags):
@@ -33,6 +34,7 @@ def build_image(tmp_path, backend):
     session = ImageSession(Device("sda"))
     session.root_mount_path = tmp_path / "root"
     session.boot_mount_path = tmp_path / "boot"
+    session.root_partition_uuid = DISK_UUID
     root = session.root_mount_path
     for directory in ("etc/initramfs-tools", "boot", "etc/ssh", keygen.ONION_STAGING_DIR):
         (root / directory).mkdir(parents=True)
