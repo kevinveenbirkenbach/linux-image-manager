@@ -2,7 +2,8 @@ import pytest
 
 from lim.core.device import Device
 from lim.core.errors import LimError
-from lim.image.session import READ_ONLY_MOUNT_OPTIONS, ImageSession
+from lim.core.readonly import READ_ONLY_MOUNT_OPTIONS
+from lim.image.session import ImageSession
 
 
 def test_partition_paths_for_sd_card():

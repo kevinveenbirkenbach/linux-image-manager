@@ -7,6 +7,7 @@ from lim.core import device as device_module
 from lim.core import system
 from lim.core.device import Device
 from lim.core.errors import LimError
+from lim.core.readonly import READ_ONLY_MOUNT_OPTIONS
 from lim.image import crossarch
 from lim.image.initramfs import keygen
 from lim.image.initramfs.initramfs_tools import InitramfsToolsBackend
@@ -14,7 +15,6 @@ from lim.image.initramfs.mkinitcpio import MkinitcpioBackend
 from lim.image.initramfs.update import backup, files
 from lim.image.initramfs.update import run as boot_update
 from lim.image.security import hostkeys, unlock
-from lim.image.session import READ_ONLY_MOUNT_OPTIONS
 from tests.unit.image.initramfs.boot_update_image import (
     DISK_UUID,
     HOST_KEY,
