@@ -58,20 +58,32 @@ def _identity(options: BootUpdateOptions, record: dict) -> str:
     return record.get("key", "")
 
 
-def _register(
-    options: BootUpdateOptions, backend: InitramfsBackend, root: Path, hostname: str, onion: str
-) -> None:
-    if not (
+def _registers(options: BootUpdateOptions) -> bool:
+    return (
         options.add_tor_unlock
         or options.rotate_onion
         or options.rotate_host_keys
         or options.replace_authorized_keys
-    ):
+    )
+
+
+def _record_path(hostname: str) -> Path:
+    home = Path(pwd.getpwnam(system.real_user()).pw_dir)
+    return unlock.records_dir(home) / f"{unlock.record_name(hostname)}.json"
+
+
+def _register(
+    options: BootUpdateOptions,
+    backend: InitramfsBackend,
+    session: ImageSession,
+    hostname: str,
+    onion: str,
+) -> None:
+    if not _registers(options):
         return
     entry = pwd.getpwnam(system.real_user())
     name = unlock.record_name(hostname)
-    path = unlock.records_dir(Path(entry.pw_dir)) / f"{name}.json"
-    record = unlock.read_record(path) or {}
+    record = unlock.disk_record(_record_path(hostname), session.root_partition_uuid)
     target = onion or record.get("target", "")
     if not target:
         ui.warning(f"No unlock target is known for {name}; nothing to record or pin.")
@@ -82,7 +94,7 @@ def _register(
         unlock_command=backend.unlock_command(),
         hostname=hostname,
     )
-    unlock.store_and_pin(entry, name, record, backend.host_public_keys(root))
+    unlock.store_and_pin(entry, name, record, backend.host_public_keys(session.root_mount_path))
 
 
 def _restore(backup_dir: Path, session: ImageSession, failure: BaseException) -> None:
@@ -103,6 +115,8 @@ def update_image(
         raise LimError("--rotate-onion needs Tor unlock; add it with --add-tor-unlock.")
     hostname_path = root / "etc/hostname"
     hostname = hostname_path.read_text().strip() if hostname_path.is_file() else ""
+    if _registers(options):
+        unlock.disk_record(_record_path(hostname), session.root_partition_uuid)
     backup_dir = backup.create(system.real_home(), unlock.record_name(hostname), session)
     session.mount_chroot_binds()
     session.copy_resolv_conf()
@@ -115,7 +129,7 @@ def update_image(
         raise LimError(f"Boot update failed ({exc}); restored the backup {backup_dir}.") from exc
     backup.restore_resolver(backup_dir, session)
     try:
-        _register(options, backend, root, hostname, onion)
+        _register(options, backend, session, hostname, onion)
     except OSError as exc:
         raise LimError(
             f"Boot side updated, but saving the unlock record or host key pin failed ({exc}); "
