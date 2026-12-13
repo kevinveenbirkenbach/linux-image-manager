@@ -92,6 +92,17 @@ def read_record(path: Path) -> dict | None:
         return None
 
 
+def disk_record(path: Path, luks_uuid: str) -> dict:
+    record = read_record(path) or {}
+    bound = record.get("luks_uuid")
+    if bound and bound != luks_uuid:
+        raise LimError(
+            f"{path} belongs to the disk with LUKS UUID {bound}, not {luks_uuid}; "
+            "give this image its own hostname or move that record away first."
+        )
+    return {**record, "luks_uuid": luks_uuid}
+
+
 def _load_records() -> list[tuple[str, dict]]:
     directory = records_dir()
     if not directory.is_dir():
