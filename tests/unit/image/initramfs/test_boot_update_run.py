@@ -171,7 +171,7 @@ class TestRunBootUpdate:
         image = build_image(tmp_path, backend)
         (image.root_mount_path / "usr/bin").mkdir(parents=True)
         (image.root_mount_path / "usr/bin/env").write_bytes(
-            b"\x7fELF" + bytes([2, 1]) + bytes(12) + (183).to_bytes(2, "little")
+            b"\x7fELF" + bytes([2, 1]) + bytes(12) + (183).to_bytes(2, "little") + bytes(44)
         )
         backend.tor_files(image.root_mount_path)[0][1].write_text("old hook\n")
 

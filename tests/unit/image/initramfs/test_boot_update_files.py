@@ -24,7 +24,7 @@ def _options(*keys, replace=False, add_tor=False):
 
 
 def _elf(machine: int) -> bytes:
-    return b"\x7fELF" + bytes([2, 1]) + bytes(12) + machine.to_bytes(2, "little")
+    return b"\x7fELF" + bytes([2, 1]) + bytes(12) + machine.to_bytes(2, "little") + bytes(44)
 
 
 def _key_file(tmp_path, name, text):

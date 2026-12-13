@@ -24,8 +24,8 @@ _HANDLERS = {
 _AARCH32_ARCHITECTURES = ("armv7", "armv6")
 _ELF_MACHINE_ARM = 40
 _ELF_MACHINES = {62: "x86_64", 183: "aarch64"}
-_ELF_IDENT_AND_MACHINE_SIZE = 20
 _ELF32_HEADER_SIZE = 52
+_ELF_HEADER_SIZES = {b"\x7fELF\x01": _ELF32_HEADER_SIZE, b"\x7fELF\x02": 64}
 _ELF32_PROGRAM_HEADER_SIZE = 32
 _EF_ARM_EABI_VER5 = 0x05000000
 _PT_LOAD = 1
@@ -202,7 +202,10 @@ def _cpu_arch_in_attributes(section: bytes, order: str) -> int | None:
         scope = vendor_end + 1
         if section[offset + 4 : vendor_end] == b"aeabi" and section[scope] == _TAG_FILE:
             (size,) = struct.unpack_from(f"{order}I", section, scope + 1)
-            return _cpu_arch_in_tags(section, scope + 5, scope + size)
+            end = scope + size
+            if end > offset + length:
+                return None
+            return _cpu_arch_in_tags(section[:end], scope + 5, end)
         if length == 0:
             return None
         offset += length
@@ -234,7 +237,7 @@ def _arm_architecture(data: bytes, order: str) -> str:
 def image_architecture(root: Path) -> str:
     probe = _elf_probe(root)
     data = probe.read_bytes()
-    if len(data) < _ELF_IDENT_AND_MACHINE_SIZE or data[:4] != b"\x7fELF":
+    if data[:5] not in _ELF_HEADER_SIZES or len(data) < _ELF_HEADER_SIZES[data[:5]]:
         raise LimError(f"{probe} is no ELF binary; cannot tell the image architecture.")
     order = "<" if data[5] == 1 else ">"
     (machine,) = struct.unpack_from(f"{order}H", data, 18)

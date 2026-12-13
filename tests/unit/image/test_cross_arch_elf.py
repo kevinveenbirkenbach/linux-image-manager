@@ -51,7 +51,14 @@ def _arm_elf(attributes):
 
 def _attributes(cpu_arch):
     tags = b"\x05ARM1176JZF-S\x00" + bytes([6, cpu_arch, 9, 1])
-    file_scope = b"\x01" + struct.pack("<I", 5 + len(tags)) + tags
+    return _aeabi_section(b"\x01" + struct.pack("<I", 5 + len(tags)) + tags)
+
+
+def _file_scope(declared_size):
+    return _aeabi_section(b"\x01" + struct.pack("<I", declared_size) + bytes([6, 6]))
+
+
+def _aeabi_section(file_scope):
     aeabi = b"aeabi\x00" + file_scope
     gnu = b"gnu\x00"
     return b"A" + struct.pack("<I", 4 + len(gnu)) + gnu + struct.pack("<I", 4 + len(aeabi)) + aeabi
@@ -79,12 +86,18 @@ class TestArmImageArchitecture:
             _arm_elf(_attributes(6)[:-3]),
             _arm_elf(b"A" + struct.pack("<I", 0) + b"x\x00"),
             _arm_elf(b"B" + _attributes(6)[1:]),
+            _arm_elf(_file_scope(6)),
+            _arm_elf(_file_scope(100)),
         ],
     )
     def test_unreadable_attributes_fall_back_to_armv7(self, tmp_path, data):
         assert crossarch.image_architecture(_image_with_env(tmp_path, data)) == "armv7"
 
-    @pytest.mark.parametrize("size", [4, 6, 19])
+    def test_cpu_arch_ending_at_the_scope_end_counts(self, tmp_path):
+        root = _image_with_env(tmp_path, _arm_elf(_file_scope(7)))
+        assert crossarch.image_architecture(root) == "armv6"
+
+    @pytest.mark.parametrize("size", [4, 6, 19, 20, ELF32_HEADER_SIZE - 1])
     def test_truncated_elf_header_is_refused(self, tmp_path, size):
         root = _image_with_env(tmp_path, _arm_elf(_attributes(6))[:size])
         with pytest.raises(LimError, match="no ELF binary"):
