@@ -9,10 +9,14 @@ if [ -z "$pr" ]; then
     echo "No open bot pull request at $HEAD_SHA on $HEAD_BRANCH."
     exit 0
 fi
-foreign=$(gh api --paginate "repos/$GH_REPO/pulls/$pr/commits" \
-    --jq '.[] | select([.author.login, .committer.login, .commit.verification.verified]
+range=$(gh api "repos/$GH_REPO/compare/$DEFAULT_BRANCH...$HEAD_SHA")
+if [ "$(jq '.commits | length' <<<"$range")" != "$(jq '.total_commits' <<<"$range")" ]; then
+    echo "Pull request #$pr has more commits than one compare lists; leaving it to a reviewed merge."
+    exit 0
+fi
+foreign=$(jq -r '.commits[] | select([.author.login, .committer.login, .commit.verification.verified]
                | (.[0] == "dependabot[bot]" or .[0] == "github-actions[bot]")
-                 and (.[1] == .[0] or .[1] == "web-flow") and .[2] | not) | .sha')
+                 and (.[1] == .[0] or .[1] == "web-flow") and .[2] | not) | .sha' <<<"$range")
 if [ -n "$foreign" ]; then
     echo "Pull request #$pr carries commits not authored, committed and signed by a bot; leaving it to a reviewed merge:"
     echo "$foreign"
