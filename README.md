@@ -153,6 +153,12 @@ read it and impersonate the onion service, so treat the address as
 non-secret. Access control remains the SSH public key
 (`/etc/dropbear/root_key`), exactly as with the direct unlock.
 
+**Boot update trusts the image:** `lim boot-update` rebuilds the initramfs
+inside the image, so it runs the image's own `update-initramfs` or
+`mkinitcpio`, `dropbearkey` and package manager as root in a chroot on your
+machine, with `/dev`, `/sys` and `/proc` bound in. Only update images you
+built and control: a tampered image gets root on the machine that updates it.
+
 ## Development & Tests 🧪
 
 The unit suite mocks all external commands, so it runs safely on any machine. The end-to-end tests run the real `lim` and are grouped by pytest markers, so local runs stay fast and CI runs everything on every pull request and every push to master:

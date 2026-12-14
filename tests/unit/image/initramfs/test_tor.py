@@ -53,11 +53,12 @@ class TestBackendDispatch:
 
 class TestMkinitcpioTorUnlock:
     def test_installs_hooks_and_returns_address(self, tmp_path, plan, fake_runner):
-        _write_onion_hostname(tmp_path, "stableaddress.onion")
+        onion = f"{'stableaddress':a<56}.onion"
+        _write_onion_hostname(tmp_path, onion)
 
         address = MkinitcpioBackend().install_tor_unlock(plan.distribution, tmp_path)
 
-        assert address == "stableaddress.onion"
+        assert address == onion
         assert len(fake_runner.find("chroot", "pacman", "--needed", "tor", "busybox")) == 1
         assert len(fake_runner.find("install", "install", "etc/initcpio/install/tor")) == 1
         assert len(fake_runner.find("install", "hook", "etc/initcpio/hooks/tor")) == 1
@@ -147,9 +148,10 @@ class TestInitramfsToolsBackend:
     def test_install_tor_unlock_places_initramfs_tools_scripts(
         self, tmp_path, debian_plan, fake_runner
     ):
-        _write_onion_hostname(tmp_path, "debianonion.onion")
+        onion = f"{'debianonion':a<56}.onion"
+        _write_onion_hostname(tmp_path, onion)
         address = InitramfsToolsBackend().install_tor_unlock(debian_plan.distribution, tmp_path)
-        assert address == "debianonion.onion"
+        assert address == onion
         assert len(fake_runner.find("install", "hook", "hooks/tor")) == 1
         assert len(fake_runner.find("premount", "init-premount/tor")) == 1
         assert len(fake_runner.find("bottom", "init-bottom/tor")) == 1

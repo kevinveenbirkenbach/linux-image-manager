@@ -7,7 +7,7 @@ from lim.core.device import Device
 from lim.core.errors import LimError
 from lim.image import wizard
 from lim.image.acquire import transfer
-from lim.image.initramfs import mkinitcpio
+from lim.image.initramfs import keygen, mkinitcpio
 from lim.image.initramfs.initramfs_tools import InitramfsToolsBackend
 from lim.image.initramfs.mkinitcpio import MkinitcpioBackend
 from lim.image.plan import ImagePlan
@@ -59,12 +59,20 @@ class TestPin:
         assert known_hosts.stat().st_mode & 0o777 == 0o600
         assert ssh_config.stat().st_mode & 0o777 == 0o600
 
-    def test_wizard_pins_under_the_alias_remote_unlock_uses(self, tmp_path, monkeypatch):
+    def _wizard_record(self, tmp_path, monkeypatch):
         monkeypatch.setattr(wizard.pwd, "getpwnam", lambda _name: _owner(tmp_path))
+        session = ImageSession(Device("sda"))
+        session.root_mount_path = tmp_path / "root"
+        session.root_partition_uuid = "uuid-a"
+        (session.root_mount_path / "etc/ssh").mkdir(parents=True)
+        (session.root_mount_path / "etc/ssh/ssh_host_ecdsa_key.pub").write_text(ECDSA + "\n")
         answers = wizard._Answers("op", None, tmp_path / "id.pub", "pi", "pi", "")
         plan = ImagePlan(distribution="arch")
-        wizard._save_unlock_record(plan, answers, "pi", "x.onion", [ECDSA])
-        name = next((tmp_path / unlock.RECORDS_SUBPATH).glob("*.json")).stem
+        wizard._save_unlock_record(plan, answers, session, "pi", "x.onion")
+        return next((tmp_path / unlock.RECORDS_SUBPATH).glob("*.json"))
+
+    def test_wizard_pins_under_the_alias_remote_unlock_uses(self, tmp_path, monkeypatch):
+        name = self._wizard_record(tmp_path, monkeypatch).stem
         pinned = (tmp_path / hostkeys.KNOWN_HOSTS_SUBPATH).read_text()
         assert pinned.startswith(f"{hostkeys.host_key_alias(name)} ")
 
@@ -76,6 +84,31 @@ class TestPin:
         unlock.save_and_pin(_owner(tmp_path), "pi", record, [ECDSA])
         assert not (tmp_path / hostkeys.KNOWN_HOSTS_SUBPATH).exists()
         assert not (tmp_path / hostkeys.SSH_CONFIG_SUBPATH).exists()
+
+    def test_wizard_record_belongs_to_its_disk_from_the_start(self, tmp_path, monkeypatch):
+        record = self._wizard_record(tmp_path, monkeypatch)
+        with pytest.raises(LimError, match="belongs to the disk with LUKS UUID uuid-a"):
+            unlock.disk_record(record, "uuid-b")
+
+
+class TestOnionAddress:
+    def _staged(self, tmp_path, content):
+        hostname = tmp_path / keygen.ONION_STAGING_DIR / "hostname"
+        hostname.parent.mkdir(parents=True)
+        hostname.write_text(content)
+        return tmp_path
+
+    def test_a_v3_address_from_the_image_is_kept(self, tmp_path):
+        address = "a" * 56 + ".onion"
+        assert keygen.generate_onion_keys(self._staged(tmp_path, address + "\n")) == address
+
+    @pytest.mark.parametrize(
+        "content",
+        ["x.onion\n", f"{'a' * 56}.onion\n  ProxyCommand sh -c id\n", "root:$6$hash:19000::\n"],
+    )
+    def test_anything_else_never_reaches_the_ssh_config(self, tmp_path, content):
+        with pytest.raises(LimError, match="no v3 onion address"):
+            keygen.generate_onion_keys(self._staged(tmp_path, content))
 
 
 class TestBackendHostKeys:
