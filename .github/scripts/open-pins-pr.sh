@@ -9,12 +9,12 @@ if git diff --quiet -- lim/pins.yml; then
   exit 0
 fi
 
-git config user.name "github-actions[bot]"
-git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-gh auth setup-git
-git switch -C "$branch"
-git commit -m "$title" -- lim/pins.yml
-git push --force origin "$branch"
+repo="repos/$GITHUB_REPOSITORY"
+head="$(git rev-parse HEAD)"
+gh api -X PATCH "$repo/git/refs/heads/$branch" -f sha="$head" -F force=true \
+  || gh api -X POST "$repo/git/refs" -f ref="refs/heads/$branch" -f sha="$head"
+gh api -X PUT "$repo/contents/lim/pins.yml" -f branch="$branch" -f message="$title" \
+  -f sha="$(git rev-parse HEAD:lim/pins.yml)" -f content="$(base64 -w0 lim/pins.yml)" >/dev/null
 
 open="$(gh pr list --head "$branch" --state open --json number --jq length)"
 if [ "$open" = "0" ]; then
