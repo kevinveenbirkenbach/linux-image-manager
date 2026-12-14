@@ -73,7 +73,11 @@ def save_and_pin(entry: pwd.struct_passwd, name: str, record: dict, host_keys: l
     try:
         _save(entry, name, record)
     except OSError as exc:
-        ui.warning(f"Could not save unlock record: {exc}")
+        ui.warning(
+            f"Could not save unlock record: {exc}; nothing pinned. Plug the disk in and run "
+            "lim --type boot-update --add-tor-unlock to record and pin it."
+        )
+        return
     try:
         _pin(entry, name, record, host_keys)
     except OSError as exc:

@@ -68,6 +68,15 @@ class TestPin:
         pinned = (tmp_path / hostkeys.KNOWN_HOSTS_SUBPATH).read_text()
         assert pinned.startswith(f"{hostkeys.host_key_alias(name)} ")
 
+    def test_unsaved_record_leaves_no_pin_remote_unlock_cannot_reach(self, tmp_path):
+        records = tmp_path / unlock.RECORDS_SUBPATH
+        records.parent.mkdir(parents=True)
+        records.write_text("")
+        record = {"target": "x.onion", "key": ""}
+        unlock.save_and_pin(_owner(tmp_path), "pi", record, [ECDSA])
+        assert not (tmp_path / hostkeys.KNOWN_HOSTS_SUBPATH).exists()
+        assert not (tmp_path / hostkeys.SSH_CONFIG_SUBPATH).exists()
+
 
 class TestBackendHostKeys:
     def test_mkinitcpio_creates_ssh_keys_before_the_build(self, tmp_path, fake_runner):
