@@ -4,9 +4,11 @@ import pwd
 import pytest
 
 from lim.core import runner
+from lim.core.device import Device
 from lim.image import wizard
 from lim.image.plan import ImagePlan
 from lim.image.security import hostkeys, unlock
+from lim.image.session import ImageSession
 from tests.e2e import ssh_harness
 from tests.e2e.ssh_harness import UNLOCK_PHRASE, FakeInitramfs
 
@@ -36,8 +38,13 @@ def operator(tmp_path, monkeypatch):
 
 def _create_image_record(operator, host_public_key):
     answers = wizard._Answers("op", None, operator["key"].with_suffix(".pub"), "pi", "pi", "")
+    session = ImageSession(Device("sda"))
+    session.root_mount_path = operator["home"].parent / "image"
+    session.root_partition_uuid = "uuid-pi"
+    (session.root_mount_path / "etc/ssh").mkdir(parents=True, exist_ok=True)
+    (session.root_mount_path / "etc/ssh/ssh_host_ecdsa_key.pub").write_text(host_public_key)
     plan = ImagePlan(distribution="arch")
-    wizard._save_unlock_record(plan, answers, "pi", TARGET, [host_public_key])
+    wizard._save_unlock_record(plan, answers, session, "pi", TARGET)
 
 
 def _remote_unlock(monkeypatch, operator, server, env):

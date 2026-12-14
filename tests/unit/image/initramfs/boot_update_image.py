@@ -12,6 +12,7 @@ OLD_KEY = "ssh-ed25519 AAAAold old@host"
 NEW_KEY = "ssh-ed25519 AAAAnew new@host"
 HOST_KEY = "ecdsa-sha2-nistp256 AAAAE2VjZHNh"
 DISK_UUID = "disk-a"
+KEPT_ONION = f"{'keep':a<56}.onion"
 
 
 def make_options(**flags):
@@ -44,7 +45,7 @@ def build_image(tmp_path, backend):
     (root / "etc/hostname").write_text("pi\n")
     (root / "etc/crypttab").write_text("x UUID=1 none luks,initramfs\n")
     (root / "etc/fstab").write_text("/dev/mapper/x / ext4 defaults 0 1\n")
-    (root / keygen.ONION_STAGING_DIR / "hostname").write_text("keep.onion\n")
+    (root / keygen.ONION_STAGING_DIR / "hostname").write_text(f"{KEPT_ONION}\n")
     for source, target, _ in backend.tor_files(root):
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(source.read_bytes())
@@ -81,5 +82,5 @@ def image_with_new_key(tmp_path):
 def recorded_image(tmp_path, home, key):
     backend = InitramfsToolsBackend()
     session = build_image(tmp_path, backend)
-    unlock.save_record(home, os.getuid(), os.getgid(), "pi", {"target": "keep.onion", "key": key})
+    unlock.save_record(home, os.getuid(), os.getgid(), "pi", {"target": KEPT_ONION, "key": key})
     return backend, session
