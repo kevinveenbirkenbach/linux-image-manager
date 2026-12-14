@@ -1,3 +1,4 @@
+import re
 from pathlib import Path
 
 from lim.core import ui
@@ -6,6 +7,7 @@ from lim.image.session import chroot_script
 
 ONION_STAGING_DIR = "etc/tor/initramfs-onion"
 TORRC_STAGING_PATH = "etc/tor/initramfs-torrc"
+ONION_ADDRESS = re.compile(r"[a-z2-7]{56}\.onion")
 
 
 def generate_onion_keys(root: Path) -> str:
@@ -22,4 +24,10 @@ def generate_onion_keys(root: Path) -> str:
         )
         if not hostname_path.is_file():
             raise LimError(f"Onion key generation produced no {hostname_path}.")
-    return hostname_path.read_text().strip()
+    address = hostname_path.read_text().strip()
+    if not ONION_ADDRESS.fullmatch(address):
+        raise LimError(
+            f"{hostname_path} holds no v3 onion address; refusing to write it into the "
+            "unlock record and the SSH config."
+        )
+    return address

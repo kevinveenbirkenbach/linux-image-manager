@@ -123,19 +123,20 @@ def _configure_login_user(session: ImageSession, user: str, password: str, pubke
 
 
 def _save_unlock_record(
-    plan: ImagePlan, answers: _Answers, hostname: str, onion: str | None, host_keys: list[str]
+    plan: ImagePlan, answers: _Answers, session: ImageSession, hostname: str, onion: str | None
 ) -> None:
     if not onion:
         return
     name = unlock.record_name(hostname)
-    private_key = str(answers.pubkey).removesuffix(".pub")
-    unlock_command = get_backend(plan.distribution).unlock_command()
+    backend = get_backend(plan.distribution)
     record = {
         "target": onion,
-        "key": private_key,
-        "unlock_command": unlock_command,
+        "key": str(answers.pubkey).removesuffix(".pub"),
+        "unlock_command": backend.unlock_command(),
         "hostname": hostname,
+        "luks_uuid": session.root_partition_uuid,
     }
+    host_keys = backend.host_public_keys(session.root_mount_path)
     unlock.save_and_pin(pwd.getpwnam(answers.host_user), name, record, host_keys)
 
 
@@ -165,10 +166,9 @@ def _execute(plan: ImagePlan, answers: _Answers) -> None:
         session.mount_chroot_binds()
         session.copy_resolv_conf()
         onion = configure_encryption(plan, session, authorized_keys)
-        host_keys = get_backend(plan.distribution).host_public_keys(session.root_mount_path)
         install_packages(plan.distribution, session.root_mount_path, "sudo")
         _configure_login_user(session, answers.login_user, answers.login_password, answers.pubkey)
-        _save_unlock_record(plan, answers, hostname, onion, host_keys)
+        _save_unlock_record(plan, answers, session, hostname, onion)
         _print_summary(answers, hostname, onion)
     finally:
         if authorized_keys is not None:
