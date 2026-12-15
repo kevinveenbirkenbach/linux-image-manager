@@ -84,6 +84,12 @@ def test_auto_confirm_refuses_before_any_device_write(guided):
     assert guided.record.read_text() == before
 
 
+def test_blank_hostname_is_asked_again_before_the_record_check(guided):
+    guided.run([], ["", "fresh"])
+    [(_plan, collected)] = guided.executed
+    assert (collected.hostname, collected.login_user) == ("fresh", "pi")
+
+
 def test_no_existing_record_asks_no_replace_question(guided):
     guided.run([], ["box"])
     [(_plan, collected)] = guided.executed

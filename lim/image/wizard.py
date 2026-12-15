@@ -71,6 +71,9 @@ def _ask_hostname(host_user: str, *, auto_confirm: bool) -> str:
     records = unlock.records_dir(Path(pwd.getpwnam(host_user).pw_dir))
     while True:
         hostname = ui.ask("Hostname for the system:").strip()
+        if not hostname:
+            ui.warning("A hostname is required: its unlock record is checked before the write.")
+            continue
         existing = records / f"{unlock.record_name(hostname)}.json"
         if not existing.exists():
             return hostname
