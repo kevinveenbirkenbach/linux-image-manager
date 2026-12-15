@@ -140,16 +140,9 @@ class ImageSession:
     def copy_resolv_conf(self) -> None:
         ui.info("Copy resolv.conf...")
         fsutil.refuse_symlinks(self.root_mount_path, self.root_mount_path / "etc")
+        etc = f"{self.root_mount_path}/etc/"
         copied = runner.run(
-            [
-                "cp",
-                "--remove-destination",
-                "-v",
-                "/etc/resolv.conf",
-                f"{self.root_mount_path}/etc/",
-            ],
-            sudo=True,
-            check=False,
+            ["cp", "--remove-destination", "-v", "/etc/resolv.conf", etc], sudo=True, check=False
         )
         if copied.returncode != 0:
             ui.warning("Failed. Probably there is no internet connection available.")
