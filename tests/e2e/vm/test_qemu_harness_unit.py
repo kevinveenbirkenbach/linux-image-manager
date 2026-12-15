@@ -4,8 +4,10 @@ from pathlib import Path
 import pytest
 
 from lim import config as lim_config
+from tests.e2e.fixtures.account_fake import FailingAccountRun
 from tests.e2e.qemu import config, harness, tor_net
 from tests.e2e.qemu.boot import unlock as boot_unlock
+from tests.e2e.qemu.boot import update as boot_update
 from tests.e2e.qemu.config import QemuSpec
 
 
@@ -176,6 +178,14 @@ class TestOrchestratorGlue:
     def test_choose_accel_falls_back_to_tcg_without_kvm_access(self, monkeypatch):
         monkeypatch.setattr(harness.os, "access", lambda _path, _mode: False)
         assert harness.choose_accel(harness.DEFAULT_ARCH) == "tcg"
+
+
+class TestBootUpdateAccount:
+    def test_lim_runs_as_a_throwaway_account_removed_although_the_step_fails(self, monkeypatch):
+        run = FailingAccountRun(monkeypatch, "/dev/loop9", RuntimeError("boot-update step failed"))
+        with pytest.raises(RuntimeError, match="boot-update step failed"):
+            boot_update.update(_spec(), ["--rotate-onion"])
+        run.assert_ran_as_a_removed_throwaway()
 
 
 class TestChutneyParsing:
