@@ -1,5 +1,6 @@
 import json
 import os
+import pwd
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -24,7 +25,7 @@ class _StubBackend:
 @pytest.fixture
 def guided(tmp_path, answers, monkeypatch):
     home = tmp_path / "home"
-    entry = SimpleNamespace(pw_dir=str(home), pw_uid=os.getuid(), pw_gid=os.getgid())
+    entry = pwd.struct_passwd(("op", "x", os.getuid(), os.getgid(), "", str(home), "/bin/sh"))
     pubkey = tmp_path / "id.pub"
     pubkey.write_text("ssh-ed25519 AAAA user@host\n")
     record = unlock.records_dir(home) / "box.json"

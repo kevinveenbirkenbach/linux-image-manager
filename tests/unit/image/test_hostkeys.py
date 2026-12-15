@@ -1,6 +1,9 @@
+import contextlib
 import os
 import pwd
 import shlex
+import threading
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
@@ -59,6 +62,47 @@ class TestPin:
         assert "IdentityFile" not in ssh_config.read_text()
         assert known_hosts.stat().st_mode & 0o777 == 0o600
         assert ssh_config.stat().st_mode & 0o777 == 0o600
+
+    def test_a_linked_ssh_config_stays_linked(self, tmp_path):
+        dotfile = tmp_path / "dotfiles" / "ssh_config"
+        dotfile.parent.mkdir()
+        dotfile.write_text("Host other\n")
+        ssh_config = tmp_path / hostkeys.SSH_CONFIG_SUBPATH
+        ssh_config.parent.mkdir()
+        ssh_config.symlink_to(dotfile)
+        hostkeys.pin(_owner(tmp_path), "pi", "x.onion", "", [ECDSA])
+        assert ssh_config.is_symlink()
+        assert "Host other\n" in dotfile.read_text()
+        assert "Host boot.pi\n" in dotfile.read_text()
+
+    def test_a_linked_lock_folder_is_refused_and_left_alone(self, tmp_path):
+        elsewhere = tmp_path / "elsewhere"
+        elsewhere.mkdir()
+        lock_folder = (tmp_path / "home" / hostkeys.LOCK_SUBPATH).parent
+        lock_folder.parent.mkdir(parents=True)
+        lock_folder.symlink_to(elsewhere)
+        with pytest.raises(NotADirectoryError), hostkeys.trust_lock(_owner(tmp_path / "home")):
+            pass
+        assert list(elsewhere.iterdir()) == []
+
+    def test_concurrent_pins_under_one_account_keep_both_aliases(self, tmp_path, monkeypatch):
+        both_read = threading.Barrier(2, timeout=1)
+        replace = hostkeys.replace_known_hosts
+
+        def replace_after_both_read(text, alias, public_keys):
+            with contextlib.suppress(threading.BrokenBarrierError):
+                both_read.wait()
+            return replace(text, alias, public_keys)
+
+        monkeypatch.setattr(hostkeys, "replace_known_hosts", replace_after_both_read)
+        owner = _owner(tmp_path)
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            pins = [pool.submit(hostkeys.pin, owner, name, "x.onion", "", [ECDSA]) for name in "ab"]
+            aliases = {future.result() for future in pins}
+        known_hosts = tmp_path / hostkeys.KNOWN_HOSTS_SUBPATH
+        ssh_config = (tmp_path / hostkeys.SSH_CONFIG_SUBPATH).read_text()
+        assert {alias for alias in aliases if hostkeys.is_pinned(known_hosts, alias)} == aliases
+        assert {alias for alias in aliases if f"Host {alias}\n" in ssh_config} == aliases
 
     def _wizard_save(self, tmp_path, monkeypatch, pubkey):
         monkeypatch.setattr(wizard.pwd, "getpwnam", lambda _name: _owner(tmp_path))
