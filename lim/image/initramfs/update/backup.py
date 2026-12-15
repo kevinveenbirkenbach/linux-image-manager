@@ -3,7 +3,7 @@ from collections.abc import Iterator
 from datetime import datetime
 from pathlib import Path
 
-from lim.core import ui
+from lim.core import fsutil, ui
 from lim.image.session import ImageSession
 
 BACKUPS_SUBPATH = ".local/share/lim/boot-backups"
@@ -26,6 +26,12 @@ def _root_paths(session: ImageSession, extra: tuple[str, ...]) -> tuple[str, ...
     if session.boot_bind_target() == f"{session.root_mount_path}/boot":
         return (*ROOT_PATHS, *extra)
     return ("boot", *ROOT_PATHS, *extra)
+
+
+def _refuse_linked_parents(session: ImageSession, extra: tuple[str, ...]) -> None:
+    root = session.root_mount_path
+    for relative in _root_paths(session, extra):
+        fsutil.refuse_symlinks(root, (root / relative).parent)
 
 
 def _pairs(
@@ -52,6 +58,7 @@ def _copy(source: Path, target: Path, skip: set[str]) -> None:
 
 
 def create(home: Path, name: str, session: ImageSession, extra: tuple[str, ...]) -> Path:
+    _refuse_linked_parents(session, extra)
     stamp = datetime.now().astimezone().strftime("%Y%m%dT%H%M%S.%f")
     backup_dir = home / BACKUPS_SUBPATH / name / stamp
     backup_dir.mkdir(mode=0o700, parents=True)
@@ -83,6 +90,7 @@ def restore_resolver(backup_dir: Path, session: ImageSession) -> None:
 
 def restore(backup_dir: Path, session: ImageSession, extra: tuple[str, ...]) -> None:
     ui.warning(f"Restoring the boot side from {backup_dir}...")
+    _refuse_linked_parents(session, extra)
     for live, saved, skip in _pairs(backup_dir, session, extra):
         if live.exists() or live.is_symlink():
             _prune(live, saved, top=True)

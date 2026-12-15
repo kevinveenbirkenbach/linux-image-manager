@@ -42,9 +42,7 @@ def _bound_record(records: dict[str, dict], luks_uuid: str) -> tuple[str, dict] 
     return None
 
 
-def select(
-    unlock_target: str | None, luks_uuid: str, hostname: str, *, makes_target: bool
-) -> tuple[str, dict]:
+def select(unlock_target: str | None, luks_uuid: str, hostname: str) -> tuple[str, dict]:
     records = _saved_records()
     candidates = [
         name for name, record in records.items() if record.get("luks_uuid") in (None, "", luks_uuid)
@@ -62,7 +60,7 @@ def select(
             f"{luks_uuid}; give this image its own hostname to keep both disks unlockable",
             candidates,
         )
-    if name in records or makes_target or not candidates:
+    if name in records or not candidates:
         return name, {**records.get(name, {}), "luks_uuid": luks_uuid}
     raise _unclear(
         f"No unlock record is named {name} or bound to the disk with LUKS UUID {luks_uuid}",

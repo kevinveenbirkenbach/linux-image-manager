@@ -85,7 +85,11 @@ class MkinitcpioBackend(InitramfsBackend):
             key = root / relative
             fsutil.refuse_symlinks(root, key)
             key.unlink(missing_ok=True)
-        image_session.chroot_run(root, ["ssh-keygen", "-A"])
+        for kind in DROPBEAR_KEY_TYPES:
+            image_session.chroot_run(
+                root,
+                ["ssh-keygen", "-q", "-t", kind, "-N", "", "-f", f"/etc/ssh/ssh_host_{kind}_key"],
+            )
 
     def shared_host_key_paths(self) -> tuple[str, ...]:
         return tuple(

@@ -4,7 +4,7 @@ from lim.core.errors import LimError
 from lim.image import crossarch
 from lim.image.initramfs import detect_backend
 from lim.image.initramfs.initramfs_tools import InitramfsToolsBackend
-from lim.image.initramfs.mkinitcpio import MkinitcpioBackend
+from lim.image.initramfs.mkinitcpio import DROPBEAR_KEY_TYPES, MkinitcpioBackend
 from lim.image.initramfs.update import files
 from lim.image.initramfs.update.options import BootUpdateOptions
 
@@ -197,10 +197,11 @@ class TestBackendBootSteps:
         with pytest.raises(LimError, match="No dropbear initramfs key directory"):
             InitramfsToolsBackend().rotate_host_keys(tmp_path)
 
-    def test_mkinitcpio_rotation_replaces_the_openssh_keys(self, tmp_path, fake_runner):
+    def test_mkinitcpio_rotation_regenerates_only_the_declared_keys(self, tmp_path, fake_runner):
         (tmp_path / "etc/ssh").mkdir(parents=True)
         (tmp_path / "etc/ssh/ssh_host_rsa_key").write_bytes(b"old")
         (tmp_path / "etc/ssh/ssh_host_rsa_key.pub").write_bytes(b"old")
         MkinitcpioBackend().rotate_host_keys(tmp_path)
         assert list((tmp_path / "etc/ssh").iterdir()) == []
-        assert len(fake_runner.find("chroot", "ssh-keygen", "-A")) == 1
+        generated = [cmd[cmd.index("-t") + 1] for cmd in fake_runner.find("chroot", "ssh-keygen")]
+        assert generated == list(DROPBEAR_KEY_TYPES)

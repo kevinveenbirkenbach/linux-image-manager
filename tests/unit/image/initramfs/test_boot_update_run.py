@@ -23,6 +23,14 @@ from tests.unit.image.initramfs.boot_update_image import (
 )
 
 
+def _assert_lost_onion_refused(home, monkeypatch, backend, session):
+    shutil.rmtree(session.root_mount_path / keygen.ONION_STAGING_DIR)
+    monkeypatch.setattr(keygen, "generate_onion_keys", lambda _root: pytest.fail("keygen"))
+    with pytest.raises(LimError, match="--rotate-onion"):
+        boot_update.update_image(make_options(), session, backend)
+    assert not (home / backup.BACKUPS_SUBPATH).exists()
+
+
 class TestUpdateImage:
     @pytest.mark.usefixtures("home")
     def test_second_run_changes_nothing(self, tmp_path, fake_runner):
@@ -122,10 +130,30 @@ class TestUpdateImage:
     def test_lost_onion_copy_is_refused_before_any_backup(self, tmp_path, home, monkeypatch):
         backend = InitramfsToolsBackend()
         session = build_image(tmp_path, backend)
-        shutil.rmtree(session.root_mount_path / keygen.ONION_STAGING_DIR)
-        monkeypatch.setattr(keygen, "generate_onion_keys", lambda _root: pytest.fail("keygen"))
-        with pytest.raises(LimError, match="--rotate-onion"):
-            boot_update.update_image(make_options(), session, backend)
+        _assert_lost_onion_refused(home, monkeypatch, backend, session)
+
+    @pytest.mark.usefixtures("fake_runner")
+    def test_hooked_tor_without_its_files_and_onion_copy_is_refused(
+        self, tmp_path, home, monkeypatch
+    ):
+        backend, session = mkinitcpio_image(tmp_path)
+        for _, target, _ in backend.tor_files(session.root_mount_path):
+            target.unlink()
+        _assert_lost_onion_refused(home, monkeypatch, backend, session)
+
+    @pytest.mark.usefixtures("fake_runner")
+    def test_symlinked_ssh_directory_is_refused_before_any_backup(self, tmp_path, home):
+        backend, session = mkinitcpio_image(tmp_path)
+        outside = tmp_path / "outside"
+        outside.mkdir()
+        (outside / "ssh_host_rsa_key").write_bytes(b"host")
+        ssh = session.root_mount_path / "etc/ssh"
+        shutil.rmtree(ssh)
+        ssh.symlink_to(outside)
+        options = make_options(rotate_host_keys=True, rotate_system_host_keys=True)
+        with pytest.raises(LimError, match="Refusing to follow the symlink"):
+            boot_update.update_image(options, session, backend)
+        assert (outside / "ssh_host_rsa_key").read_bytes() == b"host"
         assert not (home / backup.BACKUPS_SUBPATH).exists()
 
     @pytest.mark.usefixtures("home", "fake_runner")

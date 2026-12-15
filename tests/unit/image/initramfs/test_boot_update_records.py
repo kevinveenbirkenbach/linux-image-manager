@@ -79,6 +79,17 @@ class TestUnlockRecordSelection:
         assert json.loads((records / "renamed.json").read_text())["target"] == "fresh.onion"
         assert not (records / "pi.json").exists()
 
+    def test_onion_rotation_does_not_bypass_an_unbound_record(self, tmp_path, home):
+        backend = InitramfsToolsBackend()
+        session = build_image(tmp_path, backend)
+        _save_records(home, "", "legacy")
+        with pytest.raises(LimError, match=r"Candidate records: \['legacy'\]\."):
+            boot_update.update_image(make_options(rotate_onion=True), session, backend)
+        assert not (home / backup.BACKUPS_SUBPATH).exists()
+        assert sorted(unlock.records_dir(home).iterdir()) == [
+            unlock.records_dir(home) / "legacy.json"
+        ]
+
     def test_unbound_record_under_another_name_is_refused_listing_it(
         self, tmp_path, home, monkeypatch
     ):

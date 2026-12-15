@@ -18,6 +18,20 @@ from tests.unit.image.initramfs.boot_update_image import (
 
 
 class TestRollback:
+    def test_restore_refuses_a_symlinked_parent(self, tmp_path, home):
+        backend, session = mkinitcpio_image(tmp_path)
+        ssh = session.root_mount_path / "etc/ssh"
+        (ssh / "ssh_host_rsa_key").write_bytes(b"old")
+        extra = backend.shared_host_key_paths()
+        backup_dir = backup.create(home, "pi", session, extra)
+        outside = tmp_path / "outside"
+        outside.mkdir()
+        shutil.rmtree(ssh)
+        ssh.symlink_to(outside)
+        with pytest.raises(LimError, match="Refusing to follow the symlink"):
+            backup.restore(backup_dir, session, extra)
+        assert list(outside.iterdir()) == []
+
     def test_failed_rebuild_restores_the_backup(self, tmp_path, home, fake_runner):
         backend, session, keys, new_key = image_with_new_key(tmp_path)
         original = digest(keys)

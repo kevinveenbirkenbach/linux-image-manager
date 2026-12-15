@@ -58,7 +58,7 @@ def _refuse_lost_onion(options: BootUpdateOptions, backend: InitramfsBackend, ro
     if (
         options.rotate_onion
         or not _refreshes_tor(options, backend, root)
-        or not backend.tor_files_installed(root)
+        or (options.add_tor_unlock and not backend.tor_files_installed(root))
     ):
         return
     hostname = root / keygen.ONION_STAGING_DIR / "hostname"
@@ -146,7 +146,7 @@ def _restore(
 ) -> None:
     try:
         backup.restore(backup_dir, session, extra)
-    except OSError as exc:
+    except (OSError, LimError) as exc:
         raise LimError(
             f"Boot update failed ({failure!r}) and restoring the backup failed too ({exc}); "
             f"restore {backup_dir} by hand."
@@ -165,12 +165,7 @@ def update_image(
     hostname = hostname_path.read_text().strip() if hostname_path.is_file() else ""
     selected = None
     if _registers(options):
-        name, record = records.select(
-            options.unlock_target,
-            session.root_partition_uuid,
-            hostname,
-            makes_target=_refreshes_tor(options, backend, root),
-        )
+        name, record = records.select(options.unlock_target, session.root_partition_uuid, hostname)
         selected = (name, {**record, "hostname": hostname})
     tor_packages = _tor_packages(options, backend, root)
     extra = backend.shared_host_key_paths() if options.rotate_host_keys else ()
