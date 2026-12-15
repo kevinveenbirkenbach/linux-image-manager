@@ -7,7 +7,6 @@ import pytest
 from lim.core.errors import LimError
 from lim.image.initramfs import keygen
 from lim.image.initramfs.initramfs_tools import InitramfsToolsBackend
-from lim.image.initramfs.mkinitcpio import MkinitcpioBackend
 from lim.image.initramfs.update import backup, files
 from lim.image.initramfs.update import run as boot_update
 from lim.image.security import hostkeys, unlock
@@ -17,6 +16,7 @@ from tests.unit.image.initramfs.boot_update_image import (
     build_image,
     digest,
     make_options,
+    mkinitcpio_image,
     new_key_file,
     recorded_image,
     stub_new_onion,
@@ -130,14 +130,10 @@ class TestUpdateImage:
 
     @pytest.mark.usefixtures("home", "fake_runner")
     def test_refresh_keeps_a_removed_mkinitcpio_tor_hook_out(self, tmp_path):
-        backend = MkinitcpioBackend()
-        session = build_image(tmp_path, InitramfsToolsBackend())
+        backend, session = mkinitcpio_image(tmp_path)
         root = session.root_mount_path
         conf = root / "etc/mkinitcpio.conf"
         conf.write_text("HOOKS=(base netconf dropbear encryptssh)\n")
-        for source, target, _ in backend.tor_files(root):
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(source.read_bytes())
         before = digest(conf)
         boot_update.update_image(make_options(), session, backend)
         assert digest(conf) == before
@@ -147,7 +143,7 @@ class TestUpdateImage:
     def test_rotating_shared_host_keys_with_both_flags_repins_them(
         self, tmp_path, home, monkeypatch
     ):
-        backend, session = _mkinitcpio_image(tmp_path)
+        backend, session = mkinitcpio_image(tmp_path)
         root = session.root_mount_path
         (root / "etc/ssh/ssh_host_ecdsa_key.pub").write_text("ecdsa-sha2-nistp256 AAAAold\n")
         stub_new_onion(monkeypatch, "unused.onion")
@@ -165,7 +161,7 @@ class TestUpdateImage:
     def test_shared_host_key_rotation_without_the_system_flag_is_refused(
         self, tmp_path, home, monkeypatch
     ):
-        backend, session = _mkinitcpio_image(tmp_path)
+        backend, session = mkinitcpio_image(tmp_path)
         key = session.root_mount_path / "etc/ssh/ssh_host_ecdsa_key.pub"
         key.write_text("ecdsa-sha2-nistp256 AAAAold\n")
         before = digest(key)
@@ -184,14 +180,3 @@ class TestUpdateImage:
         stub_new_onion(monkeypatch, "unused.onion")
         boot_update.update_image(make_options(rotate_host_keys=True), session, backend)
         assert rotated == [session.root_mount_path]
-
-
-def _mkinitcpio_image(tmp_path):
-    backend = MkinitcpioBackend()
-    session = build_image(tmp_path, InitramfsToolsBackend())
-    root = session.root_mount_path
-    (root / "etc/mkinitcpio.conf").write_text("HOOKS=(base netconf tor dropbear encryptssh)\n")
-    for source, target, _ in backend.tor_files(root):
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes(source.read_bytes())
-    return backend, session

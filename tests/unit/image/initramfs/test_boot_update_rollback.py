@@ -6,7 +6,6 @@ import pytest
 from lim import packages
 from lim.core.errors import LimError
 from lim.image.initramfs.initramfs_tools import InitramfsToolsBackend
-from lim.image.initramfs.mkinitcpio import MkinitcpioBackend
 from lim.image.initramfs.update import backup
 from lim.image.initramfs.update import run as boot_update
 from tests.unit.image.initramfs.boot_update_image import (
@@ -14,6 +13,7 @@ from tests.unit.image.initramfs.boot_update_image import (
     digest,
     image_with_new_key,
     make_options,
+    mkinitcpio_image,
 )
 
 
@@ -87,13 +87,8 @@ class TestRollback:
     def test_host_key_rotation_backs_up_and_restores_only_the_rotated_keys(
         self, tmp_path, home, monkeypatch
     ):
-        backend = MkinitcpioBackend()
-        session = build_image(tmp_path, InitramfsToolsBackend())
+        backend, session = mkinitcpio_image(tmp_path)
         root = session.root_mount_path
-        (root / "etc/mkinitcpio.conf").write_text("HOOKS=(base netconf tor dropbear encryptssh)\n")
-        for source, target, _ in backend.tor_files(root):
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(source.read_bytes())
         rotated = [root / relative for relative in backend.shared_host_key_paths()]
         kept = root / "etc/ssh/ssh_host_ed25519_key"
         for key in [*rotated, kept]:
