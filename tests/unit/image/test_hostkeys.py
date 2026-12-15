@@ -80,13 +80,14 @@ class TestPin:
         pinned = (tmp_path / hostkeys.KNOWN_HOSTS_SUBPATH).read_text()
         assert pinned.startswith(f"{hostkeys.host_key_alias(name)} ")
 
+    @pytest.mark.parametrize("key_name", ["id.pub", "pi_key"])
     def test_unsaved_record_leaves_no_pin_and_names_the_key_to_recover(
-        self, tmp_path, monkeypatch, capsys
+        self, tmp_path, monkeypatch, capsys, key_name
     ):
         records = tmp_path / unlock.RECORDS_SUBPATH
         records.parent.mkdir(parents=True)
         records.write_text("")
-        pubkey = tmp_path / "ssh keys" / "id.pub"
+        pubkey = tmp_path / "ssh keys" / key_name
         assert self._wizard_save(tmp_path, monkeypatch, pubkey) is False
         assert not (tmp_path / hostkeys.KNOWN_HOSTS_SUBPATH).exists()
         assert not (tmp_path / hostkeys.SSH_CONFIG_SUBPATH).exists()

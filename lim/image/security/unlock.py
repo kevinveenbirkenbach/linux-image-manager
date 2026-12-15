@@ -70,16 +70,16 @@ def _pin(entry: pwd.struct_passwd, name: str, record: dict, host_keys: list[str]
     ui.info(f"Pinned the initramfs host key as {alias} in ~/{hostkeys.SSH_CONFIG_SUBPATH}.")
 
 
-def save_and_pin(entry: pwd.struct_passwd, name: str, record: dict, host_keys: list[str]) -> bool:
+def save_and_pin(
+    entry: pwd.struct_passwd, name: str, record: dict, host_keys: list[str], pubkey: Path
+) -> bool:
     try:
         _save(entry, name, record)
     except OSError as exc:
-        key = ""
-        if record.get("key"):
-            key = f" --authorized-key {shlex.quote(record['key'] + '.pub')}"
         ui.warning(
             f"Could not save unlock record: {exc}; nothing pinned. Plug the disk in and run "
-            f"lim --type boot-update --add-tor-unlock{key} to record and pin it."
+            "lim --type boot-update --add-tor-unlock "
+            f"--authorized-key {shlex.quote(str(pubkey))} to record and pin it."
         )
         return False
     try:

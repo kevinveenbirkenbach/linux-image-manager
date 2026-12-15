@@ -137,7 +137,8 @@ def _save_unlock_record(
         "luks_uuid": session.root_partition_uuid,
     }
     host_keys = backend.host_public_keys(session.root_mount_path)
-    return unlock.save_and_pin(pwd.getpwnam(answers.host_user), name, record, host_keys)
+    entry = pwd.getpwnam(answers.host_user)
+    return unlock.save_and_pin(entry, name, record, host_keys, answers.pubkey)
 
 
 def _print_summary(answers: _Answers, hostname: str, onion: str | None, *, recorded: bool) -> None:
