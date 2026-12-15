@@ -197,13 +197,17 @@ def boot_update_options(args: argparse.Namespace) -> BootUpdateOptions:
     )
 
 
-def _command_arguments(parser: argparse.ArgumentParser, args: argparse.Namespace) -> tuple:
+def _command_arguments(
+    parser: argparse.ArgumentParser, args: argparse.Namespace
+) -> tuple[tuple, dict]:
     options = boot_update_options(args)
     if args.type == "boot-update":
-        return (options,)
+        return (options,), {}
     if any(astuple(options)):
         parser.error("boot-update options need --type boot-update.")
-    return ()
+    if args.type == "guided":
+        return (), {"auto_confirm": args.auto_confirm}
+    return (), {}
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -211,7 +215,7 @@ def main(argv: list[str] | None = None) -> None:
     parser = build_parser()
     args = parser.parse_args(argv)
     command = COMMANDS[args.type]
-    arguments = _command_arguments(parser, args)
+    arguments, keywords = _command_arguments(parser, args)
 
     if command.needs_root:
         system.ensure_root()
@@ -226,7 +230,7 @@ def main(argv: list[str] | None = None) -> None:
             catalog.use_catalog(args.catalog.resolve())
         if not args.auto_confirm:
             input("Press Enter to execute or Ctrl+C to cancel...")
-        command.func(*arguments)
+        command.func(*arguments, **keywords)
     except LimError as exc:
         ui.error(f"{exc} -> Leaving program.")
         sys.exit(1)
