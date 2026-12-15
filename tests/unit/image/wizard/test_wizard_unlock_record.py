@@ -10,6 +10,7 @@ from lim.core.device import Device
 from lim.image import wizard
 from lim.image.security import unlock
 from lim.image.session import ImageSession
+from tests.unit.image.wizard.wizard_stubs import stub_image_steps
 
 
 class _StubBackend:
@@ -31,14 +32,7 @@ def guided(tmp_path, answers, monkeypatch):
     executed = []
     monkeypatch.setattr("builtins.input", lambda *_args: "")
     monkeypatch.setattr(cli.system, "ensure_root", lambda: None)
-    monkeypatch.setattr(wizard, "_intro", lambda: None)
-    monkeypatch.setattr(
-        wizard.choosers, "choose_linux_image", lambda plan: setattr(plan, "distribution", "raspios")
-    )
-    monkeypatch.setattr(wizard.verify, "confirm_unverified", lambda _plan: None)
-    monkeypatch.setattr(wizard, "_select_target", lambda: Device("sda"))
-    monkeypatch.setattr(wizard.cache, "prepare_image_folder", lambda _plan: "kevin")
-    monkeypatch.setattr(wizard.pwd, "getpwnam", lambda _user: entry)
+    stub_image_steps(monkeypatch, lambda plan: setattr(plan, "distribution", "raspios"), entry)
     monkeypatch.setattr(wizard.crossarch, "ensure_ready", lambda _architecture: None)
     monkeypatch.setattr(wizard, "get_backend", lambda _distribution: _StubBackend())
     monkeypatch.setattr(
