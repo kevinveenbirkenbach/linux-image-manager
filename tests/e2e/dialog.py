@@ -73,8 +73,20 @@ def run_lim(
     env: dict[str, str],
     timeout: float,
 ) -> Outcome:
+    return run_dialog(
+        [sys.executable, str(main_path), *arguments], steps=steps, env=env, timeout=timeout
+    )
+
+
+def run_dialog(
+    argv: list[str],
+    *,
+    steps: list[Step],
+    env: dict[str, str],
+    timeout: float,
+) -> Outcome:
     process = subprocess.Popen(
-        [sys.executable, str(main_path), *arguments],
+        argv,
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
