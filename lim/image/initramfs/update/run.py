@@ -7,7 +7,7 @@ from lim.core import fsutil, system, ui
 from lim.core.errors import LimError
 from lim.image import crossarch
 from lim.image.initramfs import InitramfsBackend, detect_backend, keygen
-from lim.image.initramfs.update import backup, files
+from lim.image.initramfs.update import backup, files, records
 from lim.image.initramfs.update.options import BootUpdateOptions
 from lim.image.security import unlock
 from lim.image.session import ImageSession
@@ -19,6 +19,13 @@ def _validate(options: BootUpdateOptions) -> None:
     for path in options.authorized_keys:
         if not path.is_file():
             raise LimError(f"Authorized key {path} does not exist.")
+    if options.rotate_system_host_keys and not options.rotate_host_keys:
+        raise LimError("--rotate-system-host-keys needs --rotate-host-keys.")
+    if options.unlock_target is not None and not _registers(options):
+        raise LimError(
+            "--unlock-target needs a run that records the unlock target: --add-tor-unlock, "
+            "--rotate-onion, --rotate-host-keys or --replace-authorized-keys."
+        )
 
 
 def _refreshes_tor(options: BootUpdateOptions, backend: InitramfsBackend, root: Path) -> bool:
@@ -64,6 +71,19 @@ def _refuse_lost_onion(options: BootUpdateOptions, backend: InitramfsBackend, ro
     )
 
 
+def _refuse_shared_host_keys(options: BootUpdateOptions, backend: InitramfsBackend) -> None:
+    if not options.rotate_host_keys or options.rotate_system_host_keys:
+        return
+    if not backend.shared_host_key_paths():
+        return
+    raise LimError(
+        "This image's initramfs dropbear uses the system's OpenSSH host keys, so "
+        "--rotate-host-keys would also replace the host keys sshd presents on the running "
+        "system and every SSH client of it would see a host key mismatch. Add "
+        "--rotate-system-host-keys to rotate both on purpose."
+    )
+
+
 def _apply(
     options: BootUpdateOptions,
     session: ImageSession,
@@ -98,23 +118,17 @@ def _registers(options: BootUpdateOptions) -> bool:
     )
 
 
-def _record_path(hostname: str) -> Path:
-    home = Path(pwd.getpwnam(system.real_user()).pw_dir)
-    return unlock.records_dir(home) / f"{unlock.record_name(hostname)}.json"
-
-
 def _register(
     options: BootUpdateOptions,
     backend: InitramfsBackend,
     session: ImageSession,
-    hostname: str,
     onion: str,
+    selected: tuple[str, dict] | None,
 ) -> None:
-    if not _registers(options):
+    if selected is None:
         return
     entry = pwd.getpwnam(system.real_user())
-    name = unlock.record_name(hostname)
-    record = unlock.disk_record(_record_path(hostname), session.root_partition_uuid)
+    name, record = selected
     target = onion or record.get("target", "")
     if not target:
         ui.warning(f"No unlock target is known for {name}; nothing to record or pin.")
@@ -123,7 +137,6 @@ def _register(
         target=target,
         key=_identity(options, record),
         unlock_command=backend.unlock_command(),
-        hostname=hostname,
     )
     unlock.store_and_pin(entry, name, record, backend.host_public_keys(session.root_mount_path))
 
@@ -147,10 +160,18 @@ def update_image(
     if options.rotate_onion and not _refreshes_tor(options, backend, root):
         raise LimError("--rotate-onion needs Tor unlock; add it with --add-tor-unlock.")
     _refuse_lost_onion(options, backend, root)
+    _refuse_shared_host_keys(options, backend)
     hostname_path = root / "etc/hostname"
     hostname = hostname_path.read_text().strip() if hostname_path.is_file() else ""
+    selected = None
     if _registers(options):
-        unlock.disk_record(_record_path(hostname), session.root_partition_uuid)
+        name, record = records.select(
+            options.unlock_target,
+            session.root_partition_uuid,
+            hostname,
+            makes_target=_refreshes_tor(options, backend, root),
+        )
+        selected = (name, {**record, "hostname": hostname})
     tor_packages = _tor_packages(options, backend, root)
     extra = backend.shared_host_key_paths() if options.rotate_host_keys else ()
     backup_dir = backup.create(system.real_home(), unlock.record_name(hostname), session, extra)
@@ -170,7 +191,7 @@ def update_image(
         raise LimError(f"Boot update failed ({exc}); restored the backup {backup_dir}.") from exc
     backup.restore_resolver(backup_dir, session)
     try:
-        _register(options, backend, session, hostname, onion)
+        _register(options, backend, session, onion, selected)
     except OSError as exc:
         raise LimError(
             f"Boot side updated, but saving the unlock record or host key pin failed ({exc}); "

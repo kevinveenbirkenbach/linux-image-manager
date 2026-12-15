@@ -23,6 +23,8 @@ def make_options(**flags):
         "replace_authorized_keys": False,
         "rotate_onion": False,
         "rotate_host_keys": False,
+        "rotate_system_host_keys": False,
+        "unlock_target": None,
     }
     return BootUpdateOptions(**{**values, **flags})
 

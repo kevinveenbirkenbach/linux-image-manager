@@ -20,6 +20,8 @@ def _options(*keys, replace=False, add_tor=False):
         replace_authorized_keys=replace,
         rotate_onion=False,
         rotate_host_keys=False,
+        rotate_system_host_keys=False,
+        unlock_target=None,
     )
 
 

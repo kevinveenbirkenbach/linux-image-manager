@@ -106,8 +106,9 @@ class TestRollback:
                 key.write_bytes(b"new")
 
         monkeypatch.setattr("lim.image.session.chroot_run", chroot)
+        options = make_options(rotate_host_keys=True, rotate_system_host_keys=True)
         with pytest.raises(LimError, match="restored the backup"):
-            boot_update.update_image(make_options(rotate_host_keys=True), session, backend)
+            boot_update.update_image(options, session, backend)
         (stamp,) = (home / backup.BACKUPS_SUBPATH / "pi").iterdir()
         saved = {path.name for path in (stamp / "root/etc/ssh").iterdir()}
         assert saved == {key.name for key in rotated}

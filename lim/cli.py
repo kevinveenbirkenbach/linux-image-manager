@@ -184,6 +184,17 @@ def _add_boot_update_options(parser: argparse.ArgumentParser) -> None:
     boot.add_argument(
         "--rotate-host-keys", action="store_true", help="Generate new initramfs SSH host keys."
     )
+    boot.add_argument(
+        "--rotate-system-host-keys",
+        action="store_true",
+        help="Let --rotate-host-keys replace the system's OpenSSH host keys where the "
+        "initramfs dropbear shares them (mkinitcpio).",
+    )
+    boot.add_argument(
+        "--unlock-target",
+        metavar="NAME",
+        help="Unlock record to update when boot-update cannot tell which one belongs to the disk.",
+    )
 
 
 def boot_update_options(args: argparse.Namespace) -> BootUpdateOptions:
@@ -194,6 +205,8 @@ def boot_update_options(args: argparse.Namespace) -> BootUpdateOptions:
         replace_authorized_keys=args.replace_authorized_keys,
         rotate_onion=args.rotate_onion,
         rotate_host_keys=args.rotate_host_keys,
+        rotate_system_host_keys=args.rotate_system_host_keys,
+        unlock_target=args.unlock_target,
     )
 
 
