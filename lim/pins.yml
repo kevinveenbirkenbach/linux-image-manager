@@ -10,9 +10,9 @@ manjaro_arm_rpi4:
 moode:
   images:
     lite:
-      image: image_2026-10-31-moode-r1037-arm64-lite.zip
-      sha256: 68d03779411ec1e6b341732f3b608c6de4e747ab730edbe6ede61282fc5cdfe4
-  tag: r1037
+      image: image_2026-12-07-moode-r1038-arm64-lite.zip
+      sha256: 7575fecec7ad1bee3e939887327be7bcb92c9a6c4a0b2b3a2df96c36cdb8897c
+  tag: r1038
 retroflag:
   commit: fb69441f66a94c68b8362e5f9e79ce9cc50a671d
   sha256: db1763202939248f3dfbe681b82fe75c96f9f417a6e5bc9ca95ea5cb936fa8bf
