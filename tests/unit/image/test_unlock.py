@@ -1,5 +1,6 @@
 import os
 import pwd
+import stat
 
 import pytest
 
@@ -70,6 +71,25 @@ class TestRecords:
             unlock, "records_dir", lambda home=None: tmp_path / unlock.RECORDS_SUBPATH
         )
         assert unlock._load_records() == [("myhost", record)]
+
+    def test_a_record_name_near_the_file_name_limit_is_saved(self, tmp_path):
+        name = "h" * 245
+        unlock.save_record(tmp_path, os.getuid(), os.getgid(), name, {"target": "x.onion"})
+        saved = tmp_path / unlock.RECORDS_SUBPATH / f"{name}.json"
+        assert unlock.read_record(saved) == {"target": "x.onion"}
+        assert [path.name for path in saved.parent.iterdir()] == [saved.name]
+
+    def test_the_record_and_then_its_directory_are_synced(self, tmp_path, monkeypatch):
+        synced = []
+        sync = os.fsync
+
+        def recording_fsync(descriptor):
+            synced.append(stat.S_ISDIR(os.fstat(descriptor).st_mode))
+            sync(descriptor)
+
+        monkeypatch.setattr(os, "fsync", recording_fsync)
+        unlock.save_record(tmp_path, os.getuid(), os.getgid(), "myhost", {"target": "x.onion"})
+        assert synced == [False, True]
 
 
 class TestOwnerIdentity:

@@ -55,7 +55,7 @@ def exclusive(lock_path: Path, uid: int, gid: int) -> Iterator[None]:
 
 def write_atomic(path: Path, text: str) -> None:
     target = path.resolve()
-    descriptor, temp = tempfile.mkstemp(dir=target.parent, prefix=f".{target.name}.")
+    descriptor, temp = tempfile.mkstemp(dir=target.parent, prefix=".lim-")
     try:
         with os.fdopen(descriptor, "w") as handle:
             handle.write(text)
@@ -65,3 +65,8 @@ def write_atomic(path: Path, text: str) -> None:
     except BaseException:
         Path(temp).unlink(missing_ok=True)
         raise
+    directory = os.open(target.parent, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(directory)
+    finally:
+        os.close(directory)
