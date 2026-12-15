@@ -13,8 +13,7 @@ REFUSAL_TIMEOUT = 180
 TARBALL = b"stand-in for an Arch Linux ARM root filesystem tarball\n"
 
 
-def _refused(world, command, steps, reason):
-    outcome = world.converse(command, steps, REFUSAL_TIMEOUT)
+def _refused(outcome, reason):
     assert outcome.returncode == 1, outcome.output
     assert reason in outcome.output
     return outcome
@@ -34,21 +33,23 @@ def test_image_flow_refuses_an_unauthentic_tarball_before_touching_the_device(
     served = TARBALL + b"tampered\n" if tampered else TARBALL
     world.publish_arch(TARBALL, served, world.signer if tampered else foreign_signer)
     steps = answers.image_choice(target, ["arch", ARCH_RPI_VERSION], encrypt=True)
-    _refused(world, ["--type", "image"], steps, "Signature verification failed")
+    outcome = world.converse(["--type", "image"], steps, REFUSAL_TIMEOUT)
+    _refused(outcome, "Signature verification failed")
     assert blockdev.is_untouched(target)
 
 
 def test_image_flow_refuses_a_disk_image_with_another_checksum(world, target):
     world.publish_disk(b"served disk image\n", b"pinned disk image\n")
     steps = answers.image_choice(target, ["manjaro", "gnome", MANJARO_RELEASE], encrypt=False)
-    _refused(world, ["--type", "image"], steps, "Verification failed")
+    _refused(world.converse(["--type", "image"], steps, REFUSAL_TIMEOUT), "Verification failed")
     assert blockdev.is_untouched(target)
 
 
 def test_image_flow_refuses_to_encrypt_an_image_it_cannot_boot(world, target):
     world.publish_disk(b"pinned disk image\n", b"pinned disk image\n")
     steps = answers.distribution_choice(target, ["manjaro", "gnome", MANJARO_RELEASE], encrypt=True)
-    _refused(world, ["--type", "image"], steps, "lim --type image cannot encrypt manjaro")
+    outcome = world.converse(["--type", "image"], steps, REFUSAL_TIMEOUT)
+    _refused(outcome, "lim --type image cannot encrypt manjaro")
     assert world.downloaded() == []
     assert blockdev.is_untouched(target)
 
@@ -56,8 +57,9 @@ def test_image_flow_refuses_to_encrypt_an_image_it_cannot_boot(world, target):
 @prerequisites.cross_arch_ready()
 def test_guided_default_refuses_a_tampered_tarball_before_erasing(world, target, public_key):
     world.publish_arch(TARBALL, TARBALL + b"tampered\n", world.signer)
+    steps = answers.guided_arch(target, public_key)
     outcome = _refused(
-        world, [], answers.guided_arch(target, public_key), "Signature verification failed"
+        world.converse_throwaway([], steps, REFUSAL_TIMEOUT), "Signature verification failed"
     )
     assert "Selected command: guided" in outcome.output
     assert blockdev.is_untouched(target)
