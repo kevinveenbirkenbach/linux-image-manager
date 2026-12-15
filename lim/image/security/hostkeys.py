@@ -2,6 +2,7 @@ import contextlib
 import os
 import pwd
 import re
+from collections.abc import Iterator
 from pathlib import Path
 
 from lim.core import statefile
@@ -54,8 +55,13 @@ def config_block(alias: str, target: str, identity_file: str, known_hosts: Path)
     return "\n".join(lines) + "\n"
 
 
-def trust_lock(owner: pwd.struct_passwd) -> contextlib.AbstractContextManager[None]:
-    return statefile.exclusive(Path(owner.pw_dir) / LOCK_SUBPATH, owner.pw_uid, owner.pw_gid)
+@contextlib.contextmanager
+def trust_lock(owner: pwd.struct_passwd) -> Iterator[None]:
+    with (
+        statefile.as_owner(owner.pw_name, owner.pw_uid, owner.pw_gid),
+        statefile.exclusive(Path(owner.pw_dir) / LOCK_SUBPATH, owner.pw_uid, owner.pw_gid),
+    ):
+        yield
 
 
 def _write_owned(path: Path, text: str, owner: pwd.struct_passwd) -> None:

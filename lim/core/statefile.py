@@ -10,6 +10,23 @@ _held = threading.local()
 
 
 @contextlib.contextmanager
+def as_owner(name: str, uid: int, gid: int) -> Iterator[None]:
+    if os.geteuid() != 0 or uid == 0:
+        yield
+        return
+    groups, egid = os.getgroups(), os.getegid()
+    os.setgroups(os.getgrouplist(name, gid))
+    try:
+        os.setegid(gid)
+        os.seteuid(uid)
+        yield
+    finally:
+        os.seteuid(0)
+        os.setegid(egid)
+        os.setgroups(groups)
+
+
+@contextlib.contextmanager
 def exclusive(lock_path: Path, uid: int, gid: int) -> Iterator[None]:
     held = _held.__dict__.setdefault("paths", set())
     if lock_path in held:
