@@ -140,7 +140,7 @@ def _save_unlock_record(
     return unlock.save_and_pin(pwd.getpwnam(answers.host_user), name, record, host_keys)
 
 
-def _print_summary(answers: _Answers, hostname: str, onion: str | None, recorded: bool) -> None:
+def _print_summary(answers: _Answers, hostname: str, onion: str | None, *, recorded: bool) -> None:
     ui.success("Encrypted Linux image is ready.")
     ui.info(f"Target device : {answers.device.path}  (hostname: {hostname})")
     if onion:
@@ -170,7 +170,7 @@ def _execute(plan: ImagePlan, answers: _Answers) -> None:
         install_packages(plan.distribution, session.root_mount_path, "sudo")
         _configure_login_user(session, answers.login_user, answers.login_password, answers.pubkey)
         recorded = _save_unlock_record(plan, answers, session, hostname, onion)
-        _print_summary(answers, hostname, onion, recorded)
+        _print_summary(answers, hostname, onion, recorded=recorded)
     finally:
         if authorized_keys is not None:
             authorized_keys.unlink(missing_ok=True)
