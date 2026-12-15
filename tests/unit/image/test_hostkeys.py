@@ -59,7 +59,7 @@ class TestPin:
         assert known_hosts.stat().st_mode & 0o777 == 0o600
         assert ssh_config.stat().st_mode & 0o777 == 0o600
 
-    def _wizard_record(self, tmp_path, monkeypatch):
+    def _wizard_save(self, tmp_path, monkeypatch):
         monkeypatch.setattr(wizard.pwd, "getpwnam", lambda _name: _owner(tmp_path))
         session = ImageSession(Device("sda"))
         session.root_mount_path = tmp_path / "root"
@@ -68,7 +68,10 @@ class TestPin:
         (session.root_mount_path / "etc/ssh/ssh_host_ecdsa_key.pub").write_text(ECDSA + "\n")
         answers = wizard._Answers("op", None, tmp_path / "id.pub", "pi", "pi", "")
         plan = ImagePlan(distribution="arch")
-        wizard._save_unlock_record(plan, answers, session, "pi", "x.onion")
+        return wizard._save_unlock_record(plan, answers, session, "pi", "x.onion")
+
+    def _wizard_record(self, tmp_path, monkeypatch):
+        assert self._wizard_save(tmp_path, monkeypatch) is True
         return next((tmp_path / unlock.RECORDS_SUBPATH).glob("*.json"))
 
     def test_wizard_pins_under_the_alias_remote_unlock_uses(self, tmp_path, monkeypatch):
@@ -76,14 +79,22 @@ class TestPin:
         pinned = (tmp_path / hostkeys.KNOWN_HOSTS_SUBPATH).read_text()
         assert pinned.startswith(f"{hostkeys.host_key_alias(name)} ")
 
-    def test_unsaved_record_leaves_no_pin_remote_unlock_cannot_reach(self, tmp_path):
+    def test_unsaved_record_leaves_no_pin_and_names_the_key_to_recover(
+        self, tmp_path, monkeypatch, capsys
+    ):
         records = tmp_path / unlock.RECORDS_SUBPATH
         records.parent.mkdir(parents=True)
         records.write_text("")
-        record = {"target": "x.onion", "key": ""}
-        unlock.save_and_pin(_owner(tmp_path), "pi", record, [ECDSA])
+        assert self._wizard_save(tmp_path, monkeypatch) is False
         assert not (tmp_path / hostkeys.KNOWN_HOSTS_SUBPATH).exists()
         assert not (tmp_path / hostkeys.SSH_CONFIG_SUBPATH).exists()
+        output = "".join(capsys.readouterr())
+        assert f"--add-tor-unlock --authorized-key {tmp_path / 'id.pub'} " in output
+
+    def test_summary_offers_no_unlock_command_without_a_saved_record(self, tmp_path, capsys):
+        answers = wizard._Answers("op", Device("sda"), tmp_path / "id.pub", "pi", "pi", "")
+        wizard._print_summary(answers, "pi", "x.onion", recorded=False)
+        assert "remote-unlock" not in "".join(capsys.readouterr())
 
     def test_wizard_record_belongs_to_its_disk_from_the_start(self, tmp_path, monkeypatch):
         record = self._wizard_record(tmp_path, monkeypatch)
