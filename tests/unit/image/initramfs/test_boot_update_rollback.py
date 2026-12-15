@@ -3,8 +3,10 @@ from pathlib import Path
 
 import pytest
 
+from lim import packages
 from lim.core.errors import LimError
 from lim.image.initramfs.initramfs_tools import InitramfsToolsBackend
+from lim.image.initramfs.mkinitcpio import MkinitcpioBackend
 from lim.image.initramfs.update import backup
 from lim.image.initramfs.update import run as boot_update
 from tests.unit.image.initramfs.boot_update_image import (
@@ -41,6 +43,76 @@ class TestRollback:
             boot_update.update_image(make_options(add_tor_unlock=True), session, backend)
         assert [target for target in added if target.exists()] == []
 
+    @pytest.mark.usefixtures("home")
+    def test_failed_first_install_names_the_packages_it_left(
+        self, tmp_path, fake_runner, monkeypatch, capsys
+    ):
+        backend = InitramfsToolsBackend()
+        session = build_image(tmp_path, backend)
+        for _, target, _ in backend.tor_files(session.root_mount_path):
+            target.unlink()
+        *missing, present = packages.get_packages(backend.tor_package_collection())
+        fake_runner.outputs[f"Status-Status}} {present}"] = "installed"
+
+        def rebuild(_root):
+            capsys.readouterr()
+            raise OSError("rebuild failed")
+
+        monkeypatch.setattr(backend, "rebuild_initramfs", rebuild)
+        with pytest.raises(LimError, match="restored the backup"):
+            boot_update.update_image(make_options(add_tor_unlock=True), session, backend)
+        (install,) = [command for command in fake_runner.find("apt-get") if "install" in command]
+        assert present not in install
+        assert set(missing) <= set(install)
+        reported = set(capsys.readouterr().out.split())
+        assert set(missing) <= reported
+        assert present not in reported
+
+    def test_default_update_keeps_the_ssh_host_keys_out_of_the_backup(
+        self, tmp_path, home, fake_runner
+    ):
+        backend = InitramfsToolsBackend()
+        session = build_image(tmp_path, backend)
+        host_key = session.root_mount_path / "etc/ssh/ssh_host_ed25519_key"
+        host_key.write_bytes(b"running system key")
+        original = digest(host_key)
+        fake_runner.failures.add("update-initramfs")
+        with pytest.raises(LimError, match="restored the backup"):
+            boot_update.update_image(make_options(), session, backend)
+        (stamp,) = (home / backup.BACKUPS_SUBPATH / "pi").iterdir()
+        assert not (stamp / "root/etc/ssh").exists()
+        assert digest(host_key) == original
+
+    @pytest.mark.usefixtures("fake_runner")
+    def test_host_key_rotation_backs_up_and_restores_only_the_rotated_keys(
+        self, tmp_path, home, monkeypatch
+    ):
+        backend = MkinitcpioBackend()
+        session = build_image(tmp_path, InitramfsToolsBackend())
+        root = session.root_mount_path
+        (root / "etc/mkinitcpio.conf").write_text("HOOKS=(base netconf tor dropbear encryptssh)\n")
+        for source, target, _ in backend.tor_files(root):
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(source.read_bytes())
+        rotated = [root / relative for relative in backend.shared_host_key_paths()]
+        kept = root / "etc/ssh/ssh_host_ed25519_key"
+        for key in [*rotated, kept]:
+            key.write_bytes(b"old")
+
+        def chroot(_root, argv, **_options):
+            if argv[0] == "mkinitcpio":
+                raise LimError("rebuild failed")
+            for key in rotated:
+                key.write_bytes(b"new")
+
+        monkeypatch.setattr("lim.image.session.chroot_run", chroot)
+        with pytest.raises(LimError, match="restored the backup"):
+            boot_update.update_image(make_options(rotate_host_keys=True), session, backend)
+        (stamp,) = (home / backup.BACKUPS_SUBPATH / "pi").iterdir()
+        saved = {path.name for path in (stamp / "root/etc/ssh").iterdir()}
+        assert saved == {key.name for key in rotated}
+        assert [key.read_bytes() for key in [*rotated, kept]] == [b"old"] * (len(rotated) + 1)
+
     @pytest.mark.usefixtures("home", "fake_runner")
     def test_os_error_during_update_restores_the_backup(self, tmp_path, monkeypatch):
         backend, session, keys, new_key = image_with_new_key(tmp_path)
@@ -58,19 +130,19 @@ class TestRollback:
     def test_failed_rebuild_restores_a_tree_with_symlinks(self, tmp_path, fake_runner):
         backend = InitramfsToolsBackend()
         session = build_image(tmp_path, backend)
-        link = session.root_mount_path / "etc/ssh/moduli.link"
-        link.symlink_to("moduli")
+        link = session.root_mount_path / "etc/initramfs-tools/modules.link"
+        link.symlink_to("modules")
         fake_runner.failures.add("update-initramfs")
         with pytest.raises(LimError, match="restored the backup"):
             boot_update.update_image(make_options(), session, backend)
-        assert str(link.readlink()) == "moduli"
+        assert str(link.readlink()) == "modules"
 
     @pytest.mark.usefixtures("home", "fake_runner")
     def test_failed_update_restores_a_symlink_it_replaced(self, tmp_path, monkeypatch):
         backend = InitramfsToolsBackend()
         session = build_image(tmp_path, backend)
-        link = session.root_mount_path / "etc/ssh/moduli.link"
-        link.symlink_to("moduli")
+        link = session.root_mount_path / "etc/initramfs-tools/modules.link"
+        link.symlink_to("modules")
 
         def replace_then_fail(_root):
             link.unlink()
@@ -80,7 +152,7 @@ class TestRollback:
         monkeypatch.setattr(backend, "rebuild_initramfs", replace_then_fail)
         with pytest.raises(LimError, match="restored the backup"):
             boot_update.update_image(make_options(), session, backend)
-        assert str(link.readlink()) == "moduli"
+        assert str(link.readlink()) == "modules"
 
     @pytest.mark.usefixtures("home", "fake_runner")
     def test_failed_update_keeps_the_restored_firmware_partition(self, tmp_path, monkeypatch):
@@ -129,7 +201,7 @@ class TestRollback:
         def rebuild(_root):
             raise OSError("rebuild failed")
 
-        def restore(_backup_dir, _session):
+        def restore(_backup_dir, _session, _extra):
             raise OSError("restore failed")
 
         monkeypatch.setattr(backend, "rebuild_initramfs", rebuild)

@@ -21,30 +21,61 @@ def _validate(options: BootUpdateOptions) -> None:
             raise LimError(f"Authorized key {path} does not exist.")
 
 
-def _refresh_tor(options: BootUpdateOptions, backend: InitramfsBackend, root: Path) -> str:
-    installed = files.tor_enabled(backend, root)
+def _refreshes_tor(options: BootUpdateOptions, backend: InitramfsBackend, root: Path) -> bool:
+    return options.add_tor_unlock or files.tor_enabled(backend, root)
+
+
+def _tor_packages(options: BootUpdateOptions, backend: InitramfsBackend, root: Path) -> list[str]:
+    if not _refreshes_tor(options, backend, root) or backend.tor_files_installed(root):
+        return []
+    return backend.missing_tor_packages(backend.package_family(), root)
+
+
+def _refresh_tor(
+    options: BootUpdateOptions, backend: InitramfsBackend, root: Path, tor_packages: list[str]
+) -> str:
     onion_dir = root / keygen.ONION_STAGING_DIR
     hostname = onion_dir / "hostname"
     old = hostname.read_text().strip() if hostname.is_file() else None
     if options.rotate_onion and onion_dir.exists():
         fsutil.refuse_symlinks(root, onion_dir)
         shutil.rmtree(onion_dir)
-    if installed:
-        onion = backend.install_tor_files(root, backend.tor_files(root))
-    else:
-        onion = backend.install_tor_unlock(backend.package_family(), root)
+    backend.install_tor_packages(backend.package_family(), root, tor_packages)
+    onion = backend.install_tor_files(root, backend.tor_files(root))
     if options.rotate_onion:
         ui.warning(f"Onion address rotated: {old} -> {onion}")
     return onion
 
 
-def _apply(options: BootUpdateOptions, session: ImageSession, backend: InitramfsBackend) -> str:
+def _refuse_lost_onion(options: BootUpdateOptions, backend: InitramfsBackend, root: Path) -> None:
+    if (
+        options.rotate_onion
+        or not _refreshes_tor(options, backend, root)
+        or not backend.tor_files_installed(root)
+    ):
+        return
+    hostname = root / keygen.ONION_STAGING_DIR / "hostname"
+    if hostname.is_file():
+        return
+    raise LimError(
+        f"Tor unlock is installed, but its onion key copy {hostname} is missing; a refresh "
+        "would create a new onion address. Pass --rotate-onion to move to a new address on "
+        "purpose."
+    )
+
+
+def _apply(
+    options: BootUpdateOptions,
+    session: ImageSession,
+    backend: InitramfsBackend,
+    tor_packages: list[str],
+) -> str:
     root = session.root_mount_path
     onion = ""
     if options.authorized_keys:
         files.write_authorized_keys(backend, root, options)
-    if options.add_tor_unlock or files.tor_enabled(backend, root):
-        onion = _refresh_tor(options, backend, root)
+    if _refreshes_tor(options, backend, root):
+        onion = _refresh_tor(options, backend, root, tor_packages)
         backend.enable_tor_boot(root, session.boot_mount_path)
     if options.rotate_host_keys:
         backend.rotate_host_keys(root)
@@ -97,9 +128,11 @@ def _register(
     unlock.store_and_pin(entry, name, record, backend.host_public_keys(session.root_mount_path))
 
 
-def _restore(backup_dir: Path, session: ImageSession, failure: BaseException) -> None:
+def _restore(
+    backup_dir: Path, session: ImageSession, extra: tuple[str, ...], failure: BaseException
+) -> None:
     try:
-        backup.restore(backup_dir, session)
+        backup.restore(backup_dir, session, extra)
     except OSError as exc:
         raise LimError(
             f"Boot update failed ({failure!r}) and restoring the backup failed too ({exc}); "
@@ -111,19 +144,27 @@ def update_image(
     options: BootUpdateOptions, session: ImageSession, backend: InitramfsBackend
 ) -> None:
     root = session.root_mount_path
-    if options.rotate_onion and not (options.add_tor_unlock or files.tor_enabled(backend, root)):
+    if options.rotate_onion and not _refreshes_tor(options, backend, root):
         raise LimError("--rotate-onion needs Tor unlock; add it with --add-tor-unlock.")
+    _refuse_lost_onion(options, backend, root)
     hostname_path = root / "etc/hostname"
     hostname = hostname_path.read_text().strip() if hostname_path.is_file() else ""
     if _registers(options):
         unlock.disk_record(_record_path(hostname), session.root_partition_uuid)
-    backup_dir = backup.create(system.real_home(), unlock.record_name(hostname), session)
+    tor_packages = _tor_packages(options, backend, root)
+    extra = backend.shared_host_key_paths() if options.rotate_host_keys else ()
+    backup_dir = backup.create(system.real_home(), unlock.record_name(hostname), session, extra)
     session.mount_chroot_binds()
     session.copy_resolv_conf()
     try:
-        onion = _apply(options, session, backend)
+        onion = _apply(options, session, backend, tor_packages)
     except BaseException as exc:
-        _restore(backup_dir, session, exc)
+        if tor_packages:
+            ui.warning(
+                f"The rollback removes no packages: {' '.join(tor_packages)} may stay "
+                "installed in the image."
+            )
+        _restore(backup_dir, session, extra, exc)
         if not isinstance(exc, Exception):
             raise
         raise LimError(f"Boot update failed ({exc}); restored the backup {backup_dir}.") from exc

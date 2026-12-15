@@ -1,5 +1,6 @@
 import json
 import os
+import shutil
 
 import pytest
 
@@ -121,6 +122,31 @@ class TestUpdateImage:
         with pytest.raises(LimError, match="--add-tor-unlock"):
             boot_update.update_image(make_options(rotate_onion=True), session, backend)
         assert not (home / backup.BACKUPS_SUBPATH).exists()
+
+    @pytest.mark.usefixtures("fake_runner")
+    def test_lost_onion_copy_is_refused_before_any_backup(self, tmp_path, home, monkeypatch):
+        backend = InitramfsToolsBackend()
+        session = build_image(tmp_path, backend)
+        shutil.rmtree(session.root_mount_path / keygen.ONION_STAGING_DIR)
+        monkeypatch.setattr(keygen, "generate_onion_keys", lambda _root: pytest.fail("keygen"))
+        with pytest.raises(LimError, match="--rotate-onion"):
+            boot_update.update_image(make_options(), session, backend)
+        assert not (home / backup.BACKUPS_SUBPATH).exists()
+
+    @pytest.mark.usefixtures("home", "fake_runner")
+    def test_refresh_keeps_a_removed_mkinitcpio_tor_hook_out(self, tmp_path):
+        backend = MkinitcpioBackend()
+        session = build_image(tmp_path, InitramfsToolsBackend())
+        root = session.root_mount_path
+        conf = root / "etc/mkinitcpio.conf"
+        conf.write_text("HOOKS=(base netconf dropbear encryptssh)\n")
+        for source, target, _ in backend.tor_files(root):
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(source.read_bytes())
+        before = digest(conf)
+        boot_update.update_image(make_options(), session, backend)
+        assert digest(conf) == before
+        assert backend.tor_boot_enabled(root) is False
 
     @pytest.mark.usefixtures("fake_runner")
     def test_rotate_host_keys_repins_the_new_keys(self, tmp_path, home, monkeypatch):

@@ -101,8 +101,10 @@ flowchart TD
 - [ ] `lim --type boot-update --help` lists `--check`, `--add-tor-unlock`,
   `--authorized-key PATH` (repeatable), `--replace-authorized-keys`,
   `--rotate-onion` and `--rotate-host-keys`.
-- [ ] `lim --type boot-update` run as non-root exits non-zero with "must be
-  executed as root" and touches no device.
+- [ ] `lim --type boot-update` run as non-root re-executes itself through
+  `sudo` before it selects a device; a direct library call of the update
+  without root exits non-zero with "must be executed as root" and touches no
+  device.
 - [ ] `lim --type boot-update` on a mounted device exits non-zero naming the
   device and the `umount` command, before any LUKS prompt.
 - [ ] `lim --type boot-update` on a device whose root is not LUKS exits non-zero
