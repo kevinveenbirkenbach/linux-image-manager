@@ -16,10 +16,16 @@ def exclusive(lock_path: Path, uid: int, gid: int) -> Iterator[None]:
         yield
         return
     lock_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    descriptor = os.open(lock_path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    directory = os.open(lock_path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        os.fchown(directory, uid, gid)
+        descriptor = os.open(
+            lock_path.name, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600, dir_fd=directory
+        )
+    finally:
+        os.close(directory)
     try:
         os.fchown(descriptor, uid, gid)
-        os.chown(lock_path.parent, uid, gid)
         fcntl.flock(descriptor, fcntl.LOCK_EX)
         held.add(lock_path)
         try:

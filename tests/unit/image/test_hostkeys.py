@@ -75,6 +75,16 @@ class TestPin:
         assert "Host other\n" in dotfile.read_text()
         assert "Host boot.pi\n" in dotfile.read_text()
 
+    def test_a_linked_lock_folder_is_refused_and_left_alone(self, tmp_path):
+        elsewhere = tmp_path / "elsewhere"
+        elsewhere.mkdir()
+        lock_folder = (tmp_path / "home" / hostkeys.LOCK_SUBPATH).parent
+        lock_folder.parent.mkdir(parents=True)
+        lock_folder.symlink_to(elsewhere)
+        with pytest.raises(NotADirectoryError), hostkeys.trust_lock(_owner(tmp_path / "home")):
+            pass
+        assert list(elsewhere.iterdir()) == []
+
     def test_concurrent_pins_under_one_account_keep_both_aliases(self, tmp_path, monkeypatch):
         both_read = threading.Barrier(2, timeout=1)
         replace = hostkeys.replace_known_hosts
