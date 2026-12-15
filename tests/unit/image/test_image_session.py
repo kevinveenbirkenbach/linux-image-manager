@@ -1,5 +1,6 @@
 import pytest
 
+from lim.core import runner
 from lim.core.device import Device
 from lim.core.errors import LimError
 from lim.core.readonly import READ_ONLY_MOUNT_OPTIONS
@@ -202,6 +203,23 @@ def test_destructor_leaves_a_mapping_alone_that_this_session_failed_to_open(fake
         session.decrypt_root()
     session.destructor()
     assert fake_runner.find("luksClose") == []
+
+
+def test_destructor_closes_the_mapping_an_interrupt_left_after_luks_open(fake_runner, monkeypatch):
+    fake_runner.outputs["-s TYPE"] = "crypto_LUKS"
+    fake_runner.outputs["-s UUID"] = "uuid-1"
+
+    def interrupted_after_open(cmd, **options):
+        if "luksOpen" in cmd:
+            raise KeyboardInterrupt
+        return fake_runner.run(cmd, **options)
+
+    monkeypatch.setattr(runner, "run", interrupted_after_open)
+    session = ImageSession(Device("sda"))
+    with pytest.raises(KeyboardInterrupt):
+        session.decrypt_root()
+    session.destructor()
+    assert len(fake_runner.find("luksClose", "linux-image-manager-uuid-1")) == 1
 
 
 def test_boot_bind_target_bookworm_uses_boot_firmware(tmp_path):

@@ -56,17 +56,24 @@ class ImageSession:
         self.root_mapper_name = f"linux-image-manager-{self.root_partition_uuid}"
         self.root_mapper_path = f"/dev/mapper/{self.root_mapper_name}"
         ui.info(f"Decrypting of {self.root_partition_path} is neccessary...")
-        runner.run(
-            [
-                "cryptsetup",
-                "-v",
-                *flags,
-                "luksOpen",
-                self.root_partition_path,
-                self.root_mapper_name,
-            ],
-            sudo=True,
-        )
+        mapped_before = Path(self.root_mapper_path).exists()
+        try:
+            runner.run(
+                [
+                    "cryptsetup",
+                    "-v",
+                    *flags,
+                    "luksOpen",
+                    self.root_partition_path,
+                    self.root_mapper_name,
+                ],
+                sudo=True,
+            )
+        except LimError:
+            raise
+        except BaseException:
+            self.opened_root_mapping = not mapped_before
+            raise
         self.opened_root_mapping = True
 
     def decrypt_root(self) -> None:
