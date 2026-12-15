@@ -21,6 +21,7 @@ class ImageSession:
         self.root_partition_path = device.partition(2)
         self.root_mapper_path = self.root_partition_path
         self.root_mapper_name: str | None = None
+        self.opened_root_mapping = False
         self.boot_partition_uuid: str | None = None
         self.root_partition_uuid: str | None = None
         self.mounted_binds: list[tuple[str, str]] = []
@@ -55,17 +56,25 @@ class ImageSession:
         self.root_mapper_name = f"linux-image-manager-{self.root_partition_uuid}"
         self.root_mapper_path = f"/dev/mapper/{self.root_mapper_name}"
         ui.info(f"Decrypting of {self.root_partition_path} is neccessary...")
-        runner.run(
-            [
-                "cryptsetup",
-                "-v",
-                *flags,
-                "luksOpen",
-                self.root_partition_path,
-                self.root_mapper_name,
-            ],
-            sudo=True,
-        )
+        mapped_before = Path(self.root_mapper_path).exists()
+        try:
+            runner.run(
+                [
+                    "cryptsetup",
+                    "-v",
+                    *flags,
+                    "luksOpen",
+                    self.root_partition_path,
+                    self.root_mapper_name,
+                ],
+                sudo=True,
+            )
+        except LimError:
+            raise
+        except BaseException:
+            self.opened_root_mapping = not mapped_before
+            raise
+        self.opened_root_mapping = True
 
     def decrypt_root(self) -> None:
         self._open_root([])
@@ -173,7 +182,7 @@ class ImageSession:
         self._rmdir(self.root_mount_path)
         self._rmdir(self.boot_mount_path)
         self._rmdir(self.working_folder)
-        if self.root_mapper_name and self.root_is_luks():
+        if self.opened_root_mapping and self.root_mapper_name and self.root_is_luks():
             ui.info(f"Trying to close decrypted {self.root_mapper_name}...")
             closed = runner.run(
                 ["cryptsetup", "-v", "luksClose", self.root_mapper_name],

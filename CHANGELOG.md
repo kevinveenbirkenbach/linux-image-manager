@@ -1,5 +1,31 @@
 # Changelog
 
+## [3.2.0] - 2026-12-15
+
+Added:
+
+- CLI: *lim boot-update* refreshes the boot side of an encrypted image offline
+- Boot update: adds Tor unlock, replaces SSH unlock keys, rotates onion keys
+- Boot update: backs up the boot files first and rolls back on any failure
+- Boot update: *--check* reports changes from a read-only mount, no writes
+- Boot update: the unlock record is bound to the disk's LUKS UUID
+
+Fixed:
+
+- Images: lim refuses what it cannot set up before it writes the device
+- Images: *--type image* refuses encryption it cannot configure
+- Images: the wizard refuses x86 Manjaro instead of failing after the write
+- Cross builds: armv6 images (Pi 1, Zero) are no longer treated as armv7
+- Cross builds: aarch64 hosts run 32-bit images natively only with AArch32
+- CLI: output keeps its order when piped to a file or *tee*
+- Tor unlock: only a full v3 onion address from the image reaches SSH config
+- Wizard: its unlock record is bound to the disk's LUKS UUID from the start
+- Wizard: a failed unlock record save pins nothing and names the repair
+
+Contributors:
+
+- [Kevin Veen-Birkenbach](https://veen.world): boot update, image checks, CI
+
 ## [3.1.1] - 2026-12-11
 
 Fixed:
