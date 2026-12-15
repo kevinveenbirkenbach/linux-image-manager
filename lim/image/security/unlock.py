@@ -2,6 +2,7 @@ import json
 import os
 import pwd
 import re
+import shlex
 from pathlib import Path
 
 from lim.core import runner, ui
@@ -73,7 +74,9 @@ def save_and_pin(entry: pwd.struct_passwd, name: str, record: dict, host_keys: l
     try:
         _save(entry, name, record)
     except OSError as exc:
-        key = f" --authorized-key {record['key']}.pub" if record.get("key") else ""
+        key = ""
+        if record.get("key"):
+            key = f" --authorized-key {shlex.quote(record['key'] + '.pub')}"
         ui.warning(
             f"Could not save unlock record: {exc}; nothing pinned. Plug the disk in and run "
             f"lim --type boot-update --add-tor-unlock{key} to record and pin it."

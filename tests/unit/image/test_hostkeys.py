@@ -1,5 +1,6 @@
 import os
 import pwd
+import shlex
 
 import pytest
 
@@ -59,19 +60,19 @@ class TestPin:
         assert known_hosts.stat().st_mode & 0o777 == 0o600
         assert ssh_config.stat().st_mode & 0o777 == 0o600
 
-    def _wizard_save(self, tmp_path, monkeypatch):
+    def _wizard_save(self, tmp_path, monkeypatch, pubkey):
         monkeypatch.setattr(wizard.pwd, "getpwnam", lambda _name: _owner(tmp_path))
         session = ImageSession(Device("sda"))
         session.root_mount_path = tmp_path / "root"
         session.root_partition_uuid = "uuid-a"
         (session.root_mount_path / "etc/ssh").mkdir(parents=True)
         (session.root_mount_path / "etc/ssh/ssh_host_ecdsa_key.pub").write_text(ECDSA + "\n")
-        answers = wizard._Answers("op", None, tmp_path / "id.pub", "pi", "pi", "")
+        answers = wizard._Answers("op", None, pubkey, "pi", "pi", "")
         plan = ImagePlan(distribution="arch")
         return wizard._save_unlock_record(plan, answers, session, "pi", "x.onion")
 
     def _wizard_record(self, tmp_path, monkeypatch):
-        assert self._wizard_save(tmp_path, monkeypatch) is True
+        assert self._wizard_save(tmp_path, monkeypatch, tmp_path / "id.pub") is True
         return next((tmp_path / unlock.RECORDS_SUBPATH).glob("*.json"))
 
     def test_wizard_pins_under_the_alias_remote_unlock_uses(self, tmp_path, monkeypatch):
@@ -85,11 +86,12 @@ class TestPin:
         records = tmp_path / unlock.RECORDS_SUBPATH
         records.parent.mkdir(parents=True)
         records.write_text("")
-        assert self._wizard_save(tmp_path, monkeypatch) is False
+        pubkey = tmp_path / "ssh keys" / "id.pub"
+        assert self._wizard_save(tmp_path, monkeypatch, pubkey) is False
         assert not (tmp_path / hostkeys.KNOWN_HOSTS_SUBPATH).exists()
         assert not (tmp_path / hostkeys.SSH_CONFIG_SUBPATH).exists()
-        output = "".join(capsys.readouterr())
-        assert f"--add-tor-unlock --authorized-key {tmp_path / 'id.pub'} " in output
+        command = "".join(capsys.readouterr()).split(" run ", 1)[1].split(" to record", 1)[0]
+        assert shlex.split(command)[-2:] == ["--authorized-key", str(pubkey)]
 
     def test_summary_offers_no_unlock_command_without_a_saved_record(self, tmp_path, capsys):
         answers = wizard._Answers("op", Device("sda"), tmp_path / "id.pub", "pi", "pi", "")
