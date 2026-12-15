@@ -124,9 +124,9 @@ def _configure_login_user(session: ImageSession, user: str, password: str, pubke
 
 def _save_unlock_record(
     plan: ImagePlan, answers: _Answers, session: ImageSession, hostname: str, onion: str | None
-) -> None:
+) -> bool:
     if not onion:
-        return
+        return False
     name = unlock.record_name(hostname)
     backend = get_backend(plan.distribution)
     record = {
@@ -137,15 +137,17 @@ def _save_unlock_record(
         "luks_uuid": session.root_partition_uuid,
     }
     host_keys = backend.host_public_keys(session.root_mount_path)
-    unlock.save_and_pin(pwd.getpwnam(answers.host_user), name, record, host_keys)
+    entry = pwd.getpwnam(answers.host_user)
+    return unlock.save_and_pin(entry, name, record, host_keys, answers.pubkey)
 
 
-def _print_summary(answers: _Answers, hostname: str, onion: str | None) -> None:
+def _print_summary(answers: _Answers, hostname: str, onion: str | None, *, recorded: bool) -> None:
     ui.success("Encrypted Linux image is ready.")
     ui.info(f"Target device : {answers.device.path}  (hostname: {hostname})")
     if onion:
-        alias = hostkeys.host_key_alias(unlock.record_name(hostname))
         ui.info(f"Onion address : {onion}")
+    if recorded:
+        alias = hostkeys.host_key_alias(unlock.record_name(hostname))
         ui.info(f"Unlock later  : lim --type remote-unlock   (or: torsocks ssh {alias})")
     ui.info(f"After unlock, log in: ssh {answers.login_user}@<the box>")
     ui.info("Golden image? Clone this device onto the SSD, then grow it:")
@@ -168,8 +170,8 @@ def _execute(plan: ImagePlan, answers: _Answers) -> None:
         onion = configure_encryption(plan, session, authorized_keys)
         install_packages(plan.distribution, session.root_mount_path, "sudo")
         _configure_login_user(session, answers.login_user, answers.login_password, answers.pubkey)
-        _save_unlock_record(plan, answers, session, hostname, onion)
-        _print_summary(answers, hostname, onion)
+        recorded = _save_unlock_record(plan, answers, session, hostname, onion)
+        _print_summary(answers, hostname, onion, recorded=recorded)
     finally:
         if authorized_keys is not None:
             authorized_keys.unlink(missing_ok=True)

@@ -1,5 +1,6 @@
 import os
 import pwd
+import shlex
 
 import pytest
 
@@ -59,22 +60,44 @@ class TestPin:
         assert known_hosts.stat().st_mode & 0o777 == 0o600
         assert ssh_config.stat().st_mode & 0o777 == 0o600
 
-    def _wizard_record(self, tmp_path, monkeypatch):
+    def _wizard_save(self, tmp_path, monkeypatch, pubkey):
         monkeypatch.setattr(wizard.pwd, "getpwnam", lambda _name: _owner(tmp_path))
         session = ImageSession(Device("sda"))
         session.root_mount_path = tmp_path / "root"
         session.root_partition_uuid = "uuid-a"
         (session.root_mount_path / "etc/ssh").mkdir(parents=True)
         (session.root_mount_path / "etc/ssh/ssh_host_ecdsa_key.pub").write_text(ECDSA + "\n")
-        answers = wizard._Answers("op", None, tmp_path / "id.pub", "pi", "pi", "")
+        answers = wizard._Answers("op", None, pubkey, "pi", "pi", "")
         plan = ImagePlan(distribution="arch")
-        wizard._save_unlock_record(plan, answers, session, "pi", "x.onion")
+        return wizard._save_unlock_record(plan, answers, session, "pi", "x.onion")
+
+    def _wizard_record(self, tmp_path, monkeypatch):
+        assert self._wizard_save(tmp_path, monkeypatch, tmp_path / "id.pub") is True
         return next((tmp_path / unlock.RECORDS_SUBPATH).glob("*.json"))
 
     def test_wizard_pins_under_the_alias_remote_unlock_uses(self, tmp_path, monkeypatch):
         name = self._wizard_record(tmp_path, monkeypatch).stem
         pinned = (tmp_path / hostkeys.KNOWN_HOSTS_SUBPATH).read_text()
         assert pinned.startswith(f"{hostkeys.host_key_alias(name)} ")
+
+    @pytest.mark.parametrize("key_name", ["id.pub", "pi_key"])
+    def test_unsaved_record_leaves_no_pin_and_names_the_key_to_recover(
+        self, tmp_path, monkeypatch, capsys, key_name
+    ):
+        records = tmp_path / unlock.RECORDS_SUBPATH
+        records.parent.mkdir(parents=True)
+        records.write_text("")
+        pubkey = tmp_path / "ssh keys" / key_name
+        assert self._wizard_save(tmp_path, monkeypatch, pubkey) is False
+        assert not (tmp_path / hostkeys.KNOWN_HOSTS_SUBPATH).exists()
+        assert not (tmp_path / hostkeys.SSH_CONFIG_SUBPATH).exists()
+        command = "".join(capsys.readouterr()).split(" run ", 1)[1].split(" to record", 1)[0]
+        assert shlex.split(command)[-2:] == ["--authorized-key", str(pubkey)]
+
+    def test_summary_offers_no_unlock_command_without_a_saved_record(self, tmp_path, capsys):
+        answers = wizard._Answers("op", Device("sda"), tmp_path / "id.pub", "pi", "pi", "")
+        wizard._print_summary(answers, "pi", "x.onion", recorded=False)
+        assert "remote-unlock" not in "".join(capsys.readouterr())
 
     def test_wizard_record_belongs_to_its_disk_from_the_start(self, tmp_path, monkeypatch):
         record = self._wizard_record(tmp_path, monkeypatch)
