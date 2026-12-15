@@ -1,10 +1,15 @@
+import contextlib
 import os
 import pwd
 import re
+from collections.abc import Iterator
 from pathlib import Path
+
+from lim.core import statefile
 
 KNOWN_HOSTS_SUBPATH = ".config/lim/known_hosts"
 SSH_CONFIG_SUBPATH = ".ssh/config"
+LOCK_SUBPATH = ".config/lim/trust.lock"
 
 
 def host_key_alias(name: str) -> str:
@@ -50,10 +55,18 @@ def config_block(alias: str, target: str, identity_file: str, known_hosts: Path)
     return "\n".join(lines) + "\n"
 
 
+@contextlib.contextmanager
+def trust_lock(owner: pwd.struct_passwd) -> Iterator[None]:
+    with (
+        statefile.as_owner(owner.pw_name, owner.pw_uid, owner.pw_gid),
+        statefile.exclusive(Path(owner.pw_dir) / LOCK_SUBPATH, owner.pw_uid, owner.pw_gid),
+    ):
+        yield
+
+
 def _write_owned(path: Path, text: str, owner: pwd.struct_passwd) -> None:
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    path.write_text(text)
-    path.chmod(0o600)
+    statefile.write_atomic(path, text)
     for entry in (path, path.parent):
         os.chown(entry, owner.pw_uid, owner.pw_gid)
 
@@ -64,10 +77,11 @@ def pin(
     home = Path(owner.pw_dir)
     alias = host_key_alias(name)
     known_hosts = known_hosts_path(home)
-    current = known_hosts.read_text() if known_hosts.is_file() else ""
-    _write_owned(known_hosts, replace_known_hosts(current, alias, public_keys), owner)
     ssh_config = home / SSH_CONFIG_SUBPATH
-    current = ssh_config.read_text() if ssh_config.is_file() else ""
     block = config_block(alias, target, identity_file, known_hosts)
-    _write_owned(ssh_config, replace_config_block(current, alias, block), owner)
+    with trust_lock(owner):
+        current = known_hosts.read_text() if known_hosts.is_file() else ""
+        _write_owned(known_hosts, replace_known_hosts(current, alias, public_keys), owner)
+        current = ssh_config.read_text() if ssh_config.is_file() else ""
+        _write_owned(ssh_config, replace_config_block(current, alias, block), owner)
     return alias
