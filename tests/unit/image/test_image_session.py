@@ -193,6 +193,17 @@ def test_destructor_closes_luks_mapper(fake_runner):
     assert len(fake_runner.find("luksClose", "linux-image-manager-uuid-1")) == 1
 
 
+def test_destructor_leaves_a_mapping_alone_that_this_session_failed_to_open(fake_runner):
+    fake_runner.outputs["-s TYPE"] = "crypto_LUKS"
+    fake_runner.outputs["-s UUID"] = "uuid-1"
+    fake_runner.failures.add("luksOpen")
+    session = ImageSession(Device("sda"))
+    with pytest.raises(LimError):
+        session.decrypt_root()
+    session.destructor()
+    assert fake_runner.find("luksClose") == []
+
+
 def test_boot_bind_target_bookworm_uses_boot_firmware(tmp_path):
     session = ImageSession(Device("sda"))
     session.root_mount_path = tmp_path

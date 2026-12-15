@@ -21,6 +21,7 @@ class ImageSession:
         self.root_partition_path = device.partition(2)
         self.root_mapper_path = self.root_partition_path
         self.root_mapper_name: str | None = None
+        self.opened_root_mapping = False
         self.boot_partition_uuid: str | None = None
         self.root_partition_uuid: str | None = None
         self.mounted_binds: list[tuple[str, str]] = []
@@ -66,6 +67,7 @@ class ImageSession:
             ],
             sudo=True,
         )
+        self.opened_root_mapping = True
 
     def decrypt_root(self) -> None:
         self._open_root([])
@@ -173,7 +175,7 @@ class ImageSession:
         self._rmdir(self.root_mount_path)
         self._rmdir(self.boot_mount_path)
         self._rmdir(self.working_folder)
-        if self.root_mapper_name and self.root_is_luks():
+        if self.opened_root_mapping and self.root_mapper_name and self.root_is_luks():
             ui.info(f"Trying to close decrypted {self.root_mapper_name}...")
             closed = runner.run(
                 ["cryptsetup", "-v", "luksClose", self.root_mapper_name],
