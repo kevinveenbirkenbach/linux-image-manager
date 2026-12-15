@@ -1,12 +1,10 @@
-import os
-import pwd
 import subprocess
 from pathlib import Path
 
 import pytest
 
 from lim import config as lim_config
-from tests.e2e.fixtures import account
+from tests.e2e.fixtures.account_fake import FailingAccountRun
 from tests.e2e.qemu import config, harness, tor_net
 from tests.e2e.qemu.boot import unlock as boot_unlock
 from tests.e2e.qemu.boot import update as boot_update
@@ -184,28 +182,10 @@ class TestOrchestratorGlue:
 
 class TestBootUpdateAccount:
     def test_lim_runs_as_a_throwaway_account_removed_although_the_step_fails(self, monkeypatch):
-        sudo_calls = []
-        dialogs = []
-
-        def fake_sudo(argv, stdin):
-            sudo_calls.append(argv)
-            return "/dev/loop9"
-
-        def failing_dialog(argv, *, steps, env, timeout):
-            dialogs.append(argv)
-            raise RuntimeError("boot-update step failed")
-
-        monkeypatch.setattr(account, "sudo", fake_sudo)
-        monkeypatch.setattr(account, "run_dialog", failing_dialog)
-
+        run = FailingAccountRun(monkeypatch, "/dev/loop9", RuntimeError("boot-update step failed"))
         with pytest.raises(RuntimeError, match="boot-update step failed"):
             boot_update.update(_spec(), ["--rotate-onion"])
-
-        created = next(argv[-1] for argv in sudo_calls if argv[0] == "useradd")
-        assert created != pwd.getpwuid(os.geteuid()).pw_name
-        assert f"SUDO_USER={created}" in dialogs[0]
-        assert sudo_calls[-1][0] == "userdel"
-        assert created in sudo_calls[-1]
+        run.assert_ran_as_a_removed_throwaway()
 
 
 class TestChutneyParsing:
