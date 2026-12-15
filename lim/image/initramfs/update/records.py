@@ -60,9 +60,9 @@ def select(unlock_target: str | None, luks_uuid: str, hostname: str) -> tuple[st
             f"{luks_uuid}; give this image its own hostname to keep both disks unlockable",
             candidates,
         )
-    if name in records or not candidates:
+    if name in records or not records:
         return name, {**records.get(name, {}), "luks_uuid": luks_uuid}
     raise _unclear(
         f"No unlock record is named {name} or bound to the disk with LUKS UUID {luks_uuid}",
-        candidates,
+        candidates or list(records),
     )

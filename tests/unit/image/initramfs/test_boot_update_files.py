@@ -180,6 +180,21 @@ class TestBackendBootSteps:
         MkinitcpioBackend().enable_tor_boot(tmp_path, tmp_path)
         assert conf.read_text().splitlines()[1] == "HOOKS=(netconf\ttor dropbear)"
 
+    def test_mkinitcpio_reads_quoted_hooks_and_skips_commented_ones(self, tmp_path):
+        (tmp_path / "etc").mkdir()
+        conf = tmp_path / "etc/mkinitcpio.conf"
+        conf.write_text('HOOKS=(base "tor" dropbear)\n')
+        assert MkinitcpioBackend().tor_boot_enabled(tmp_path) is True
+        conf.write_text("HOOKS=(base\n# tor\ndropbear)\n")
+        assert MkinitcpioBackend().tor_boot_enabled(tmp_path) is False
+
+    def test_mkinitcpio_adds_tor_before_the_active_dropbear_hook(self, tmp_path):
+        (tmp_path / "etc").mkdir()
+        conf = tmp_path / "etc/mkinitcpio.conf"
+        conf.write_text('HOOKS=(base\n# dropbear\n"dropbear")\n')
+        MkinitcpioBackend().enable_tor_boot(tmp_path, tmp_path)
+        assert conf.read_text() == 'HOOKS=(base\n# dropbear\ntor "dropbear")\n'
+
     def test_mkinitcpio_without_a_dropbear_hook_is_refused(self, tmp_path):
         (tmp_path / "etc").mkdir()
         (tmp_path / "etc/mkinitcpio.conf").write_text("HOOKS=(base udev filesystems)\n")
