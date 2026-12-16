@@ -4,6 +4,7 @@ import os
 from lim.core.device import Device
 from lim.image.initramfs import keygen
 from lim.image.initramfs.initramfs_tools import InitramfsToolsBackend
+from lim.image.initramfs.mkinitcpio import MkinitcpioBackend
 from lim.image.initramfs.update.options import BootUpdateOptions
 from lim.image.security import unlock
 from lim.image.session import ImageSession
@@ -23,6 +24,8 @@ def make_options(**flags):
         "replace_authorized_keys": False,
         "rotate_onion": False,
         "rotate_host_keys": False,
+        "rotate_system_host_keys": False,
+        "unlock_target": None,
     }
     return BootUpdateOptions(**{**values, **flags})
 
@@ -77,6 +80,17 @@ def image_with_new_key(tmp_path):
     session = build_image(tmp_path, backend)
     keys = backend.authorized_keys_path(session.root_mount_path)
     return backend, session, keys, new_key_file(tmp_path)
+
+
+def mkinitcpio_image(tmp_path):
+    backend = MkinitcpioBackend()
+    session = build_image(tmp_path, InitramfsToolsBackend())
+    root = session.root_mount_path
+    (root / "etc/mkinitcpio.conf").write_text("HOOKS=(base netconf tor dropbear encryptssh)\n")
+    for source, target, _ in backend.tor_files(root):
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(source.read_bytes())
+    return backend, session
 
 
 def recorded_image(tmp_path, home, key):

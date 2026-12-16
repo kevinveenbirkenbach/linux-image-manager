@@ -10,3 +10,5 @@ class BootUpdateOptions:
     replace_authorized_keys: bool
     rotate_onion: bool
     rotate_host_keys: bool
+    rotate_system_host_keys: bool
+    unlock_target: str | None

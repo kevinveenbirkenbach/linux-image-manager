@@ -1,4 +1,5 @@
 import re
+import shlex
 from pathlib import Path
 
 from lim import catalog, config
@@ -16,7 +17,27 @@ MKINITCPIO_HOOKS_SUFFIX = "filesystems fsck"
 MKINITCPIO_CONF_PATH = "etc/mkinitcpio.conf"
 DROPBEAR_KEY_TYPES = ("ecdsa", "rsa")
 _ACTIVE_HOOKS = re.compile(r"^[ \t]*HOOKS=\(([^)]*)\)", re.MULTILINE)
-_DROPBEAR_TOKEN = re.compile(r"(?<!\S)dropbear(?!\S)")
+_DROPBEAR_TOKEN = re.compile(r"(?<!\S)([\"']?)dropbear\1(?!\S)")
+_CONTINUATION = re.compile(r"^([^#\n]*)\\\n", re.MULTILINE)
+
+
+def _last_active_hooks(text: str) -> re.Match[str] | None:
+    hooks = list(_ACTIVE_HOOKS.finditer(text))
+    return hooks[-1] if hooks else None
+
+
+def _hooks(array: re.Match[str], path: Path) -> list[str]:
+    try:
+        return shlex.split(_CONTINUATION.sub(r"\1", array.group(1)), comments=True)
+    except ValueError as exc:
+        raise LimError(f"Cannot parse the active HOOKS array in {path}: {exc}") from exc
+
+
+def _active_dropbear(hooks: str) -> re.Match[str] | None:
+    for match in _DROPBEAR_TOKEN.finditer(hooks):
+        if "#" not in hooks[hooks.rfind("\n", 0, match.start()) + 1 : match.start()]:
+            return match
+    return None
 
 
 class MkinitcpioBackend(InitramfsBackend):
@@ -43,18 +64,24 @@ class MkinitcpioBackend(InitramfsBackend):
             (source_dir / "torrc", root / keygen.TORRC_STAGING_PATH, "0644"),
         )
 
+    def tor_boot_enabled(self, root: Path) -> bool:
+        mkinitcpio_path = root / MKINITCPIO_CONF_PATH
+        fsutil.refuse_symlinks(root, mkinitcpio_path)
+        if not mkinitcpio_path.is_file():
+            return False
+        array = _last_active_hooks(mkinitcpio_path.read_text())
+        return array is not None and "tor" in _hooks(array, mkinitcpio_path)
+
     def enable_tor_boot(self, root: Path, _boot: Path) -> None:
         mkinitcpio_path = root / MKINITCPIO_CONF_PATH
         fsutil.refuse_symlinks(root, mkinitcpio_path)
         text = mkinitcpio_path.read_text()
-        hooks = list(_ACTIVE_HOOKS.finditer(text))
-        if not hooks:
+        array = _last_active_hooks(text)
+        if array is None:
             raise LimError(f"No active HOOKS array in {mkinitcpio_path}.")
-        array = hooks[-1]
-        tokens = array.group(1).split()
-        if "tor" in tokens:
+        if "tor" in _hooks(array, mkinitcpio_path):
             return
-        dropbear = _DROPBEAR_TOKEN.search(array.group(1))
+        dropbear = _active_dropbear(array.group(1))
         if dropbear is None:
             raise LimError(f"The active HOOKS array in {mkinitcpio_path} has no dropbear hook.")
         ui.info(f"Adding the tor hook to {mkinitcpio_path}...")
@@ -70,12 +97,22 @@ class MkinitcpioBackend(InitramfsBackend):
             "mkinitcpio's dropbear reuses the OpenSSH host keys: rotating them changes the "
             "host key of the booted system too; re-pin it on every client."
         )
+        for relative in self.shared_host_key_paths():
+            key = root / relative
+            fsutil.refuse_symlinks(root, key)
+            key.unlink(missing_ok=True)
         for kind in DROPBEAR_KEY_TYPES:
-            for suffix in ("", ".pub"):
-                key = root / f"etc/ssh/ssh_host_{kind}_key{suffix}"
-                fsutil.refuse_symlinks(root, key)
-                key.unlink(missing_ok=True)
-        image_session.chroot_run(root, ["ssh-keygen", "-A"])
+            image_session.chroot_run(
+                root,
+                ["ssh-keygen", "-q", "-t", kind, "-N", "", "-f", f"/etc/ssh/ssh_host_{kind}_key"],
+            )
+
+    def shared_host_key_paths(self) -> tuple[str, ...]:
+        return tuple(
+            f"etc/ssh/ssh_host_{kind}_key{suffix}"
+            for kind in DROPBEAR_KEY_TYPES
+            for suffix in ("", ".pub")
+        )
 
     def package_family(self) -> str:
         return "arch"
