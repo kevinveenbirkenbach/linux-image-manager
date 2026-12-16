@@ -19,10 +19,17 @@ while a single stolen device stays locked and raises an alarm.
    because the operator wants recovery without a click.
 3. **Release window**: Tang is closed for every server by default. The
    watcher opens it for one server for a configured number of minutes only
-   when that server and the probe of its site were both down and the probe is
-   back (power cut), or when the unlocked server announced a planned reboot
-   before going down. A server that goes down while its site stays up gets no
-   window and an alarm.
+   when that server and the probe of its site were both down, the probe is
+   back and the probe sees the server's waiting initramfs on the site LAN
+   (power cut), or when the unlocked server announced a planned reboot
+   before going down. The probe is an always-on device in the server's LAN;
+   it counts the server as present only when dropbear answers on the
+   server's LAN address with the pinned host key and the expected MAC. A
+   server that goes down while its site stays up, or that is not present on
+   the site LAN, gets no window and an alarm. Changed 2026-12-16 after
+   review: the first version opened the window on the outage pattern alone,
+   so a thief who cut the site's power, took the server and restored power
+   got a window for a device far from its site.
 4. **Strict protection package**: one Clevis keyslot per server and Tang
    server, Tang keys and WireGuard keys as `systemd-creds` created by the
    Ansible deploy, unlock only over WireGuard or Tor, at most a configured
@@ -88,20 +95,24 @@ flowchart TD
 
 - [ ] The role deploys Tang listening only on the WireGuard address and on a
   Tor onion service with one client authorization key per server; a port scan
-  of every other address finds no Tang port.
+  of every address that `ip -o addr` lists on the host finds a Tang port only
+  on the WireGuard address.
 - [ ] Each server gets its own Tang instance with its own keys, on its own
-  port of the WireGuard address and its own onion service, so a window
-  enables exactly one server and every served recovery request names its
-  server.
-- [ ] The deploy exports each server's Tang advertisement as a file that
-  requirement 003's `--tang-adv` takes, so binding never needs an open
-  window.
-- [ ] Tang keys, the WireGuard private key and the Tor client keys exist only
-  as `systemd-creds` files written by the deploy; no plain key file remains on
-  disk after the deploy.
-- [ ] Every setting (servers, site probes, window minutes, daily limit, alarm
-  target, watcher channel address) comes from the inventory; a missing one
-  fails the deploy naming the key.
+  port of the WireGuard address and its own onion service, reachable only
+  through that server's WireGuard peer or onion client authorization, so a
+  window enables exactly one server and every served recovery request names
+  its server.
+- [ ] The deploy exports per server the Tang advertisement for requirement
+  003's `--tang-adv` and the transport config for its
+  `--tang-transport-config`, so binding never needs an open window.
+- [ ] Tang keys, the WireGuard private key and the Tor client keys exist on
+  disk only as `systemd-creds` files: after the deploy the role's key
+  directories hold only `.cred` files, and Tang reads its keys through
+  `LoadCredentialEncrypted=` from its runtime credentials directory.
+- [ ] Every setting (servers with LAN address, MAC and pinned dropbear host
+  key, site probes, window minutes, grace period, daily limit, alarm target,
+  watcher channel address) comes from the inventory; a missing one fails the
+  deploy naming the key.
 
 ### Watcher channel
 
@@ -118,11 +129,16 @@ flowchart TD
 
 ### Window
 
-- [ ] A decision table test covers each pattern: power cut opens, announced
-  reboot opens, single outage stays closed, lost flag stays closed, tamper
-  report stays closed, daily limit reached stays closed.
-- [ ] A window closes after its minutes or after its Tang instance served
-  the first recovery request, whichever comes first; the watcher reads served
+- [ ] A decision table test covers each pattern: power cut with the server
+  present on the site LAN opens, power cut without that presence stays
+  closed, announced reboot opens, single outage stays closed, lost flag stays
+  closed, tamper report stays closed, daily limit reached stays closed.
+- [ ] The presence check counts the server as present only when its LAN
+  address answers with the pinned dropbear host key and the expected MAC; a
+  wrong host key or MAC counts as absent and raises an alarm.
+- [ ] A window closes after its minutes, or a configured grace period after
+  its Tang instance served the first recovery request, whichever comes first;
+  the grace period lets Clevis retry a lost answer. The watcher reads served
   requests from that instance's log, because Tang answers before Clevis
   unlocks and no unlock message exists.
 - [ ] Every opened window, served recovery request, refusal and tamper report
@@ -133,17 +149,23 @@ flowchart TD
 - [ ] Setting the lost flag and deploying removes the server's WireGuard
   peers, Tor client keys and watcher key and rotates the Tang keys; the
   server's next boot falls back to the dropbear prompt.
+- [ ] After the operator clears the flag, the next deploy exports a new
+  advertisement and transport config, and `lim --type boot-update` with them
+  binds the server again.
 
 ### Tests
 
 - Unit
-  - [ ] The window decision table, the rate limit and the close on the first
-    served recovery request are covered without network.
+  - [ ] The window decision table, the rate limit and the close after the
+    grace period of the first served recovery request are covered without
+    network.
 - Integration
   - [ ] A container test deploys the role and checks the listening sockets,
     the credential files and the closed default window.
 - E2E
-  - [ ] With requirement 003's QEMU guest, a simulated power cut unlocks the
-    guest, and a single outage, the lost flag, a tamper report and a planned
-    reboot announcement forged with the initramfs transport key keep it
-    locked.
+  - [ ] With requirement 003's QEMU guest on the probe's LAN, a simulated
+    power cut unlocks the guest.
+  - [ ] Each of these keeps the guest locked, and its alarm names the
+    refusing rule: a single outage, the lost flag, a tamper report, a planned
+    reboot announcement forged with the initramfs transport key, and a
+    simulated power cut with the guest moved off the site LAN.

@@ -5,7 +5,8 @@
 As the operator of lim-encrypted servers, I want a server that rebooted after
 a power cut or a planned update to fetch its unlock key on its own from my Tang
 server over WireGuard or Tor, so that it comes back without me typing the
-passphrase, while a stolen or tampered device still stays locked.
+passphrase, while a stolen device still stays locked and tampering that the
+check after unlock can see is reported.
 
 ## Decisions (operator-confirmed 2026-12-16; do not re-litigate)
 
@@ -86,13 +87,18 @@ flowchart TD
 - [ ] `lim --type image` and `lim --type boot-update` accept
   `--tang-url URL` with `--tang-transport wireguard|tor`; without
   `--tang-transport` lim exits non-zero naming the flag.
+- [ ] `--tang-transport-config FILE` takes the transport config that the
+  role of requirement 004 exports for this server at deploy: for
+  `wireguard` the interface config with private key, peer, endpoint and
+  allowed IPs, for `tor` the onion address and the client authorization key;
+  without it lim exits non-zero naming the flag.
 - [ ] With `wireguard`, the built initramfs contains the `wireguard` module,
   `wg` and the interface config; the tunnel comes up before the Clevis hook
   runs, checked by the hook order in the built image.
-- [ ] With `tor`, the Clevis fetch goes through Tor's SOCKS port with
-  `socks5h`; the initramfs has no other route to the Tang URL.
-- [ ] A Tang URL outside the WireGuard peer range or not ending in `.onion`
-  for `tor` is refused before any write.
+- [ ] With `tor`, the Clevis hook config names the Tang URL only as a target
+  of Tor's SOCKS port with `socks5h`.
+- [ ] A Tang URL outside the allowed IPs of the WireGuard config, or for
+  `tor` not the onion address of the Tor config, is refused before any write.
 
 ### Binding
 
@@ -110,8 +116,9 @@ flowchart TD
 
 ### Tamper check
 
-- [ ] The encrypted root holds `/etc/lim/boot-files.sha256` covering kernel,
-  initramfs and boot config, refreshed by every lim boot-update.
+- [ ] The encrypted root holds `/etc/lim/boot-files.sha256` covering every
+  file of the boot partition (kernel, initramfs, boot config, firmware,
+  bootloader, device trees), refreshed by every lim boot-update.
 - [ ] A unit compares the hashes after each boot and, on a mismatch, logs the
   changed paths and sends a tamper report through the watcher channel of
   requirement 004.
@@ -133,6 +140,11 @@ flowchart TD
     checks their content lists for the WireGuard or Tor pieces and the Clevis
     hook.
 - E2E
-  - [ ] A QEMU test in CI boots a lim-encrypted Debian guest that unlocks from
-    a Tang container over WireGuard, a second run over the Tor test network,
-    and a third run with Tang unreachable that falls back to dropbear.
+  - [ ] A QEMU test in CI boots a lim-encrypted Debian guest that unlocks
+    from a Tang container over WireGuard.
+  - [ ] The same guest unlocks over the Tor test network while its direct
+    route to the Tang container is blocked.
+  - [ ] With Tang unreachable, the guest falls back to the dropbear prompt
+    within the configured timeout.
+  - [ ] With the release window closed, the guest stays at the dropbear
+    prompt.
