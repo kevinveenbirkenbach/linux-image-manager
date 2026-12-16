@@ -53,6 +53,7 @@ def choose_manjaro(plan: ImagePlan) -> None:
         plan.image_name = entry["image"]
         plan.luks_memory_cost = entry.get("luks_memory_cost")
         plan.raspberry_pi_version = entry.get("raspberry_pi_version")
+        plan.architecture = entry.get("architecture")
     else:
         raise LimError(f"Manjaro version {flavour} isn't supported.")
 
@@ -78,6 +79,7 @@ def choose_retropie(plan: ImagePlan) -> None:
     if entry is None:
         raise LimError(f"Version {version} isn't supported.")
     plan.raspberry_pi_version = version
+    plan.architecture = entry["architecture"]
     plan.base_download_url = entry["url"]
     plan.image_checksum = entry["checksum"]
     plan.image_name = entry["image"]
@@ -90,8 +92,10 @@ def choose_raspios(plan: ImagePlan) -> None:
     entry = catalog.raspios_images().get(variant)
     if entry is None:
         raise LimError(f"Raspberry Pi OS variant {variant} isn't supported.")
+    plan.architecture = entry["architecture"]
     plan.source_url = entry["source_url"]
     plan.image_name = entry["image"]
+    plan.image_checksum = entry["sha256"]
 
 
 def choose_torbox(plan: ImagePlan) -> None:

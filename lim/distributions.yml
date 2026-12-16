@@ -51,25 +51,41 @@ manjaro_gnome_releases:
   raspberrypi:
     luks_memory_cost: "256000"
     raspberry_pi_version: "4"
+    architecture: aarch64
 
+# architecture uses the names of lim/image/crossarch.py: armv7 covers every
+# 32-bit ARM image, including the ARMv6 armhf builds qemu-arm also runs.
 retropie_images:
-  "1": rpi1_zero
-  "2": rpi2_3_zero2w
-  "3": rpi2_3_zero2w
-  "4": rpi4_400
+  "1":
+    variant: rpi1_zero
+    architecture: armv7
+  "2":
+    variant: rpi2_3_zero2w
+    architecture: armv7
+  "3":
+    variant: rpi2_3_zero2w
+    architecture: armv7
+  "4":
+    variant: rpi4_400
+    architecture: armv7
 
-# Raspberry Pi OS. The "_latest" endpoints 302-redirect to the current release;
-# image is only the local filename (must end .img.xz for decompress_command).
+# image must end .img.xz for decompress_command.
 raspios_images:
   lite64:
-    source_url: https://downloads.raspberrypi.com/raspios_lite_arm64_latest
-    image: raspios_lite_arm64_latest.img.xz
+    source_url: https://downloads.raspberrypi.com/raspios_lite_arm64/images/raspios_lite_arm64-2026-12-11/2026-12-11-raspios-trixie-arm64-lite.img.xz
+    image: 2026-12-11-raspios-trixie-arm64-lite.img.xz
+    sha256: 90ecad90745ae6eaaed5d3ae1641496ad076d77a9117a752ed98afbbd6ad92d4
+    architecture: aarch64
   desktop64:
-    source_url: https://downloads.raspberrypi.com/raspios_arm64_latest
-    image: raspios_arm64_latest.img.xz
+    source_url: https://downloads.raspberrypi.com/raspios_arm64/images/raspios_arm64-2026-12-11/2026-12-11-raspios-trixie-arm64.img.xz
+    image: 2026-12-11-raspios-trixie-arm64.img.xz
+    sha256: 1d207eef0ade8dc031dfcf04574de7132c8402b82603e9efa66a33d6862dbfb1
+    architecture: aarch64
   lite32:
-    source_url: https://downloads.raspberrypi.com/raspios_lite_armhf_latest
-    image: raspios_lite_armhf_latest.img.xz
+    source_url: https://downloads.raspberrypi.com/raspios_lite_armhf/images/raspios_lite_armhf-2026-12-10/2026-12-10-raspios-trixie-armhf-lite.img.xz
+    image: 2026-12-10-raspios-trixie-armhf-lite.img.xz
+    sha256: d79c06f6744b7d412dc9c7054a01332663b57c443e56c08e172b3b6fa2029a1d
+    architecture: armv7
 
 # Extra kernel modules the initramfs needs for early network access,
 # see https://raspberrypi.stackexchange.com/questions/67051

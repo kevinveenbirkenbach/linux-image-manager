@@ -55,7 +55,7 @@ The only Python dependency is **PyYAML** (`>=6`), used to read the image catalog
 
 - **`--type`** *(required)*: Choose the command to execute (see table above).
 - **`--auto-confirm`** *(optional)*: Bypass the confirmation prompt before execution.
-- **`--catalog PATH`** *(optional)*: Use another image catalog instead of the bundled `lim/distributions.yml` (same schema; it may also set `arch_download_url` and `keyserver`). The image flow tests use it to point `lim` at a local mirror and a throwaway signing key.
+- **`--catalog PATH`** *(optional)*: Use another image catalog instead of the bundled `lim/distributions.yml` (same schema; it may also set `arch_download_url` and `keyserver`). Because that file decides download URLs, checksums and signing keys, it needs **`--catalog-sha256 DIGEST`**: `lim` refuses the file unless its sha256 equals the pinned digest (`sha256sum PATH`). The image flow tests use it to point `lim` at a local mirror and a throwaway signing key.
 - **`--help`** *(optional)*: Display detailed help information.
 
 ### Example Commands
