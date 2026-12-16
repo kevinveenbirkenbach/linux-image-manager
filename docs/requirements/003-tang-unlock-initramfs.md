@@ -138,10 +138,18 @@ flowchart TD
   package manager hook (APT or pacman) that lim installs into the image and
   that runs after every transaction touching the boot partition, so a
   regular kernel or firmware update raises no tamper report.
-- [ ] A refresh first compares the current hashes with the stored ones: it
-  takes over new hashes only for the files its own run wrote, keeps the old
-  hash of every other changed file, and sends a tamper report for it, so an
-  unrelated update never turns a tampered file into the new baseline.
+- [ ] Every refresh checks before it writes: `lim boot-update` before its
+  own changes, and the package manager through a pre-transaction hook before
+  the transaction, compare the current hashes with the stored ones. A
+  mismatch sends a tamper report and stops the refresh from taking over any
+  hash, so an update never turns a tampered file into the new baseline. With
+  no mismatch, the post-transaction hook, or `lim boot-update` after its
+  changes, takes over every new hash, kernel, initramfs and firmware written
+  by the update included.
+- [ ] `lim --type boot-update` with a new `--tang-adv` and
+  `--tang-transport-config` for a server that already has a binding
+  replaces it: it removes the old Clevis keyslot before it binds the new one,
+  so `cryptsetup luksDump` shows exactly one Clevis keyslot per Tang server.
 - [ ] A unit compares the hashes after each boot and, on a mismatch, logs the
   changed paths and sends a tamper report through the watcher channel of
   requirement 004.
@@ -159,8 +167,9 @@ flowchart TD
   - [ ] Hook order, argv of the Clevis bind with the offline advertisement
     as one `sss` pin over the relay and the direct URL and of the unbind,
     the Tang URL validation, the hash file writer, the package manager hook
-    files for APT and pacman, and the refresh that keeps the old hash of a
-    file its run did not write are covered under `tests/unit/image/`.
+    files for APT and pacman, the refresh that stops on a mismatch found
+    before it writes, and the binding replacement that keeps one keyslot are
+    covered under `tests/unit/image/`.
 - Integration
   - [ ] A rootless test builds both initramfs flavours from fixtures and
     checks their content lists for the WireGuard or Tor pieces and the Clevis

@@ -6,7 +6,8 @@ As the operator of lim-encrypted servers, I want an Infinito role that runs a
 Tang server reachable only over WireGuard or Tor and opens it per server only
 when the outage pattern says the device is still mine, so that servers from
 requirement 003 come back by themselves after a power cut or a planned reboot,
-while a single stolen device stays locked and raises an alarm.
+while a single stolen device stays locked and raises an alarm, as long as
+the thief cannot place a device on the site LAN.
 
 ## Decisions (operator-confirmed 2026-12-16; do not re-litigate)
 
@@ -40,9 +41,14 @@ while a single stolen device stays locked and raises an alarm.
    its Tang instance over the site LAN through the site probe, which forwards
    over its own WireGuard tunnel, and the instance answers a power-cut
    recovery only from that tunnel. A stolen server away from the site LAN
-   cannot reach Tang on that path, decoy or not. The presence check stays as
-   the trigger that a waiting server exists. Only a planned-reboot window
-   opens the server's direct WireGuard or Tor path.
+   cannot reach Tang on that path, even with a decoy on the site LAN that
+   passes the presence check. The presence check stays as the trigger that a
+   waiting server exists. Only a planned-reboot window opens the server's
+   direct WireGuard or Tor path. Limit: the relay accepts any client on the
+   site LAN during a power-cut window, so a thief who keeps a device on that
+   LAN and holds the Clevis data from the stolen disk's LUKS header can
+   recover the key through it. The theft protection therefore holds only as
+   long as nobody but the operator can place a device on the site LAN.
 4. **Strict protection package**: one Clevis keyslot per server and Tang
    server, Tang keys and WireGuard keys as `systemd-creds` created by the
    Ansible deploy, unlock only over WireGuard or Tor, at most a configured
@@ -115,7 +121,8 @@ flowchart TD
   Tang port only on the WireGuard address.
 - [ ] Each server gets its own Tang instance with its own keys, on its own
   port of the WireGuard address and its own onion service, reachable only
-  through that server's WireGuard peer or onion client authorization, so a
+  through that server's WireGuard peer, its onion client authorization or
+  its site probe's relay tunnel, so a
   window enables exactly one server and every served recovery request names
   its server.
 - [ ] The role deploys a relay on each site probe: it listens on the site
