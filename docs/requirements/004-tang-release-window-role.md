@@ -32,7 +32,13 @@ while a single stolen device stays locked and raises an alarm.
 5. **Kill switch**: one inventory flag marks a server as lost; the next deploy
    removes its WireGuard peer and Tor client key and rotates the Tang keys.
 6. **Tamper reports close the door**: a tamper report from requirement 003
-   marks the server as lost until the operator clears it.
+   marks the server as lost until the operator clears it; the next deploy
+   then applies the kill switch.
+7. **One watcher channel**: the watcher listens on its WireGuard address and
+   on its onion service for two messages from an unlocked server, a planned
+   reboot announcement and a tamper report. A message counts only when it
+   arrives through that server's own WireGuard peer or Tor client key; the
+   role installs the sending side on each server.
 
 ## Approach
 
@@ -82,8 +88,17 @@ flowchart TD
   as `systemd-creds` files written by the deploy; no plain key file remains on
   disk after the deploy.
 - [ ] Every setting (servers, site probes, window minutes, daily limit, alarm
-  target) comes from the inventory; a missing one fails the deploy naming the
-  key.
+  target, watcher channel address) comes from the inventory; a missing one
+  fails the deploy naming the key.
+
+### Watcher channel
+
+- [ ] An announcement or tamper report sent through a server's own WireGuard
+  peer or Tor client key is accepted and logged; the same message through
+  another server's key or any other route is refused with an alarm.
+- [ ] Each server gets a systemd unit from the role that announces a planned
+  reboot before `reboot.target` and that requirement 003's tamper check uses
+  to send its report.
 
 ### Window
 

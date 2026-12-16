@@ -26,7 +26,8 @@ passphrase, while a stolen or tampered device still stays locked.
    `lim --type remote-unlock` keeps working over dropbear.
 5. **Tamper check after unlock**: the image records the sha256 of every boot
    file in the encrypted root; a unit compares them after each unlock and
-   reports a mismatch to the watcher, which then rotates the Tang key.
+   reports a mismatch to the watcher of requirement 004, which marks the
+   server as lost; its next deploy rotates the Tang keys.
    Rejected: checking before the unlock, because a tampered initramfs can lie
    about itself and the Pi has no TPM.
 6. **Both backends**: initramfs-tools (Debian, Raspberry Pi OS) and mkinitcpio
@@ -107,7 +108,8 @@ flowchart TD
 - [ ] The encrypted root holds `/etc/lim/boot-files.sha256` covering kernel,
   initramfs and boot config, refreshed by every lim boot-update.
 - [ ] A unit compares the hashes after each boot and, on a mismatch, logs the
-  changed paths and calls the report command configured by requirement 004.
+  changed paths and sends a tamper report through the watcher channel of
+  requirement 004.
 
 ### Tests
 
