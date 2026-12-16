@@ -1,5 +1,6 @@
 import hashlib
 import tempfile
+from types import SimpleNamespace
 
 import pytest
 
@@ -13,7 +14,9 @@ from lim.image.session import ImageSession
 
 class TestGuidedImageVerification:
     def _answers(self, tmp_path):
-        return wizard._Answers("root", Device("sda"), tmp_path / "id.pub", "box", "pi", "")
+        return wizard._Answers(
+            "root", Device("sda"), tmp_path / "id.pub", "box", "pi", "", replace_record=False
+        )
 
     def _plan(self, tmp_path, checksum):
         image = tmp_path / "retropie.img.gz"
@@ -55,7 +58,7 @@ class TestGuidedImageVerification:
         )
         answers("y", "")
         with pytest.raises(LimError, match="cannot be verified"):
-            wizard._collect(ImagePlan(encrypt_system=True, tor_unlock=True))
+            wizard._collect(ImagePlan(encrypt_system=True, tor_unlock=True), auto_confirm=False)
 
 
 class TestLoginPassword:
@@ -99,6 +102,9 @@ class TestInitramfsBackendGuard:
         monkeypatch.setattr(wizard.verify, "confirm_unverified", lambda _plan: None)
         monkeypatch.setattr(wizard, "_select_target", lambda: Device("sda"))
         monkeypatch.setattr(wizard.cache, "prepare_image_folder", lambda _plan: "root")
+        monkeypatch.setattr(
+            wizard.pwd, "getpwnam", lambda _user: SimpleNamespace(pw_dir=str(tmp_path))
+        )
         monkeypatch.setattr(wizard.crossarch, "ensure_ready", lambda _architecture: None)
         answers("y", "box", "pi", "secret", "secret", str(pubkey))
 
@@ -116,7 +122,7 @@ class TestInitramfsBackendGuard:
         monkeypatch.setattr(wizard.verify, "verify_image", lambda _plan: None)
         monkeypatch.setattr(transfer, "transfer_image", lambda *a, **_k: transfers.append(a))
         with pytest.raises(LimError, match=image["distribution"]):
-            wizard.run_guided()
+            wizard.run_guided(auto_confirm=False)
         assert targets == []
         assert transfers == []
 
@@ -132,5 +138,7 @@ class TestInitramfsBackendGuard:
         self, image, tmp_path, answers, monkeypatch
     ):
         self._script_wizard(image, tmp_path, answers, monkeypatch)
-        collected = wizard._collect(ImagePlan(encrypt_system=True, tor_unlock=True))
+        collected = wizard._collect(
+            ImagePlan(encrypt_system=True, tor_unlock=True), auto_confirm=False
+        )
         assert collected.hostname == "box"

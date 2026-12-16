@@ -81,10 +81,19 @@ def _save_then_try_pin(
 
 
 def save_and_pin(
-    entry: pwd.struct_passwd, name: str, record: dict, host_keys: list[str], pubkey: Path
+    entry: pwd.struct_passwd, record: dict, host_keys: list[str], pubkey: Path, *, replace: bool
 ) -> bool:
+    name = record_name(record["hostname"])
     try:
         with hostkeys.trust_lock(entry):
+            existing = records_dir(Path(entry.pw_dir)) / f"{name}.json"
+            if not replace and existing.exists():
+                ui.warning(
+                    f"Another run saved the unlock record {existing} during this build; it was "
+                    "kept, and this device's record was neither saved nor pinned. Give this "
+                    "device its own hostname to record it."
+                )
+                return False
             _save_then_try_pin(entry, name, record, host_keys)
     except OSError as exc:
         ui.warning(

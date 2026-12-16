@@ -1,4 +1,5 @@
 import contextlib
+import json
 import os
 import pwd
 import shlex
@@ -104,20 +105,37 @@ class TestPin:
         assert {alias for alias in aliases if hostkeys.is_pinned(known_hosts, alias)} == aliases
         assert {alias for alias in aliases if f"Host {alias}\n" in ssh_config} == aliases
 
-    def _wizard_save(self, tmp_path, monkeypatch, pubkey):
+    def _wizard_save(self, tmp_path, monkeypatch, pubkey, *, replace):
         monkeypatch.setattr(wizard.pwd, "getpwnam", lambda _name: _owner(tmp_path))
         session = ImageSession(Device("sda"))
         session.root_mount_path = tmp_path / "root"
         session.root_partition_uuid = "uuid-a"
         (session.root_mount_path / "etc/ssh").mkdir(parents=True)
         (session.root_mount_path / "etc/ssh/ssh_host_ecdsa_key.pub").write_text(ECDSA + "\n")
-        answers = wizard._Answers("op", None, pubkey, "pi", "pi", "")
+        answers = wizard._Answers("op", None, pubkey, "pi", "pi", "", replace_record=replace)
         plan = ImagePlan(distribution="arch")
         return wizard._save_unlock_record(plan, answers, session, "pi", "x.onion")
 
     def _wizard_record(self, tmp_path, monkeypatch):
-        assert self._wizard_save(tmp_path, monkeypatch, tmp_path / "id.pub") is True
+        assert self._wizard_save(tmp_path, monkeypatch, tmp_path / "id.pub", replace=False) is True
         return next((tmp_path / unlock.RECORDS_SUBPATH).glob("*.json"))
+
+    def _record_of_another_run(self, tmp_path):
+        other = {"target": "other.onion", "key": "/k", "luks_uuid": "uuid-other"}
+        unlock.save_record(tmp_path, os.getuid(), os.getgid(), "pi", other)
+        return tmp_path / unlock.RECORDS_SUBPATH / "pi.json"
+
+    def test_record_saved_by_another_run_meanwhile_is_kept(self, tmp_path, monkeypatch):
+        record = self._record_of_another_run(tmp_path)
+        before = record.read_text()
+        assert self._wizard_save(tmp_path, monkeypatch, tmp_path / "id.pub", replace=False) is False
+        assert record.read_text() == before
+        assert not (tmp_path / hostkeys.KNOWN_HOSTS_SUBPATH).exists()
+
+    def test_confirmed_replacement_overwrites_the_record(self, tmp_path, monkeypatch):
+        record = self._record_of_another_run(tmp_path)
+        assert self._wizard_save(tmp_path, monkeypatch, tmp_path / "id.pub", replace=True) is True
+        assert json.loads(record.read_text())["luks_uuid"] == "uuid-a"
 
     def test_wizard_pins_under_the_alias_remote_unlock_uses(self, tmp_path, monkeypatch):
         name = self._wizard_record(tmp_path, monkeypatch).stem
@@ -132,14 +150,16 @@ class TestPin:
         records.parent.mkdir(parents=True)
         records.write_text("")
         pubkey = tmp_path / "ssh keys" / key_name
-        assert self._wizard_save(tmp_path, monkeypatch, pubkey) is False
+        assert self._wizard_save(tmp_path, monkeypatch, pubkey, replace=False) is False
         assert not (tmp_path / hostkeys.KNOWN_HOSTS_SUBPATH).exists()
         assert not (tmp_path / hostkeys.SSH_CONFIG_SUBPATH).exists()
         command = "".join(capsys.readouterr()).split(" run ", 1)[1].split(" to record", 1)[0]
         assert shlex.split(command)[-2:] == ["--authorized-key", str(pubkey)]
 
     def test_summary_offers_no_unlock_command_without_a_saved_record(self, tmp_path, capsys):
-        answers = wizard._Answers("op", Device("sda"), tmp_path / "id.pub", "pi", "pi", "")
+        answers = wizard._Answers(
+            "op", Device("sda"), tmp_path / "id.pub", "pi", "pi", "", replace_record=False
+        )
         wizard._print_summary(answers, "pi", "x.onion", recorded=False)
         assert "remote-unlock" not in "".join(capsys.readouterr())
 
