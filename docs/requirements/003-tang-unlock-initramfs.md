@@ -1,0 +1,125 @@
+# 003 - Self-unlock through Clevis and Tang over WireGuard or Tor
+
+## User Story
+
+As the operator of lim-encrypted servers, I want a server that rebooted after
+a power cut or a planned update to fetch its unlock key on its own from my Tang
+server over WireGuard or Tor, so that it comes back without me typing the
+passphrase, while a stolen or tampered device still stays locked.
+
+## Decisions (operator-confirmed 2026-12-16; do not re-litigate)
+
+1. **Pull, not push**: the server's initramfs fetches the key itself through
+   Clevis from a Tang server; no watcher sends a passphrase. Rejected: a
+   watcher that pushes the passphrase over `lim --type remote-unlock`, because
+   a password then travels the network and the watcher holds it.
+2. **Transport is WireGuard or Tor only**: the initramfs reaches Tang only
+   through a WireGuard tunnel or a Tor onion service, never over a plain LAN or
+   internet route. Rejected: LAN-only Tang, because the server has to unlock
+   away from the home network too.
+3. **The transport keys are no custody proof**: the WireGuard and Tor client
+   keys live unencrypted in the initramfs, so Tang answers only inside a
+   release window the watcher of requirement 004 opens. This requirement makes
+   the server ready for that window; it never relies on the transport alone.
+4. **Own keyslot**: Clevis binds a dedicated LUKS keyslot per Tang server; the
+   operator's passphrase keyslot stays, and manual unlock with
+   `lim --type remote-unlock` keeps working over dropbear.
+5. **Tamper check after unlock**: the image records the sha256 of every boot
+   file in the encrypted root; a unit compares them after each unlock and
+   reports a mismatch to the watcher, which then rotates the Tang key.
+   Rejected: checking before the unlock, because a tampered initramfs can lie
+   about itself and the Pi has no TPM.
+6. **Both backends**: initramfs-tools (Debian, Raspberry Pi OS) and mkinitcpio
+   (Arch) get the same feature, through `lim --type image` and through
+   `lim --type boot-update` of requirement 001.
+
+## Approach
+
+```mermaid
+flowchart TD
+    subgraph P["🧭 0 · Preparation"]
+        P1["📋 Write requirements 003 and 004"] --> P2{"✅ Operator approves?"}
+        P2 -- "✏️ corrections" --> P1
+    end
+    P2 -- "🤖 yes" --> A1
+    subgraph A["🔐 A · Initramfs transport"]
+        A1["🧩 WireGuard hook for initramfs-tools and mkinitcpio"]
+        A2["🧅 Outbound Tor through SOCKS for the Clevis fetch"]
+        A1 --> A2
+        A2 --> AT{"🧪 Unit tests green?"}
+        AT -- "🔴 no: fix" --> A1
+    end
+    AT -- "🟢 yes" --> B1
+    subgraph B["🔑 B · Clevis binding"]
+        B1["🗝️ Bind a dedicated keyslot to the Tang URL"]
+        B2["🔁 boot-update adds, refreshes or removes the binding"]
+        B1 --> B2
+        B2 --> BT{"🧪 Integration tests green?"}
+        BT -- "🔴 no: fix" --> B1
+    end
+    BT -- "🟢 yes" --> C1
+    subgraph C["🛡️ C · Tamper check"]
+        C1["📜 Record boot file hashes in the encrypted root"]
+        C2["🔎 Compare after unlock, report a mismatch"]
+        C1 --> C2
+        C2 --> CT{"🧪 Tests green?"}
+        CT -- "🔴 no: fix" --> C1
+    end
+    CT -- "🟢 yes" --> E1
+    subgraph E["🚀 E · End to end"]
+        E1["🖥️ QEMU: guest unlocks from Tang over WireGuard, then over Tor"]
+        E2["🚫 Closed window: guest stays locked"]
+        E1 --> E2
+        E2 --> ET{"🧪 E2E green in CI?"}
+        ET -- "🔴 no: fix" --> A1
+        ET -- "🟢 yes" --> EF{"💬 Operator feedback?"}
+        EF -- "✏️ changes" --> A1
+    end
+    EF -- "👍 fits" --> D1["🏁 Review, commit with operator OK, hand-over"]
+```
+
+## Acceptance Criteria
+
+### Transport
+
+- [ ] `lim --type image` and `lim --type boot-update` accept
+  `--tang-url URL` with `--tang-transport wireguard|tor`; without
+  `--tang-transport` lim exits non-zero naming the flag.
+- [ ] With `wireguard`, the built initramfs contains the `wireguard` module,
+  `wg` and the interface config; the tunnel comes up before the Clevis hook
+  runs, checked by the hook order in the built image.
+- [ ] With `tor`, the Clevis fetch goes through Tor's SOCKS port with
+  `socks5h`; the initramfs has no other route to the Tang URL.
+- [ ] A Tang URL outside the WireGuard peer range or not ending in `.onion`
+  for `tor` is refused before any write.
+
+### Binding
+
+- [ ] The Clevis binding uses its own LUKS keyslot; `cryptsetup luksDump`
+  shows the passphrase keyslot unchanged after binding.
+- [ ] `lim --type boot-update --remove-tang-unlock` removes the binding and
+  its keyslot; the dropbear unlock still works afterwards.
+- [ ] When Tang does not answer within the configured timeout, the boot falls
+  back to the dropbear prompt; it never hangs.
+
+### Tamper check
+
+- [ ] The encrypted root holds `/etc/lim/boot-files.sha256` covering kernel,
+  initramfs and boot config, refreshed by every lim boot-update.
+- [ ] A unit compares the hashes after each boot and, on a mismatch, logs the
+  changed paths and calls the report command configured by requirement 004.
+
+### Tests
+
+- Unit
+  - [ ] Hook order, argv of the Clevis bind and unbind, the Tang URL
+    validation and the hash file writer are covered under
+    `tests/unit/image/`.
+- Integration
+  - [ ] A rootless test builds both initramfs flavours from fixtures and
+    checks their content lists for the WireGuard or Tor pieces and the Clevis
+    hook.
+- E2E
+  - [ ] A QEMU test in CI boots a lim-encrypted Debian guest that unlocks from
+    a Tang container over WireGuard, a second run over the Tor test network,
+    and a third run with Tang unreachable that falls back to dropbear.

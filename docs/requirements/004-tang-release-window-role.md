@@ -1,0 +1,115 @@
+# 004 - Tang release window as an Infinito role
+
+## User Story
+
+As the operator of lim-encrypted servers, I want an Infinito role that runs a
+Tang server reachable only over WireGuard or Tor and opens it per server only
+when the outage pattern says the device is still mine, so that servers from
+requirement 003 come back by themselves after a power cut or a planned reboot,
+while a single stolen device stays locked and raises an alarm.
+
+## Decisions (operator-confirmed 2026-12-16; do not re-litigate)
+
+1. **Own repository**: the role lives in its own wrapper repository named
+   `i8-role-svc-luks-unlock`, an `svc-*` role configured through the Infinito
+   inventory. Rejected: rebuilding lim's unlock logic in Ansible, and a lim
+   mode without a role, because neither gives a reproducible deployment.
+2. **Runs on its own**: a systemd service and timer of the role decide, with
+   no operator approval per unlock. Rejected: a passkey approval per unlock,
+   because the operator wants recovery without a click.
+3. **Release window**: Tang is closed for every server by default. The
+   watcher opens it for one server for a configured number of minutes only
+   when that server and the probe of its site were both down and the probe is
+   back (power cut), or when the unlocked server announced a planned reboot
+   before going down. A server that goes down while its site stays up gets no
+   window and an alarm.
+4. **Strict protection package**: one Clevis keyslot per server and Tang
+   server, Tang keys and WireGuard keys as `systemd-creds` created by the
+   Ansible deploy, unlock only over WireGuard or Tor, at most a configured
+   number of windows per server and day, an alarm on every window, every
+   unlock and every refusal, and no window on any anomaly (unknown peer key,
+   unexpected site, limit reached).
+5. **Kill switch**: one inventory flag marks a server as lost; the next deploy
+   removes its WireGuard peer and Tor client key and rotates the Tang keys.
+6. **Tamper reports close the door**: a tamper report from requirement 003
+   marks the server as lost until the operator clears it.
+
+## Approach
+
+```mermaid
+flowchart TD
+    subgraph P["🧭 0 · Preparation"]
+        P1["📋 Requirements 003 and 004 approved"] --> P2{"🏗️ Repository created?"}
+    end
+    P2 -- "✅ yes" --> A1
+    subgraph A["📦 A · Role skeleton"]
+        A1["🧩 svc role: Tang, WireGuard, Tor onion with client auth"]
+        A2["🔐 Keys as systemd-creds from the deploy"]
+        A1 --> A2
+        A2 --> AT{"🧪 Lint and unit tests green?"}
+        AT -- "🔴 no: fix" --> A1
+    end
+    AT -- "🟢 yes" --> B1
+    subgraph B["⏱️ B · Watcher and window"]
+        B1["📡 Probe servers and site probes"]
+        B2["🪟 Open or keep closed per pattern, rate limit"]
+        B3["📣 Alarm on window, unlock, refusal"]
+        B1 --> B2 --> B3
+        B3 --> BT{"🧪 Unit tests of the decision table green?"}
+        BT -- "🔴 no: fix" --> B1
+    end
+    BT -- "🟢 yes" --> C1
+    subgraph C["🚀 C · End to end"]
+        C1["🖥️ Power cut: server and probe down, window opens, guest unlocks"]
+        C2["🚫 Single outage, lost flag, tamper report: guest stays locked"]
+        C1 --> C2
+        C2 --> CT{"🧪 E2E green?"}
+        CT -- "🔴 no: fix" --> A1
+        CT -- "🟢 yes" --> CF{"💬 Operator feedback?"}
+        CF -- "✏️ changes" --> A1
+    end
+    CF -- "👍 fits" --> D1["🏁 Review, commit with operator OK, hand-over"]
+```
+
+## Acceptance Criteria
+
+### Deployment
+
+- [ ] The role deploys Tang listening only on the WireGuard address and on a
+  Tor onion service with one client authorization key per server; a port scan
+  of every other address finds no Tang port.
+- [ ] Tang keys, the WireGuard private key and the Tor client keys exist only
+  as `systemd-creds` files written by the deploy; no plain key file remains on
+  disk after the deploy.
+- [ ] Every setting (servers, site probes, window minutes, daily limit, alarm
+  target) comes from the inventory; a missing one fails the deploy naming the
+  key.
+
+### Window
+
+- [ ] A decision table test covers each pattern: power cut opens, announced
+  reboot opens, single outage stays closed, lost flag stays closed, tamper
+  report stays closed, daily limit reached stays closed.
+- [ ] A window closes after its minutes or after the first successful unlock,
+  whichever comes first.
+- [ ] Every opened window, unlock, refusal and tamper report produces one
+  alarm with server, reason and time.
+
+### Kill switch
+
+- [ ] Setting the lost flag and deploying removes the server's WireGuard peer
+  and Tor client key and rotates the Tang keys; the server's next boot falls
+  back to the dropbear prompt.
+
+### Tests
+
+- Unit
+  - [ ] The window decision table and the rate limit are covered without
+    network.
+- Integration
+  - [ ] A container test deploys the role and checks the listening sockets,
+    the credential files and the closed default window.
+- E2E
+  - [ ] With requirement 003's QEMU guest, a simulated power cut unlocks the
+    guest, and a single outage, the lost flag and a tamper report keep it
+    locked.
