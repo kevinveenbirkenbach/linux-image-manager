@@ -19,7 +19,12 @@ check after unlock can see is reported.
    internet route. Rejected: LAN-only Tang, because the server has to unlock
    away from the home network too. Away means at a site other than the
    operator's network where Tang runs; requirement 004 still needs the
-   server present on the LAN of its own site after a power cut.
+   server present on the LAN of its own site after a power cut. Changed
+   2026-12-16 after review: after a power cut the initramfs reaches Tang
+   through the site probe's relay on the site LAN, not over its own
+   WireGuard or Tor transport, because a copied transport key and a decoy
+   on the site LAN could otherwise unlock a stolen server elsewhere. The
+   WireGuard or Tor transport stays for the planned-reboot window.
 3. **The transport keys are no custody proof**: the WireGuard and Tor client
    keys live unencrypted in the initramfs, so Tang answers only inside a
    release window the watcher of requirement 004 opens. This requirement makes
@@ -109,12 +114,21 @@ flowchart TD
   deploy, and lim passes it to `clevis luks bind` as `adv`, so binding works
   while the release window is closed; `--tang-url` without `--tang-adv` exits
   non-zero naming the flag.
+- [ ] `--tang-relay-url URL` names the site probe's relay on the site LAN.
+  The binding is one Clevis `sss` pin with threshold 1 over two Tang pins
+  with the same advertisement, the relay URL and the direct URL, so the
+  initramfs tries both and whichever path the open window allows answers;
+  without `--tang-relay-url` lim exits non-zero naming the flag.
 - [ ] The Clevis binding uses its own LUKS keyslot; `cryptsetup luksDump`
   shows the passphrase keyslot unchanged after binding.
 - [ ] `lim --type boot-update --remove-tang-unlock` removes the binding and
   its keyslot; the dropbear unlock still works afterwards.
 - [ ] When Tang does not answer within the configured timeout, the boot falls
   back to the dropbear prompt; it never hangs.
+- [ ] While the dropbear prompt waits, the Clevis fetch retries at a
+  configured interval, so a window that opens after the first timeout still
+  unlocks the server; the first successful unlock, by Tang or by the
+  passphrase, ends both.
 
 ### Tamper check
 
@@ -124,6 +138,10 @@ flowchart TD
   package manager hook (APT or pacman) that lim installs into the image and
   that runs after every transaction touching the boot partition, so a
   regular kernel or firmware update raises no tamper report.
+- [ ] A refresh first compares the current hashes with the stored ones: it
+  takes over new hashes only for the files its own run wrote, keeps the old
+  hash of every other changed file, and sends a tamper report for it, so an
+  unrelated update never turns a tampered file into the new baseline.
 - [ ] A unit compares the hashes after each boot and, on a mismatch, logs the
   changed paths and sends a tamper report through the watcher channel of
   requirement 004.
@@ -131,18 +149,18 @@ flowchart TD
   initramfs runs before the unit with the unlocked root and can disable the
   unit or its report, so the check catches only tampering that does not also
   target it. Protection of a stolen device rests on the release window of
-  requirement 004: a power-cut window needs the server present on its site
-  LAN, and a planned-reboot window needs the root-only watcher key and lasts
-  only its minutes.
+  requirement 004: a power-cut window answers only through the relay on the
+  server's site LAN, and a planned-reboot window needs the root-only watcher
+  key and lasts only its minutes.
 
 ### Tests
 
 - Unit
   - [ ] Hook order, argv of the Clevis bind with the offline advertisement
-    and of the unbind, the Tang URL validation, the hash file writer and
-    the package manager hook files for APT and pacman are
-    covered under
-    `tests/unit/image/`.
+    as one `sss` pin over the relay and the direct URL and of the unbind,
+    the Tang URL validation, the hash file writer, the package manager hook
+    files for APT and pacman, and the refresh that keeps the old hash of a
+    file its run did not write are covered under `tests/unit/image/`.
 - Integration
   - [ ] A rootless test builds both initramfs flavours from fixtures and
     checks their content lists for the WireGuard or Tor pieces and the Clevis
@@ -154,6 +172,8 @@ flowchart TD
     route to the Tang container is blocked.
   - [ ] With Tang unreachable, the guest falls back to the dropbear prompt
     within the configured timeout.
+  - [ ] With Tang unreachable at boot and reachable a minute later, the guest
+    unlocks by itself through the retry.
   - [ ] With a Tang container that refuses every recovery request, standing
     in for the closed release window of requirement 004, the guest stays at
     the dropbear prompt.

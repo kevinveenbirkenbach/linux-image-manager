@@ -33,7 +33,16 @@ while a single stolen device stays locked and raises an alarm.
    server runs, with its own probe there; Tang and the watcher sit elsewhere
    and are reached over WireGuard or Tor. The planned-reboot window has no
    presence check: only the root-only watcher key of decision 7 can open it,
-   and its minutes bound it.
+   and its minutes bound it. Changed again 2026-12-16 after review: the
+   dropbear host key and the MAC can be copied from stolen boot media onto a
+   decoy left on the site LAN, so presence alone proves nothing. A power-cut
+   window therefore opens only the relay path: the server's initramfs reaches
+   its Tang instance over the site LAN through the site probe, which forwards
+   over its own WireGuard tunnel, and the instance answers a power-cut
+   recovery only from that tunnel. A stolen server away from the site LAN
+   cannot reach Tang on that path, decoy or not. The presence check stays as
+   the trigger that a waiting server exists. Only a planned-reboot window
+   opens the server's direct WireGuard or Tor path.
 4. **Strict protection package**: one Clevis keyslot per server and Tang
    server, Tang keys and WireGuard keys as `systemd-creds` created by the
    Ansible deploy, unlock only over WireGuard or Tor, at most a configured
@@ -109,6 +118,11 @@ flowchart TD
   through that server's WireGuard peer or onion client authorization, so a
   window enables exactly one server and every served recovery request names
   its server.
+- [ ] The role deploys a relay on each site probe: it listens on the site
+  LAN for that site's servers and forwards to their Tang instances over the
+  probe's own WireGuard tunnel. Each instance has a relay path, answered only
+  from that probe's tunnel address, and a direct path over the server's
+  WireGuard peer or onion service, and a window enables exactly one of them.
 - [ ] The deploy exports per server the Tang advertisement for requirement
   003's `--tang-adv` and the transport config for its
   `--tang-transport-config`, so binding never needs an open window.
@@ -117,7 +131,8 @@ flowchart TD
   directories hold only `.cred` files, and Tang reads its keys through
   `LoadCredentialEncrypted=` from its runtime credentials directory.
 - [ ] Every setting (servers with LAN address, MAC and pinned dropbear host
-  key, site probes, window minutes, grace period, daily limit, alarm target,
+  key, site probes with their relay addresses, window minutes, grace period,
+  daily limit, alarm target,
   watcher channel address) comes from the inventory; a missing one fails the
   deploy naming the key.
 
@@ -141,9 +156,13 @@ flowchart TD
 ### Window
 
 - [ ] A decision table test covers each pattern: power cut with the server
-  present on the site LAN opens, power cut without that presence stays
-  closed, announced reboot opens, single outage stays closed, lost flag stays
-  closed, tamper report stays closed, daily limit reached stays closed.
+  present on the site LAN opens the relay path only, power cut without that
+  presence stays closed, announced reboot opens the direct path only, single
+  outage stays closed, lost flag stays closed, tamper report stays closed,
+  daily limit reached stays closed.
+- [ ] During a power-cut window the instance refuses a recovery request on
+  the direct path with an alarm, so a copied transport key away from the
+  site gains nothing from a decoy that passes the presence check.
 - [ ] The presence check counts the server as present only when its LAN
   address answers with the pinned dropbear host key and the expected MAC; a
   wrong host key or MAC counts as absent and raises an alarm.
@@ -152,6 +171,8 @@ flowchart TD
   the grace period lets Clevis retry a lost answer. The watcher reads served
   requests from that instance's log, because Tang answers before Clevis
   unlocks and no unlock message exists.
+- [ ] A tamper report or a set lost flag closes that server's open window at
+  once, without waiting for its minutes or its grace period.
 - [ ] Every opened window, served recovery request, refusal and tamper report
   produces one alarm with server, reason and time.
 
@@ -170,8 +191,9 @@ flowchart TD
 ### Tests
 
 - Unit
-  - [ ] The window decision table, the rate limit and the close after the
-    grace period of the first served recovery request are covered without
+  - [ ] The window decision table, the rate limit, the close after the
+    grace period of the first served recovery request and the immediate close
+    of an open window on a tamper report or lost flag are covered without
     network.
 - Integration
   - [ ] A container test deploys the role and checks the listening sockets,
@@ -181,5 +203,7 @@ flowchart TD
     power cut unlocks the guest.
   - [ ] Each of these keeps the guest locked, and its alarm names the
     refusing rule: a single outage, the lost flag, a tamper report, a planned
-    reboot announcement forged with the initramfs transport key, and a
-    simulated power cut with the guest moved off the site LAN.
+    reboot announcement forged with the initramfs transport key, a
+    simulated power cut with the guest moved off the site LAN, and a
+    simulated power cut with a decoy holding the guest's host key and MAC on
+    the site LAN while the guest asks Tang over its direct path.
