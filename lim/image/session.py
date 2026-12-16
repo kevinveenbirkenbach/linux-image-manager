@@ -140,16 +140,9 @@ class ImageSession:
     def copy_resolv_conf(self) -> None:
         ui.info("Copy resolv.conf...")
         fsutil.refuse_symlinks(self.root_mount_path, self.root_mount_path / "etc")
+        etc = f"{self.root_mount_path}/etc/"
         copied = runner.run(
-            [
-                "cp",
-                "--remove-destination",
-                "-v",
-                "/etc/resolv.conf",
-                f"{self.root_mount_path}/etc/",
-            ],
-            sudo=True,
-            check=False,
+            ["cp", "--remove-destination", "-v", "/etc/resolv.conf", etc], sudo=True, check=False
         )
         if copied.returncode != 0:
             ui.warning("Failed. Probably there is no internet connection available.")
@@ -225,12 +218,27 @@ def chroot_script(
     )
 
 
+PACMAN_DISTRIBUTIONS = ("arch", "manjaro")
+APT_DISTRIBUTIONS = ("moode", "retropie", "raspios")
+
+
+def package_installed(distribution: str, root_mount_path: Path, name: str) -> bool:
+    chroot = ["chroot", str(root_mount_path)]
+    if distribution in PACMAN_DISTRIBUTIONS:
+        query = [*chroot, "pacman", "-Qq", name]
+        return runner.output(query, sudo=True, check=False) == name
+    if distribution in APT_DISTRIBUTIONS:
+        query = [*chroot, "dpkg-query", "-W", "-f=${db:Status-Status}", name]
+        return runner.output(query, sudo=True, check=False) == "installed"
+    raise LimError("Package manager not supported.")
+
+
 def install_packages(distribution: str, root_mount_path: Path, package_names: str) -> None:
     ui.info(f"Installing {package_names}...")
     names = package_names.split()
-    if distribution in ("arch", "manjaro"):
+    if distribution in PACMAN_DISTRIBUTIONS:
         chroot_run(root_mount_path, ["pacman", "--noconfirm", "-Sy", "--needed", *names])
-    elif distribution in ("moode", "retropie", "raspios"):
+    elif distribution in APT_DISTRIBUTIONS:
         chroot_run(root_mount_path, ["apt-get", "update"])
         chroot_run(
             root_mount_path,

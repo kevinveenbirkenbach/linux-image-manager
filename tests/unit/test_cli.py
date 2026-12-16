@@ -118,8 +118,18 @@ def test_boot_update_receives_its_options(monkeypatch, tmp_path):
             replace_authorized_keys=False,
             rotate_onion=False,
             rotate_host_keys=False,
+            rotate_system_host_keys=False,
+            unlock_target=None,
         )
     ]
+
+
+def test_boot_update_passes_the_cutover_and_target_flags(monkeypatch):
+    seen = []
+    monkeypatch.setitem(cli.COMMANDS, "boot-update", Command(seen.append, "d", needs_root=False))
+    argv = ["--rotate-host-keys", "--rotate-system-host-keys", "--unlock-target", "pi"]
+    cli.main(["--type", "boot-update", "--auto-confirm", *argv])
+    assert (seen[0].rotate_system_host_keys, seen[0].unlock_target) == (True, "pi")
 
 
 def test_boot_update_flags_need_the_boot_update_type(monkeypatch):

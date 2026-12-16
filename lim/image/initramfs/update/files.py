@@ -18,7 +18,7 @@ class DesiredFile:
 
 
 def tor_enabled(backend: InitramfsBackend, root: Path) -> bool:
-    return any(target.exists() for _, target, _ in backend.tor_files(root))
+    return backend.tor_boot_enabled(root)
 
 
 def merged_keys(existing: str, new_keys: list[str], *, replace: bool) -> str:

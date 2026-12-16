@@ -40,6 +40,19 @@ current lim without reflashing and without losing data.
 9. **Idempotent**: a second run on an updated image changes no file;
    crypttab, fstab and the bootloader command line never get a duplicate
    entry.
+10. **Explicit cutover for shared host keys** (operator-confirmed
+    2026-12-15): where the initramfs dropbear uses the system's OpenSSH host
+    keys (mkinitcpio), `--rotate-host-keys` alone is refused before any
+    change, because it also replaces the keys sshd presents on the running
+    system. `--rotate-system-host-keys` together with `--rotate-host-keys`
+    rotates both on purpose.
+11. **No guessed unlock record** (operator-confirmed 2026-12-15): the record
+    to update is the one bound to the disk's LUKS UUID, else the one named
+    after the image hostname. When several records are bound to the disk,
+    the hostname record belongs to another disk, or no record fits while
+    others exist, boot-update stops before any change and lists the
+    candidate records. `--unlock-target NAME` picks one; it must exist and
+    is still checked against the disk's LUKS UUID.
 
 ## Approach
 
@@ -100,9 +113,12 @@ flowchart TD
 
 - [ ] `lim --type boot-update --help` lists `--check`, `--add-tor-unlock`,
   `--authorized-key PATH` (repeatable), `--replace-authorized-keys`,
-  `--rotate-onion` and `--rotate-host-keys`.
-- [ ] `lim --type boot-update` run as non-root exits non-zero with "must be
-  executed as root" and touches no device.
+  `--rotate-onion`, `--rotate-host-keys`, `--rotate-system-host-keys` and
+  `--unlock-target NAME`.
+- [ ] `lim --type boot-update` run as non-root re-executes itself through
+  `sudo` before it selects a device; a direct library call of the update
+  without root exits non-zero with "must be executed as root" and touches no
+  device.
 - [ ] `lim --type boot-update` on a mounted device exits non-zero naming the
   device and the `umount` command, before any LUKS prompt.
 - [ ] `lim --type boot-update` on a device whose root is not LUKS exits non-zero
@@ -162,6 +178,16 @@ flowchart TD
 - [ ] `--rotate-host-keys` regenerates the dropbear host keys and replaces
   the alias entry in `~/.config/lim/known_hosts` with the new public keys;
   the old keys are no longer listed.
+- [ ] On mkinitcpio, `--rotate-host-keys` without `--rotate-system-host-keys`
+  exits non-zero naming `--rotate-system-host-keys`, before any backup or
+  write; with both flags it rotates and re-pins as above. On
+  initramfs-tools, `--rotate-host-keys` alone rotates.
+- [ ] With several unlock records bound to the disk's LUKS UUID, a rotation
+  exits non-zero listing their names and writes no backup and no record;
+  `--unlock-target NAME` updates only that record. An unknown NAME, or one
+  bound to another disk, exits non-zero before any backup.
+- [ ] A record bound to the disk's LUKS UUID is updated even when its name
+  differs from the image hostname.
 - [ ] Without a rotation flag, the dropbear host key files have the same
   sha256 before and after the run.
 

@@ -107,6 +107,7 @@ def save_and_pin(
 
 def store_and_pin(entry: pwd.struct_passwd, name: str, record: dict, host_keys: list[str]) -> None:
     with hostkeys.trust_lock(entry):
+        disk_record(records_dir(Path(entry.pw_dir)) / f"{name}.json", record["luks_uuid"])
         _save(entry, name, record)
         _pin(entry, name, record, host_keys)
 
