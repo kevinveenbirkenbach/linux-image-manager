@@ -29,7 +29,11 @@ while a single stolen device stays locked and raises an alarm.
    the site LAN, gets no window and an alarm. Changed 2026-12-16 after
    review: the first version opened the window on the outage pattern alone,
    so a thief who cut the site's power, took the server and restored power
-   got a window for a device far from its site.
+   got a window for a device far from its site. The site is wherever the
+   server runs, with its own probe there; Tang and the watcher sit elsewhere
+   and are reached over WireGuard or Tor. The planned-reboot window has no
+   presence check: only the root-only watcher key of decision 7 can open it,
+   and its minutes bound it.
 4. **Strict protection package**: one Clevis keyslot per server and Tang
    server, Tang keys and WireGuard keys as `systemd-creds` created by the
    Ansible deploy, unlock only over WireGuard or Tor, at most a configured
@@ -50,7 +54,10 @@ while a single stolen device stays locked and raises an alarm.
    server. Changed 2026-12-16 after review: the first version accepted the
    initramfs transport key, which sits unencrypted on the boot partition, so
    anyone who once copied it could forge a planned reboot and unlock a stolen
-   device.
+   device. An onion service cannot tell its authorized clients apart, so over
+   Tor each server's watcher key is the only client authorization of a
+   watcher onion service of its own; over WireGuard the watcher key is a peer
+   of its own with its own address.
 
 ## Approach
 
@@ -93,10 +100,10 @@ flowchart TD
 
 ### Deployment
 
-- [ ] The role deploys Tang listening only on the WireGuard address and on a
-  Tor onion service with one client authorization key per server; a port scan
-  of every address that `ip -o addr` lists on the host finds a Tang port only
-  on the WireGuard address.
+- [ ] The role deploys Tang listening only on the WireGuard address; each
+  Tor onion service forwards to its Tang instance's port on that address, so
+  a port scan of every address that `ip -o addr` lists on the host finds a
+  Tang port only on the WireGuard address.
 - [ ] Each server gets its own Tang instance with its own keys, on its own
   port of the WireGuard address and its own onion service, reachable only
   through that server's WireGuard peer or onion client authorization, so a
@@ -120,6 +127,10 @@ flowchart TD
   key is accepted and logged; the same message through that server's
   initramfs transport key, another server's key or any other route is
   refused with an alarm.
+- [ ] Over Tor, each server's watcher key is the only client authorization
+  of that server's own watcher onion service, and a message on it counts for
+  that server only; over WireGuard, the watcher key is a peer of its own
+  whose address names the server.
 - [ ] The watcher key is deployed into the encrypted root only; the built
   initramfs contains no watcher key, checked by its content list, and the
   kill switch removes and rotates it together with the transport keys.
@@ -147,11 +158,14 @@ flowchart TD
 ### Kill switch
 
 - [ ] Setting the lost flag and deploying removes the server's WireGuard
-  peers, Tor client keys and watcher key and rotates the Tang keys; the
+  peers, Tor client keys and watcher key and rotates the Tang keys of its
+  instance by deleting the old ones, so the instance cannot recover the old
+  binding: Tang keeps rotated keys for recovery unless they are gone. The
   server's next boot falls back to the dropbear prompt.
 - [ ] After the operator clears the flag, the next deploy exports a new
   advertisement and transport config, and `lim --type boot-update` with them
-  binds the server again.
+  replaces the binding: it removes the stale Clevis keyslot before it binds
+  the new one, so the server keeps one keyslot per Tang server.
 
 ### Tests
 

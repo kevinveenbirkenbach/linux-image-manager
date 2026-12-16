@@ -17,7 +17,9 @@ check after unlock can see is reported.
 2. **Transport is WireGuard or Tor only**: the initramfs reaches Tang only
    through a WireGuard tunnel or a Tor onion service, never over a plain LAN or
    internet route. Rejected: LAN-only Tang, because the server has to unlock
-   away from the home network too.
+   away from the home network too. Away means at a site other than the
+   operator's network where Tang runs; requirement 004 still needs the
+   server present on the LAN of its own site after a power cut.
 3. **The transport keys are no custody proof**: the WireGuard and Tor client
    keys live unencrypted in the initramfs, so Tang answers only inside a
    release window the watcher of requirement 004 opens. This requirement makes
@@ -118,7 +120,10 @@ flowchart TD
 
 - [ ] The encrypted root holds `/etc/lim/boot-files.sha256` covering every
   file of the boot partition (kernel, initramfs, boot config, firmware,
-  bootloader, device trees), refreshed by every lim boot-update.
+  bootloader, device trees), refreshed by every lim boot-update and by a
+  package manager hook (APT or pacman) that lim installs into the image and
+  that runs after every transaction touching the boot partition, so a
+  regular kernel or firmware update raises no tamper report.
 - [ ] A unit compares the hashes after each boot and, on a mismatch, logs the
   changed paths and sends a tamper report through the watcher channel of
   requirement 004.
@@ -126,13 +131,16 @@ flowchart TD
   initramfs runs before the unit with the unlocked root and can disable the
   unit or its report, so the check catches only tampering that does not also
   target it. Protection of a stolen device rests on the release window of
-  requirement 004, which a device away from its site never gets.
+  requirement 004: a power-cut window needs the server present on its site
+  LAN, and a planned-reboot window needs the root-only watcher key and lasts
+  only its minutes.
 
 ### Tests
 
 - Unit
   - [ ] Hook order, argv of the Clevis bind with the offline advertisement
-    and of the unbind, the Tang URL validation and the hash file writer are
+    and of the unbind, the Tang URL validation, the hash file writer and
+    the package manager hook files for APT and pacman are
     covered under
     `tests/unit/image/`.
 - Integration
@@ -146,5 +154,6 @@ flowchart TD
     route to the Tang container is blocked.
   - [ ] With Tang unreachable, the guest falls back to the dropbear prompt
     within the configured timeout.
-  - [ ] With the release window closed, the guest stays at the dropbear
-    prompt.
+  - [ ] With a Tang container that refuses every recovery request, standing
+    in for the closed release window of requirement 004, the guest stays at
+    the dropbear prompt.
