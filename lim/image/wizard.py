@@ -24,6 +24,7 @@ class _Answers:
     hostname: str
     login_user: str
     login_password: str
+    replace_record: bool
 
 
 def _intro() -> None:
@@ -67,7 +68,31 @@ def _ask_login_password(user: str) -> str:
     return password
 
 
-def _collect(plan: ImagePlan) -> _Answers | None:
+def _ask_hostname(host_user: str, *, auto_confirm: bool) -> tuple[str, bool]:
+    records = unlock.records_dir(Path(pwd.getpwnam(host_user).pw_dir))
+    while True:
+        hostname = ui.ask("Hostname for the system:").strip()
+        if not hostname:
+            ui.warning("A hostname is required: its unlock record is checked before the write.")
+            continue
+        existing = records / f"{unlock.record_name(hostname)}.json"
+        if not existing.exists():
+            return hostname, False
+        if auto_confirm:
+            raise LimError(
+                f"An unlock record for {hostname!r} already exists at {existing}. Run without "
+                "--auto-confirm to confirm replacing it (re-flash of that device), or choose "
+                "another hostname."
+            )
+        ui.warning(f"An unlock record for {hostname!r} already exists at {existing}.")
+        if ui.confirm(
+            "Re-flash that device and replace its record and pinned host key after the write? "
+            "Answer N to choose another hostname."
+        ):
+            return hostname, True
+
+
+def _collect(plan: ImagePlan, *, auto_confirm: bool) -> _Answers | None:
     _intro()
     if not ui.confirm("Continue?"):
         return None
@@ -81,18 +106,25 @@ def _collect(plan: ImagePlan) -> _Answers | None:
         plan.root_filesystem or "ext4"  # nocheck: clean.default-value -- wizard formats ext4
     )
     device = _select_target()
-    hostname = ui.ask("Hostname for the system:").strip()
-    unlock.record_name(hostname)
+    host_user = cache.prepare_image_folder(plan)
+    hostname, replace_record = _ask_hostname(host_user, auto_confirm=auto_confirm)
     login_user = (
         ui.ask("Login username to create on the system (default pi):").strip()
         or "pi"  # nocheck: clean.default-value -- prompt advertises pi
     )
     login_password = _ask_login_password(login_user)
     pubkey = _ask_pubkey()
-    host_user = cache.prepare_image_folder(plan)
     crossarch.ensure_ready(plan.architecture)
     ui.success("All questions answered: the build now runs unattended.")
-    return _Answers(host_user, device, pubkey, hostname, login_user, login_password)
+    return _Answers(
+        host_user,
+        device,
+        pubkey,
+        hostname,
+        login_user,
+        login_password,
+        replace_record=replace_record,
+    )
 
 
 def _build_authorized_keys(session: ImageSession, pubkey: Path) -> Path:
@@ -127,7 +159,7 @@ def _save_unlock_record(
 ) -> bool:
     if not onion:
         return False
-    name = unlock.record_name(hostname)
+    entry = pwd.getpwnam(answers.host_user)
     backend = get_backend(plan.distribution)
     record = {
         "target": onion,
@@ -137,8 +169,9 @@ def _save_unlock_record(
         "luks_uuid": session.root_partition_uuid,
     }
     host_keys = backend.host_public_keys(session.root_mount_path)
-    entry = pwd.getpwnam(answers.host_user)
-    return unlock.save_and_pin(entry, name, record, host_keys, answers.pubkey)
+    return unlock.save_and_pin(
+        entry, record, host_keys, answers.pubkey, replace=answers.replace_record
+    )
 
 
 def _print_summary(answers: _Answers, hostname: str, onion: str | None, *, recorded: bool) -> None:
@@ -178,10 +211,10 @@ def _execute(plan: ImagePlan, answers: _Answers) -> None:
         session.destructor()
 
 
-def run_guided() -> None:
+def run_guided(*, auto_confirm: bool) -> None:
     ui.header()
     plan = ImagePlan(encrypt_system=True, tor_unlock=True)
-    answers = _collect(plan)
+    answers = _collect(plan, auto_confirm=auto_confirm)
     if answers is None:
         ui.info("Aborted.")
         return
