@@ -96,6 +96,11 @@ flowchart TD
 
 ### Binding
 
+- [ ] Binding needs no Tang connection: `--tang-adv FILE` takes the
+  advertisement that the role of requirement 004 exports for this server at
+  deploy, and lim passes it to `clevis luks bind` as `adv`, so binding works
+  while the release window is closed; `--tang-url` without `--tang-adv` exits
+  non-zero naming the flag.
 - [ ] The Clevis binding uses its own LUKS keyslot; `cryptsetup luksDump`
   shows the passphrase keyslot unchanged after binding.
 - [ ] `lim --type boot-update --remove-tang-unlock` removes the binding and
@@ -110,12 +115,18 @@ flowchart TD
 - [ ] A unit compares the hashes after each boot and, on a mismatch, logs the
   changed paths and sends a tamper report through the watcher channel of
   requirement 004.
+- [ ] The README and `lim --help` state the limit of this check: a modified
+  initramfs runs before the unit with the unlocked root and can disable the
+  unit or its report, so the check catches only tampering that does not also
+  target it. Protection of a stolen device rests on the release window of
+  requirement 004, which a device away from its site never gets.
 
 ### Tests
 
 - Unit
-  - [ ] Hook order, argv of the Clevis bind and unbind, the Tang URL
-    validation and the hash file writer are covered under
+  - [ ] Hook order, argv of the Clevis bind with the offline advertisement
+    and of the unbind, the Tang URL validation and the hash file writer are
+    covered under
     `tests/unit/image/`.
 - Integration
   - [ ] A rootless test builds both initramfs flavours from fixtures and

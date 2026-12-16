@@ -37,8 +37,13 @@ while a single stolen device stays locked and raises an alarm.
 7. **One watcher channel**: the watcher listens on its WireGuard address and
    on its onion service for two messages from an unlocked server, a planned
    reboot announcement and a tamper report. A message counts only when it
-   arrives through that server's own WireGuard peer or Tor client key; the
-   role installs the sending side on each server.
+   arrives through that server's own watcher key: a second WireGuard peer key
+   or Tor client key that lives only in the encrypted root, never the
+   initramfs transport key; the role installs the sending side on each
+   server. Changed 2026-12-16 after review: the first version accepted the
+   initramfs transport key, which sits unencrypted on the boot partition, so
+   anyone who once copied it could forge a planned reboot and unlock a stolen
+   device.
 
 ## Approach
 
@@ -84,6 +89,13 @@ flowchart TD
 - [ ] The role deploys Tang listening only on the WireGuard address and on a
   Tor onion service with one client authorization key per server; a port scan
   of every other address finds no Tang port.
+- [ ] Each server gets its own Tang instance with its own keys, on its own
+  port of the WireGuard address and its own onion service, so a window
+  enables exactly one server and every served recovery request names its
+  server.
+- [ ] The deploy exports each server's Tang advertisement as a file that
+  requirement 003's `--tang-adv` takes, so binding never needs an open
+  window.
 - [ ] Tang keys, the WireGuard private key and the Tor client keys exist only
   as `systemd-creds` files written by the deploy; no plain key file remains on
   disk after the deploy.
@@ -93,9 +105,13 @@ flowchart TD
 
 ### Watcher channel
 
-- [ ] An announcement or tamper report sent through a server's own WireGuard
-  peer or Tor client key is accepted and logged; the same message through
-  another server's key or any other route is refused with an alarm.
+- [ ] An announcement or tamper report sent through a server's own watcher
+  key is accepted and logged; the same message through that server's
+  initramfs transport key, another server's key or any other route is
+  refused with an alarm.
+- [ ] The watcher key is deployed into the encrypted root only; the built
+  initramfs contains no watcher key, checked by its content list, and the
+  kill switch removes and rotates it together with the transport keys.
 - [ ] Each server gets a systemd unit from the role that announces a planned
   reboot before `reboot.target` and that requirement 003's tamper check uses
   to send its report.
@@ -105,26 +121,29 @@ flowchart TD
 - [ ] A decision table test covers each pattern: power cut opens, announced
   reboot opens, single outage stays closed, lost flag stays closed, tamper
   report stays closed, daily limit reached stays closed.
-- [ ] A window closes after its minutes or after the first successful unlock,
-  whichever comes first.
-- [ ] Every opened window, unlock, refusal and tamper report produces one
-  alarm with server, reason and time.
+- [ ] A window closes after its minutes or after its Tang instance served
+  the first recovery request, whichever comes first; the watcher reads served
+  requests from that instance's log, because Tang answers before Clevis
+  unlocks and no unlock message exists.
+- [ ] Every opened window, served recovery request, refusal and tamper report
+  produces one alarm with server, reason and time.
 
 ### Kill switch
 
-- [ ] Setting the lost flag and deploying removes the server's WireGuard peer
-  and Tor client key and rotates the Tang keys; the server's next boot falls
-  back to the dropbear prompt.
+- [ ] Setting the lost flag and deploying removes the server's WireGuard
+  peers, Tor client keys and watcher key and rotates the Tang keys; the
+  server's next boot falls back to the dropbear prompt.
 
 ### Tests
 
 - Unit
-  - [ ] The window decision table and the rate limit are covered without
-    network.
+  - [ ] The window decision table, the rate limit and the close on the first
+    served recovery request are covered without network.
 - Integration
   - [ ] A container test deploys the role and checks the listening sockets,
     the credential files and the closed default window.
 - E2E
   - [ ] With requirement 003's QEMU guest, a simulated power cut unlocks the
-    guest, and a single outage, the lost flag and a tamper report keep it
+    guest, and a single outage, the lost flag, a tamper report and a planned
+    reboot announcement forged with the initramfs transport key keep it
     locked.
