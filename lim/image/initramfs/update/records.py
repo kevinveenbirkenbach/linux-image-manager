@@ -10,9 +10,10 @@ def _records_dir() -> Path:
     return unlock.records_dir(Path(pwd.getpwnam(system.real_user()).pw_dir))
 
 
-def _saved_records() -> dict[str, dict]:
+def _saved_records() -> tuple[dict[str, dict], list[str]]:
     loaded = {path.stem: unlock.read_record(path) for path in _records_dir().glob("*.json")}
-    return {name: loaded[name] for name in sorted(loaded) if loaded[name] is not None}
+    readable = {name: loaded[name] for name in sorted(loaded) if loaded[name] is not None}
+    return readable, sorted(name for name in loaded if name not in readable)
 
 
 def _unclear(reason: str, candidates: list[str]) -> LimError:
@@ -43,7 +44,7 @@ def _bound_record(records: dict[str, dict], luks_uuid: str) -> tuple[str, dict] 
 
 
 def select(unlock_target: str | None, luks_uuid: str, hostname: str) -> tuple[str, dict]:
-    records = _saved_records()
+    records, unreadable = _saved_records()
     candidates = [
         name for name, record in records.items() if record.get("luks_uuid") in (None, "", luks_uuid)
     ]
@@ -52,7 +53,18 @@ def select(unlock_target: str | None, luks_uuid: str, hostname: str) -> tuple[st
     bound = _bound_record(records, luks_uuid)
     if bound is not None:
         return bound
-    name = unlock.record_name(hostname)
+    return _hostname_record(
+        unlock.record_name(hostname), records, unreadable, candidates, luks_uuid
+    )
+
+
+def _hostname_record(
+    name: str,
+    records: dict[str, dict],
+    unreadable: list[str],
+    candidates: list[str],
+    luks_uuid: str,
+) -> tuple[str, dict]:
     other = records.get(name, {}).get("luks_uuid")
     if other:
         raise _unclear(
@@ -60,9 +72,9 @@ def select(unlock_target: str | None, luks_uuid: str, hostname: str) -> tuple[st
             f"{luks_uuid}; give this image its own hostname to keep both disks unlockable",
             candidates,
         )
-    if name in records or not records:
+    if name in records or not (records or unreadable):
         return name, {**records.get(name, {}), "luks_uuid": luks_uuid}
-    raise _unclear(
-        f"No unlock record is named {name} or bound to the disk with LUKS UUID {luks_uuid}",
-        candidates or list(records),
-    )
+    reason = f"No unlock record is named {name} or bound to the disk with LUKS UUID {luks_uuid}"
+    if unreadable:
+        reason += f"; unreadable records: {unreadable}"
+    raise _unclear(reason, candidates or list(records))

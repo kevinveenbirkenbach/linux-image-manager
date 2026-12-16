@@ -93,6 +93,36 @@ class TestUnlockRecordSelection:
             unlock.records_dir(home) / f"{other}.json"
         ]
 
+    def test_unreadable_record_keeps_the_store_from_counting_as_empty(self, tmp_path, home):
+        backend = InitramfsToolsBackend()
+        session = build_image(tmp_path, backend)
+        records = unlock.records_dir(home)
+        records.mkdir(parents=True)
+        (records / "legacy.json").write_text("{not json")
+        with pytest.raises(LimError, match=r"unreadable records: \['legacy'\]"):
+            boot_update.update_image(make_options(rotate_onion=True), session, backend)
+        assert not (home / backup.BACKUPS_SUBPATH).exists()
+        assert sorted(records.iterdir()) == [records / "legacy.json"]
+
+    def test_record_taken_by_another_disk_meanwhile_is_not_overwritten(
+        self, tmp_path, home, monkeypatch
+    ):
+        backend = InitramfsToolsBackend()
+        session = build_image(tmp_path, backend)
+        stub_new_onion(monkeypatch, "fresh.onion")
+        select = boot_update.records.select
+
+        def select_then_lose_the_race(*args):
+            selected = select(*args)
+            _save_records(home, "other-disk", selected[0])
+            return selected
+
+        monkeypatch.setattr(boot_update.records, "select", select_then_lose_the_race)
+        with pytest.raises(LimError, match="Boot side updated, but saving"):
+            boot_update.update_image(make_options(rotate_onion=True), session, backend)
+        saved = json.loads((unlock.records_dir(home) / "pi.json").read_text())
+        assert saved["luks_uuid"] == "other-disk"
+
     def test_unbound_record_under_another_name_is_refused_listing_it(
         self, tmp_path, home, monkeypatch
     ):

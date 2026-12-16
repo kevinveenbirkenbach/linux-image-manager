@@ -188,6 +188,19 @@ class TestBackendBootSteps:
         conf.write_text("HOOKS=(base\n# tor\ndropbear)\n")
         assert MkinitcpioBackend().tor_boot_enabled(tmp_path) is False
 
+    @pytest.mark.parametrize(
+        ("hooks", "enabled"),
+        [
+            ("HOOKS=(base \\\ntor dropbear)\n", True),
+            ("HOOKS=(base # old \\\ntor dropbear)\n", True),
+            ("HOOKS=(base \\\n# tor\ndropbear)\n", False),
+        ],
+    )
+    def test_mkinitcpio_joins_continued_hook_lines_like_bash(self, tmp_path, hooks, enabled):
+        (tmp_path / "etc").mkdir()
+        (tmp_path / "etc/mkinitcpio.conf").write_text(hooks)
+        assert MkinitcpioBackend().tor_boot_enabled(tmp_path) is enabled
+
     def test_mkinitcpio_adds_tor_before_the_active_dropbear_hook(self, tmp_path):
         (tmp_path / "etc").mkdir()
         conf = tmp_path / "etc/mkinitcpio.conf"

@@ -187,7 +187,7 @@ def update_image(
     backup.restore_resolver(backup_dir, session)
     try:
         _register(options, backend, session, onion, selected)
-    except OSError as exc:
+    except (OSError, LimError) as exc:
         raise LimError(
             f"Boot side updated, but saving the unlock record or host key pin failed ({exc}); "
             f"the previous state is kept in {backup_dir}."

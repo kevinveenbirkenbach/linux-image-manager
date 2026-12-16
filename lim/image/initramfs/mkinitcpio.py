@@ -18,6 +18,7 @@ MKINITCPIO_CONF_PATH = "etc/mkinitcpio.conf"
 DROPBEAR_KEY_TYPES = ("ecdsa", "rsa")
 _ACTIVE_HOOKS = re.compile(r"^[ \t]*HOOKS=\(([^)]*)\)", re.MULTILINE)
 _DROPBEAR_TOKEN = re.compile(r"(?<!\S)([\"']?)dropbear\1(?!\S)")
+_CONTINUATION = re.compile(r"^([^#\n]*)\\\n", re.MULTILINE)
 
 
 def _last_active_hooks(text: str) -> re.Match[str] | None:
@@ -27,7 +28,7 @@ def _last_active_hooks(text: str) -> re.Match[str] | None:
 
 def _hooks(array: re.Match[str], path: Path) -> list[str]:
     try:
-        return shlex.split(array.group(1), comments=True)
+        return shlex.split(_CONTINUATION.sub(r"\1", array.group(1)), comments=True)
     except ValueError as exc:
         raise LimError(f"Cannot parse the active HOOKS array in {path}: {exc}") from exc
 

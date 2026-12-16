@@ -119,7 +119,7 @@ class TestOwnerIdentity:
         monkeypatch.setattr(unlock, "save_record", failing_save)
         owner = pwd.struct_passwd(("op", "x", 4242, 4343, "", str(tmp_path), "/bin/sh"))
         with pytest.raises(RuntimeError):
-            unlock.store_and_pin(owner, "pi", {}, [])
+            unlock.store_and_pin(owner, "pi", {"luks_uuid": "u"}, [])
         assert calls == [
             ("groups", [4343, 77]),
             ("egid", 4343),
