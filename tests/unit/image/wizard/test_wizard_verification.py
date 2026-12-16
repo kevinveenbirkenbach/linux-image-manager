@@ -14,7 +14,9 @@ from lim.image.session import ImageSession
 
 class TestGuidedImageVerification:
     def _answers(self, tmp_path):
-        return wizard._Answers("root", Device("sda"), tmp_path / "id.pub", "box", "pi", "")
+        return wizard._Answers(
+            "root", Device("sda"), tmp_path / "id.pub", "box", "pi", "", replace_record=False
+        )
 
     def _plan(self, tmp_path, checksum):
         image = tmp_path / "retropie.img.gz"

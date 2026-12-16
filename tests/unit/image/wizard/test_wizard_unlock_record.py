@@ -75,6 +75,15 @@ def test_other_hostname_answer_reprompts_and_keeps_the_old_record(guided):
     assert guided.record.with_name("box2.json").is_file()
 
 
+def test_record_another_run_saved_during_the_build_is_kept(guided):
+    guided.run([], ["box"])
+    [(plan, collected)] = guided.executed
+    guided.record.write_text('{"luks_uuid": "uuid-other", "target": "other.onion"}\n')
+    before = guided.record.read_text()
+    assert _save_after_write(plan, collected, "uuid-new") is False
+    assert guided.record.read_text() == before
+
+
 def test_auto_confirm_refuses_before_any_device_write(guided):
     guided.record.write_text('{"luks_uuid": "uuid-old", "target": "old.onion"}\n')
     before = guided.record.read_text()
