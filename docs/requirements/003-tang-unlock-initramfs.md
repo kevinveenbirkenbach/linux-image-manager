@@ -176,7 +176,8 @@ flowchart TD
   and sends no tamper report. Boot files that no package ships (the
   initramfs, the kernel command line, lim's own boot config) cannot be
   checked that way: while a record is left behind, a mismatch in them sends
-  a failed-update report instead of a tamper report, naming the files, and
+  a failed-update report through the watcher channel of requirement 004
+  instead of a tamper report, naming the files, and
   only `lim boot-update`, which rebuilds them, takes over their hashes. Any
   other mismatch, and any mismatch when no record exists or the package
   fails its check, stays a tamper report.
@@ -188,9 +189,12 @@ flowchart TD
   With no free keyslot or a failed bind, lim exits non-zero and leaves the
   old binding in place. When the removal of the old keyslot fails or lim is
   interrupted after the bind, two Clevis keyslots exist for one Tang
-  server. The next `lim --type boot-update` with `--tang-adv` keeps the one
-  whose pin carries that advertisement and removes the other; when neither
-  carries it, lim exits non-zero before any write, naming both keyslots.
+  server. The next `lim --type boot-update` with `--tang-adv` and
+  `--tang-transport-config` keeps the one whose pin carries that
+  advertisement and the relay and direct URLs of that config, and removes
+  the other; when both carry them, it keeps the lower-numbered keyslot;
+  when neither does, lim exits non-zero before any write, naming both
+  keyslots.
   A `lim --type boot-update` without `--tang-adv` changes neither and warns,
   naming both, and `--check` reports the duplicate without changing it.
 - [ ] A unit compares the hashes after each boot and, on a mismatch, logs the

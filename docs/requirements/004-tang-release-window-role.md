@@ -155,10 +155,10 @@ flowchart TD
 
 ### Watcher channel
 
-- [ ] An announcement or tamper report sent through a server's own watcher
-  key is accepted and logged; the same message through that server's
-  initramfs transport key, another server's key or any other route is
-  refused with an alarm.
+- [ ] An announcement, tamper report or failed-update report sent through a
+  server's own watcher key is accepted and logged; the same message through
+  that server's initramfs transport key, another server's key or any other
+  route is refused with an alarm.
 - [ ] Over Tor, each server's watcher key is the only client authorization
   of that server's own watcher onion service, and a message on it counts for
   that server only; over WireGuard, the watcher key is a peer of its own
@@ -213,8 +213,9 @@ flowchart TD
 - Unit
   - [ ] The window decision table, the rate limit, the close after the
     grace period of the first served recovery request and the immediate close
-    of an open window on a tamper report or lost flag are covered without
-    network.
+    of an open window on a tamper report or lost flag, and a failed-update
+    report that neither closes the window nor sets the lost flag, are
+    covered without network.
 - Integration
   - [ ] A container test deploys the role and checks the listening sockets,
     the credential files and the closed default window.
