@@ -130,7 +130,9 @@ flowchart TD
 - [ ] The Clevis binding uses its own LUKS keyslot; `cryptsetup luksDump`
   shows the passphrase keyslot unchanged after binding.
 - [ ] `lim --type boot-update --remove-tang-unlock` removes the binding and
-  its keyslot; the dropbear unlock still works afterwards.
+  every Clevis keyslot bound to that Tang server, a duplicate included, so
+  it also clears a duplicate that no current advertisement matches; the
+  dropbear unlock still works afterwards.
 - [ ] When Tang does not answer within the configured timeout, the boot falls
   back to the dropbear prompt; it never hangs.
 - [ ] While the dropbear prompt waits, the Clevis fetch retries at a
@@ -165,9 +167,11 @@ flowchart TD
   leave boot files changed without a new baseline. The pre-transaction hook
   records, in the encrypted root, the name, version and archive sha256 of
   each package the transaction installs; the post-transaction hook deletes
-  the record. The next check, whether a pre-transaction hook,
-  `lim boot-update` or the boot unit, uses a record left behind only once
-  and deletes it after use. It accepts a cached package only when its
+  the record. A check, whether a pre-transaction hook, `lim boot-update` or
+  the boot unit, that finds a record left behind uses it for the files the
+  record explains; the record stays until `lim boot-update` has taken over
+  every hash it covers, and `lim boot-update` then deletes it. It accepts a
+  cached package only when its
   archive sha256 equals the recorded one and the package manager's own
   signature check of the archive passes (its detached `.sig` checked with
   `pacman-key --verify` for pacman, the signed `Release` and `Packages`
@@ -177,8 +181,8 @@ flowchart TD
   initramfs, the kernel command line, lim's own boot config) cannot be
   checked that way: while a record is left behind, a mismatch in them sends
   a failed-update report through the watcher channel of requirement 004
-  instead of a tamper report, naming the files, and
-  only `lim boot-update`, which rebuilds them, takes over their hashes. Any
+  instead of a tamper report, naming the files, at every check until
+  `lim boot-update`, which rebuilds them, takes over their hashes. Any
   other mismatch, and any mismatch when no record exists or the package
   fails its check, stays a tamper report.
 - [ ] `lim --type boot-update` with a new `--tang-adv` and
@@ -218,8 +222,10 @@ flowchart TD
     the direct and relay Tang URL validation, the retry interval check, the
     hash file writer, the package manager hook files for APT and pacman, the
     refresh that stops on a mismatch found before it writes, the partial
-    package change after a failed transaction (record written, used once and
-    deleted, a package that fails its sha256 or signature check refused),
+    package change after a failed transaction (record written, kept across
+    checks, deleted by `lim boot-update`, a generated file reported as a
+    failed update at every check until then, a package that fails its
+    sha256 or signature check refused),
     and the binding replacement that binds before it removes, keeps the old
     binding on a failed bind and cleans up a duplicate keyslot are covered
     under `tests/unit/image/`.

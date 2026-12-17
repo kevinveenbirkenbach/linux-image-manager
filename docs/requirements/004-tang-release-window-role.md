@@ -62,8 +62,11 @@ the thief cannot place a device on the site LAN.
    marks the server as lost until the operator clears it; the next deploy
    then applies the kill switch.
 7. **One watcher channel**: the watcher listens on its WireGuard address and
-   on its onion service for two messages from an unlocked server, a planned
-   reboot announcement and a tamper report. A message counts only when it
+   on its onion service for messages from an unlocked server: a planned
+   reboot announcement, a tamper report, and the failed-update report of
+   requirement 003, which only alarms and neither marks the server lost nor
+   closes a window (added 2026-12-17 after the PR 26 review). A message
+   counts only when it
    arrives through that server's own watcher key: a second WireGuard peer key
    or Tor client key that lives only in the encrypted root, never the
    initramfs transport key; the role installs the sending side on each
