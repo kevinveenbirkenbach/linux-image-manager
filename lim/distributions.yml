@@ -53,12 +53,10 @@ manjaro_gnome_releases:
     raspberry_pi_version: "4"
     architecture: aarch64
 
-# architecture uses the names of lim/image/crossarch.py: armv7 covers every
-# 32-bit ARM image, including the ARMv6 armhf builds qemu-arm also runs.
 retropie_images:
   "1":
     variant: rpi1_zero
-    architecture: armv7
+    architecture: armv6
   "2":
     variant: rpi2_3_zero2w
     architecture: armv7
@@ -85,7 +83,7 @@ raspios_images:
     source_url: https://downloads.raspberrypi.com/raspios_lite_armhf/images/raspios_lite_armhf-2026-12-10/2026-12-10-raspios-trixie-armhf-lite.img.xz
     image: 2026-12-10-raspios-trixie-armhf-lite.img.xz
     sha256: d79c06f6744b7d412dc9c7054a01332663b57c443e56c08e172b3b6fa2029a1d
-    architecture: armv7
+    architecture: armv6
 
 # Extra kernel modules the initramfs needs for early network access,
 # see https://raspberrypi.stackexchange.com/questions/67051

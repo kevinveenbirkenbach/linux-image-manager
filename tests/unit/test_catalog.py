@@ -159,6 +159,19 @@ class TestCatalogAndChooser:
         chooser(plan)
         assert plan.architecture in crossarch._HANDLERS
 
+    @pytest.mark.parametrize(
+        ("chooser", "picks"),
+        [(choosers.choose_retropie, ("1",)), (choosers.choose_raspios, ("lite32",))],
+    )
+    def test_armv6_host_builds_the_armv6_images_natively(
+        self, answers, monkeypatch, chooser, picks
+    ):
+        monkeypatch.setattr(crossarch.platform, "machine", lambda: "armv6l")
+        answers(*picks)
+        plan = ImagePlan()
+        chooser(plan)
+        assert crossarch.runs_natively(plan.architecture)
+
     @pytest.mark.parametrize("variant", list(catalog.raspios_images()))
     def test_raspios_pick_needs_no_verification_waiver(self, answers, variant):
         answers(variant)
