@@ -100,6 +100,25 @@ def test_missing_alternative_catalog_is_refused(tmp_path, monkeypatch):
     assert catalog._load() is bundled
 
 
+@pytest.mark.parametrize(
+    ("content", "reason"),
+    [
+        (b"", "not a YAML mapping"),
+        (b"- arch_rpi_images\n- raspios_images\n", "not a YAML mapping"),
+        (b"just a scalar\n", "not a YAML mapping"),
+        (b"arch_rpi_images: [unclosed\n", "cannot be parsed as YAML"),
+    ],
+)
+def test_pinned_catalog_that_is_no_mapping_is_refused(tmp_path, monkeypatch, content, reason):
+    monkeypatch.setitem(catalog._SOURCE, "catalog", catalog._SOURCE["catalog"])
+    bundled = catalog._load()
+    path = tmp_path / "catalog.yml"
+    path.write_bytes(content)
+    with pytest.raises(LimError, match=reason):
+        catalog.use_catalog(path, _sha256(path))
+    assert catalog._load() is bundled
+
+
 def test_catalog_contains_all_sections():
     assert catalog.arch_rpi_images()
     assert catalog.manjaro_gnome_releases()
