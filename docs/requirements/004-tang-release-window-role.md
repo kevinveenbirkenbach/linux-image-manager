@@ -53,7 +53,8 @@ the thief cannot place a device on the site LAN.
    server, Tang keys and WireGuard keys as `systemd-creds` created by the
    Ansible deploy, unlock only over WireGuard or Tor, at most a configured
    number of windows per server and day, an alarm on every window, every
-   unlock and every refusal, and no window on any anomaly (unknown peer key,
+   served recovery request and every refusal, and no window on any anomaly
+   (unknown peer key,
    unexpected site, limit reached).
 5. **Kill switch**: one inventory flag marks a server as lost; the next deploy
    removes its WireGuard peer and Tor client key and rotates the Tang keys.
@@ -93,7 +94,7 @@ flowchart TD
     subgraph B["⏱️ B · Watcher and window"]
         B1["📡 Probe servers and site probes"]
         B2["🪟 Open or keep closed per pattern, rate limit"]
-        B3["📣 Alarm on window, unlock, refusal"]
+        B3["📣 Alarm on window, served request, refusal"]
         B1 --> B2 --> B3
         B3 --> BT{"🧪 Unit tests of the decision table green?"}
         BT -- "🔴 no: fix" --> B1
@@ -132,7 +133,9 @@ flowchart TD
   WireGuard peer or onion service, and a window enables exactly one of them.
 - [ ] The deploy exports per server the Tang advertisement for requirement
   003's `--tang-adv` and the transport config for its
-  `--tang-transport-config`, so binding never needs an open window.
+  `--tang-transport-config`, so binding never needs an open window; the
+  transport config also carries the server's window minutes and grace
+  period for requirement 003's retry interval check.
 - [ ] Tang keys, the WireGuard private key and the Tor client keys exist on
   disk only as `systemd-creds` files: after the deploy the role's key
   directories hold only `.cred` files, and Tang reads its keys through

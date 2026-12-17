@@ -104,8 +104,13 @@ flowchart TD
   runs, checked by the hook order in the built image.
 - [ ] With `tor`, the Clevis hook config names the Tang URL only as a target
   of Tor's SOCKS port with `socks5h`.
-- [ ] A Tang URL outside the allowed IPs of the WireGuard config, or for
-  `tor` not the onion address of the Tor config, is refused before any write.
+- [ ] A direct Tang URL outside the allowed IPs of the WireGuard config, or
+  for `tor` not the onion address of the Tor config, is refused before any
+  write.
+- [ ] The relay URL of `--tang-relay-url` is checked on its own, never
+  against the transport config: its host must be an IPv4 address of an
+  RFC 1918 range or an IPv6 unique local address, else lim refuses it before
+  any write, naming the flag.
 
 ### Binding
 
@@ -129,6 +134,11 @@ flowchart TD
   configured interval, so a window that opens after the first timeout still
   unlocks the server; the first successful unlock, by Tang or by the
   passphrase, ends both.
+- [ ] The retry interval is shorter than both the window minutes and the
+  grace period that the transport config of requirement 004 carries, so no
+  window opens and closes between two attempts and a lost answer is retried
+  inside the grace period; lim refuses a longer or equal interval before any
+  write, naming the three values.
 
 ### Tamper check
 
@@ -146,10 +156,21 @@ flowchart TD
   no mismatch, the post-transaction hook, or `lim boot-update` after its
   changes, takes over every new hash, kernel, initramfs and firmware written
   by the update included.
+- [ ] A failed package transaction runs no post-transaction hook, so it can
+  leave boot files changed without a new baseline. The pre-transaction hook
+  records the packages of the transaction; the next check, whether a
+  pre-transaction hook, `lim boot-update` or the boot unit, compares each
+  mismatching file with that file as shipped in the cached package of the
+  recorded transaction. A match is a partial package change: lim logs it,
+  takes over its hash and sends no tamper report. Any other mismatch stays a
+  tamper report.
 - [ ] `lim --type boot-update` with a new `--tang-adv` and
   `--tang-transport-config` for a server that already has a binding
-  replaces it: it removes the old Clevis keyslot before it binds the new one,
-  so `cryptsetup luksDump` shows exactly one Clevis keyslot per Tang server.
+  replaces it: it binds the new Clevis keyslot first, checks it with
+  `clevis luks list`, and only then removes the old one, so
+  `cryptsetup luksDump` shows exactly one Clevis keyslot per Tang server.
+  With no free keyslot or a failed bind, lim exits non-zero and leaves the
+  old binding in place.
 - [ ] A unit compares the hashes after each boot and, on a mismatch, logs the
   changed paths and sends a tamper report through the watcher channel of
   requirement 004.
@@ -166,10 +187,12 @@ flowchart TD
 - Unit
   - [ ] Hook order, argv of the Clevis bind with the offline advertisement
     as one `sss` pin over the relay and the direct URL and of the unbind,
-    the Tang URL validation, the hash file writer, the package manager hook
-    files for APT and pacman, the refresh that stops on a mismatch found
-    before it writes, and the binding replacement that keeps one keyslot are
-    covered under `tests/unit/image/`.
+    the direct and relay Tang URL validation, the retry interval check, the
+    hash file writer, the package manager hook files for APT and pacman, the
+    refresh that stops on a mismatch found before it writes, the partial
+    package change after a failed transaction, and the binding replacement
+    that binds before it removes and keeps the old binding on a failed bind
+    are covered under `tests/unit/image/`.
 - Integration
   - [ ] A rootless test builds both initramfs flavours from fixtures and
     checks their content lists for the WireGuard or Tor pieces and the Clevis
