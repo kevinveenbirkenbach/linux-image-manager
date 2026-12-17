@@ -169,12 +169,17 @@ flowchart TD
   `lim boot-update` or the boot unit, uses a record left behind only once
   and deletes it after use. It accepts a cached package only when its
   archive sha256 equals the recorded one and the package manager's own
-  signature check of the archive passes (`pacman-key` for pacman, the signed
-  `Release` and `Packages` hashes for APT). A mismatching file equal to that
-  file as shipped in such a package is a partial package change: lim logs
-  it, takes over its hash and sends no tamper report. Any other mismatch,
-  and any mismatch when no record exists or the package fails its check,
-  stays a tamper report.
+  signature check of the archive passes (its detached `.sig` checked with
+  `pacman-key --verify` for pacman, the signed `Release` and `Packages`
+  hashes for APT). A mismatching file equal to that file as shipped in such
+  a package is a partial package change: lim logs it, takes over its hash
+  and sends no tamper report. Boot files that no package ships (the
+  initramfs, the kernel command line, lim's own boot config) cannot be
+  checked that way: while a record is left behind, a mismatch in them sends
+  a failed-update report instead of a tamper report, naming the files, and
+  only `lim boot-update`, which rebuilds them, takes over their hashes. Any
+  other mismatch, and any mismatch when no record exists or the package
+  fails its check, stays a tamper report.
 - [ ] `lim --type boot-update` with a new `--tang-adv` and
   `--tang-transport-config` for a server that already has a binding
   replaces it: it binds the new Clevis keyslot first, checks it with
@@ -182,20 +187,24 @@ flowchart TD
   `cryptsetup luksDump` shows exactly one Clevis keyslot per Tang server.
   With no free keyslot or a failed bind, lim exits non-zero and leaves the
   old binding in place. When the removal of the old keyslot fails or lim is
-  interrupted after the bind, the next `lim --type boot-update` finds two
-  Clevis keyslots for one Tang server, keeps the one whose pin carries the
-  current advertisement and removes the other; `--check` reports the
-  duplicate without changing it.
+  interrupted after the bind, two Clevis keyslots exist for one Tang
+  server. The next `lim --type boot-update` with `--tang-adv` keeps the one
+  whose pin carries that advertisement and removes the other; when neither
+  carries it, lim exits non-zero before any write, naming both keyslots.
+  A `lim --type boot-update` without `--tang-adv` changes neither and warns,
+  naming both, and `--check` reports the duplicate without changing it.
 - [ ] A unit compares the hashes after each boot and, on a mismatch, logs the
   changed paths and sends a tamper report through the watcher channel of
   requirement 004.
 - [ ] The README and `lim --help` state the limit of this check: a modified
   initramfs runs before the unit with the unlocked root and can disable the
   unit or its report, so the check catches only tampering that does not also
-  target it. Protection of a stolen device rests on the release window of
-  requirement 004: a power-cut window answers only through the relay on the
-  server's site LAN, and a planned-reboot window needs the root-only watcher
-  key and lasts only its minutes.
+  target it; and while a failed transaction's record is left behind, a
+  changed initramfs raises only a failed-update report until
+  `lim boot-update` rebuilds it. Protection of a stolen device rests on the
+  release window of requirement 004: a power-cut window answers only
+  through the relay on the server's site LAN, and a planned-reboot window
+  needs the root-only watcher key and lasts only its minutes.
 
 ### Tests
 

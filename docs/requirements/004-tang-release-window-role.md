@@ -190,8 +190,10 @@ flowchart TD
   unlocks and no unlock message exists.
 - [ ] A tamper report or a set lost flag closes that server's open window at
   once, without waiting for its minutes or its grace period.
-- [ ] Every opened window, served recovery request, refusal and tamper report
-  produces one alarm with server, reason and time.
+- [ ] Every opened window, served recovery request, refusal, tamper report
+  and failed-update report produces one alarm with server, reason and time.
+  A failed-update report of requirement 003 neither marks the server as
+  lost nor closes its window; only a tamper report does.
 
 ### Kill switch
 
