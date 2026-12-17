@@ -134,14 +134,21 @@ flowchart TD
 - [ ] The deploy exports per server the Tang advertisement for requirement
   003's `--tang-adv` and the transport config for its
   `--tang-transport-config`, so binding never needs an open window; the
-  transport config also carries the server's window minutes and grace
-  period for requirement 003's retry interval check.
+  transport config also carries the relay address of the server's site
+  probe, its window minutes, grace period and Clevis retry interval, the
+  single source requirement 003 checks against. The deploy refuses an
+  inventory whose retry interval is not shorter than both the window
+  minutes and the grace period, naming the server and the three values, and
+  it lists every server whose exported transport config changed since the
+  last deploy, since the change reaches a server only with its next
+  `lim --type boot-update`.
 - [ ] Tang keys, the WireGuard private key and the Tor client keys exist on
   disk only as `systemd-creds` files: after the deploy the role's key
   directories hold only `.cred` files, and Tang reads its keys through
   `LoadCredentialEncrypted=` from its runtime credentials directory.
 - [ ] Every setting (servers with LAN address, MAC and pinned dropbear host
   key, site probes with their relay addresses, window minutes, grace period,
+  Clevis retry interval,
   daily limit, alarm target,
   watcher channel address) comes from the inventory; a missing one fails the
   deploy naming the key.
@@ -195,8 +202,9 @@ flowchart TD
   server's next boot falls back to the dropbear prompt.
 - [ ] After the operator clears the flag, the next deploy exports a new
   advertisement and transport config, and `lim --type boot-update` with them
-  replaces the binding: it removes the stale Clevis keyslot before it binds
-  the new one, so the server keeps one keyslot per Tang server.
+  replaces the binding as requirement 003 specifies: it binds and checks the
+  new Clevis keyslot first and removes the stale one after, so the server
+  keeps one keyslot per Tang server.
 
 ### Tests
 

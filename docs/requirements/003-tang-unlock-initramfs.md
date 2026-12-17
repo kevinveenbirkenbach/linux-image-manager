@@ -98,7 +98,9 @@ flowchart TD
   role of requirement 004 exports for this server at deploy: for
   `wireguard` the interface config with private key, peer, endpoint and
   allowed IPs, for `tor` the onion address and the client authorization key;
-  without it lim exits non-zero naming the flag.
+  for both the relay address of the site probe, the window minutes, the
+  grace period and the Clevis retry interval; without it lim exits non-zero
+  naming the flag.
 - [ ] With `wireguard`, the built initramfs contains the `wireguard` module,
   `wg` and the interface config; the tunnel comes up before the Clevis hook
   runs, checked by the hook order in the built image.
@@ -108,9 +110,10 @@ flowchart TD
   for `tor` not the onion address of the Tor config, is refused before any
   write.
 - [ ] The relay URL of `--tang-relay-url` is checked on its own, never
-  against the transport config: its host must be an IPv4 address of an
-  RFC 1918 range or an IPv6 unique local address, else lim refuses it before
-  any write, naming the flag.
+  against the WireGuard or Tor rule: its host must be a literal IP address
+  equal to the site probe's relay address in the transport config. A
+  hostname, a URL with user info, or any other address is refused before
+  any write, naming the flag and the expected address.
 
 ### Binding
 
@@ -134,11 +137,12 @@ flowchart TD
   configured interval, so a window that opens after the first timeout still
   unlocks the server; the first successful unlock, by Tang or by the
   passphrase, ends both.
-- [ ] The retry interval is shorter than both the window minutes and the
-  grace period that the transport config of requirement 004 carries, so no
-  window opens and closes between two attempts and a lost answer is retried
-  inside the grace period; lim refuses a longer or equal interval before any
-  write, naming the three values.
+- [ ] The retry interval comes from the transport config, never from a lim
+  flag, and is shorter than both the window minutes and the grace period of
+  the same config, so no window opens and closes between two attempts and a
+  lost answer is retried inside the grace period; lim refuses a config whose
+  interval is longer or equal before any write, naming the retry interval,
+  the window minutes and the grace period.
 
 ### Tamper check
 
@@ -151,26 +155,37 @@ flowchart TD
 - [ ] Every refresh checks before it writes: `lim boot-update` before its
   own changes, and the package manager through a pre-transaction hook before
   the transaction, compare the current hashes with the stored ones. A
-  mismatch sends a tamper report and stops the refresh from taking over any
-  hash, so an update never turns a tampered file into the new baseline. With
+  mismatch, other than the partial package change below, sends a tamper
+  report and stops the refresh from taking over any hash, so an update
+  never turns a tampered file into the new baseline. With
   no mismatch, the post-transaction hook, or `lim boot-update` after its
   changes, takes over every new hash, kernel, initramfs and firmware written
   by the update included.
 - [ ] A failed package transaction runs no post-transaction hook, so it can
   leave boot files changed without a new baseline. The pre-transaction hook
-  records the packages of the transaction; the next check, whether a
-  pre-transaction hook, `lim boot-update` or the boot unit, compares each
-  mismatching file with that file as shipped in the cached package of the
-  recorded transaction. A match is a partial package change: lim logs it,
-  takes over its hash and sends no tamper report. Any other mismatch stays a
-  tamper report.
+  records, in the encrypted root, the name, version and archive sha256 of
+  each package the transaction installs; the post-transaction hook deletes
+  the record. The next check, whether a pre-transaction hook,
+  `lim boot-update` or the boot unit, uses a record left behind only once
+  and deletes it after use. It accepts a cached package only when its
+  archive sha256 equals the recorded one and the package manager's own
+  signature check of the archive passes (`pacman-key` for pacman, the signed
+  `Release` and `Packages` hashes for APT). A mismatching file equal to that
+  file as shipped in such a package is a partial package change: lim logs
+  it, takes over its hash and sends no tamper report. Any other mismatch,
+  and any mismatch when no record exists or the package fails its check,
+  stays a tamper report.
 - [ ] `lim --type boot-update` with a new `--tang-adv` and
   `--tang-transport-config` for a server that already has a binding
   replaces it: it binds the new Clevis keyslot first, checks it with
   `clevis luks list`, and only then removes the old one, so
   `cryptsetup luksDump` shows exactly one Clevis keyslot per Tang server.
   With no free keyslot or a failed bind, lim exits non-zero and leaves the
-  old binding in place.
+  old binding in place. When the removal of the old keyslot fails or lim is
+  interrupted after the bind, the next `lim --type boot-update` finds two
+  Clevis keyslots for one Tang server, keeps the one whose pin carries the
+  current advertisement and removes the other; `--check` reports the
+  duplicate without changing it.
 - [ ] A unit compares the hashes after each boot and, on a mismatch, logs the
   changed paths and sends a tamper report through the watcher channel of
   requirement 004.
@@ -190,9 +205,11 @@ flowchart TD
     the direct and relay Tang URL validation, the retry interval check, the
     hash file writer, the package manager hook files for APT and pacman, the
     refresh that stops on a mismatch found before it writes, the partial
-    package change after a failed transaction, and the binding replacement
-    that binds before it removes and keeps the old binding on a failed bind
-    are covered under `tests/unit/image/`.
+    package change after a failed transaction (record written, used once and
+    deleted, a package that fails its sha256 or signature check refused),
+    and the binding replacement that binds before it removes, keeps the old
+    binding on a failed bind and cleans up a duplicate keyslot are covered
+    under `tests/unit/image/`.
 - Integration
   - [ ] A rootless test builds both initramfs flavours from fixtures and
     checks their content lists for the WireGuard or Tor pieces and the Clevis
