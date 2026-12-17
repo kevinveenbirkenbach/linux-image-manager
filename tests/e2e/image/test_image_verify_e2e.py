@@ -1,3 +1,5 @@
+import hashlib
+
 import pytest
 
 from lim import catalog
@@ -24,7 +26,8 @@ def acquire(world, tmp_path, monkeypatch, answers):
     folder.mkdir()
 
     def download_and_verify(*choices: str) -> None:
-        catalog.use_catalog(world.catalog())
+        path = world.catalog()
+        catalog.use_catalog(path, hashlib.sha256(path.read_bytes()).hexdigest())
         plan = ImagePlan()
         plan.image_folder = folder
         answers(*choices)

@@ -1,3 +1,4 @@
+import hashlib
 from functools import cache
 from pathlib import Path
 
@@ -18,23 +19,21 @@ RETROFLAG_REPOSITORY = "RetroFlag/retroflag-picase"
 RETROFLAG_URL = (
     "https://raw.githubusercontent.com/" + RETROFLAG_REPOSITORY + "/{commit}/SafeShutdown_gpi.py"
 )
-_SOURCE = {"catalog": CATALOG_PATH}
-
-
-@cache
-def _read(path: Path) -> dict:
-    with path.open() as handle:
-        return yaml.safe_load(handle)
+_SOURCE = {"catalog": yaml.safe_load(CATALOG_PATH.read_bytes())}
 
 
 def _load() -> dict:
-    return _read(_SOURCE["catalog"])
+    return _SOURCE["catalog"]
 
 
-def use_catalog(path: Path) -> None:
+def use_catalog(path: Path, sha256: str) -> None:
     if not path.is_file():
         raise LimError(f"Catalog {path} does not exist.")
-    _SOURCE["catalog"] = path
+    content = path.read_bytes()
+    digest = hashlib.sha256(content).hexdigest()
+    if digest != sha256.lower():
+        raise LimError(f"Catalog {path} has sha256 {digest}, not the pinned {sha256}.")
+    _SOURCE["catalog"] = yaml.safe_load(content)
 
 
 def override(key: str, bundled: str) -> str:
@@ -76,8 +75,11 @@ def manjaro_gnome_releases() -> dict[str, dict[str, str]]:
 
 def retropie_images() -> dict[str, dict[str, str]]:
     return {
-        version: release_image("retropie", variant)
-        for version, variant in _load()["retropie_images"].items()
+        version: {
+            **release_image("retropie", entry["variant"]),
+            "architecture": entry["architecture"],
+        }
+        for version, entry in _load()["retropie_images"].items()
     }
 
 

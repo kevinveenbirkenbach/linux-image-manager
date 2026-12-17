@@ -154,7 +154,12 @@ def build_parser() -> argparse.ArgumentParser:
         "--catalog",
         type=Path,
         help="Image catalog to use instead of the bundled lim/distributions.yml "
-        "(same schema; may also set arch_download_url and keyserver).",
+        "(same schema; may also set arch_download_url and keyserver). "
+        "Requires --catalog-sha256.",
+    )
+    parser.add_argument(
+        "--catalog-sha256",
+        help="sha256 hex digest the --catalog file must match; lim refuses the file otherwise.",
     )
     boot_update_options.add_arguments(parser)
     return parser
@@ -173,6 +178,16 @@ def _command_arguments(
     return (), {}
 
 
+def _use_pinned_catalog(path: Path | None, sha256: str | None) -> None:
+    if path is None:
+        if sha256 is not None:
+            raise LimError("--catalog-sha256 needs --catalog with the catalog file it pins.")
+        return
+    if sha256 is None:
+        raise LimError("--catalog needs --catalog-sha256 with the file's sha256 digest.")
+    catalog.use_catalog(path.resolve(), sha256)
+
+
 def main(argv: list[str] | None = None) -> None:
     sys.stdout.reconfigure(line_buffering=True)
     parser = build_parser()
@@ -189,8 +204,7 @@ def main(argv: list[str] | None = None) -> None:
     print(command.description)
 
     try:
-        if args.catalog is not None:
-            catalog.use_catalog(args.catalog.resolve())
+        _use_pinned_catalog(args.catalog, args.catalog_sha256)
         if not args.auto_confirm:
             input("Press Enter to execute or Ctrl+C to cancel...")
         command.func(*arguments, **keywords)

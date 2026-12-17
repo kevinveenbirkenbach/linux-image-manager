@@ -73,7 +73,15 @@ class World:
         return path
 
     def lim_arguments(self, command: list[str]) -> list[str]:
-        return [*command, "--auto-confirm", "--catalog", str(self.catalog())]
+        path = self.catalog()
+        return [
+            *command,
+            "--auto-confirm",
+            "--catalog",
+            str(path),
+            "--catalog-sha256",
+            hashlib.sha256(path.read_bytes()).hexdigest(),
+        ]
 
     def lim_env(self) -> dict[str, str]:
         return {
