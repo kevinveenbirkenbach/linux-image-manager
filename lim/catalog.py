@@ -33,7 +33,13 @@ def use_catalog(path: Path, sha256: str) -> None:
     digest = hashlib.sha256(content).hexdigest()
     if digest != sha256.lower():
         raise LimError(f"Catalog {path} has sha256 {digest}, not the pinned {sha256}.")
-    _SOURCE["catalog"] = yaml.safe_load(content)
+    try:
+        catalog = yaml.safe_load(content)
+    except yaml.YAMLError as error:
+        raise LimError(f"Catalog {path} cannot be parsed as YAML.") from error
+    if not isinstance(catalog, dict):
+        raise LimError(f"Catalog {path} is not a YAML mapping.")
+    _SOURCE["catalog"] = catalog
 
 
 def override(key: str, bundled: str) -> str:
