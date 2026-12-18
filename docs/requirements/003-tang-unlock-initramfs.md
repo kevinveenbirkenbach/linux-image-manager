@@ -239,10 +239,12 @@ flowchart TD
     hash file writer, the package manager hook files for APT and pacman, the
     refresh that stops on a mismatch found before it writes, the partial
     package change after a failed transaction (record written, kept across
-    checks, deleted by `lim boot-update`, a generated file reported as a
-    failed update at every check until then, a package that fails its
-    sha256 or signature check refused),
-    and the binding replacement that binds before it removes, keeps the old
+    checks and across a later successful transaction whose post-transaction
+    hook deletes only its own record, deleted by `lim boot-update`, a
+    generated file reported as a failed update at every check until then,
+    a package that fails its sha256 or signature check refused), the boot
+    unit's report of the transport config sha256, and the binding
+    replacement that binds before it removes, keeps the old
     binding on a failed bind and cleans up a duplicate keyslot are covered
     under `tests/unit/image/`.
 - Integration
