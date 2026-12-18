@@ -1,0 +1,24 @@
+#!/bin/bash
+
+build() {
+    local staging=/etc/lim/tang binary
+    add_file "$staging/unlock.sh" /etc/lim/tang-unlock.sh
+    if [[ -f $staging/unlock-target ]]; then
+        add_file "$staging/unlock-target" /etc/lim/tang-unlock-target
+    fi
+    for binary in bash clevis clevis-decrypt clevis-decrypt-tang clevis-decrypt-sss \
+        clevis-luks-pass jose curl cryptsetup timeout killall; do
+        add_binary "$binary"
+    done
+    add_file /usr/bin/clevis-luks-common-functions
+    add_runscript
+}
+
+help() {
+    cat <<HELPEOF
+Retries the Clevis unlock from Tang in the background every retry_seconds of
+the transport config, beside the dropbear prompt, until Tang or the
+passphrase unlocks the root. Place it after lim-tang-transport:
+  HOOKS=(... netconf lim-tang-transport dropbear lim-tang-unlock encryptssh ...)
+HELPEOF
+}

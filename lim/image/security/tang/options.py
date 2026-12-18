@@ -21,6 +21,11 @@ class TangOptions:
         )
 
 
+NO_TANG = TangOptions(
+    url=None, transport=None, transport_config=None, adv=None, relay_url=None, remove=False
+)
+
+
 def add_arguments(parser: argparse.ArgumentParser) -> None:
     tang = parser.add_argument_group("tang unlock options (--type image, boot-update)")
     tang.add_argument(

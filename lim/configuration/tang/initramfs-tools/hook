@@ -14,6 +14,10 @@ mkdir -p "${DESTDIR}/etc/lim"
 cp "${STAGING}/transport-config" "${DESTDIR}/etc/lim/transport-config"
 chmod 0600 "${DESTDIR}/etc/lim/transport-config"
 cp "${STAGING}/transport.sh" "${DESTDIR}/etc/lim/tang-transport.sh"
+cp "${STAGING}/unlock.sh" "${DESTDIR}/etc/lim/tang-unlock.sh"
+if [ -f "${STAGING}/unlock-target" ]; then
+    cp "${STAGING}/unlock-target" "${DESTDIR}/etc/lim/tang-unlock-target"
+fi
 copy_exec /usr/bin/sha256sum /usr/bin
 
 if [ -f "${STAGING}/wg0.conf" ]; then

@@ -1,6 +1,7 @@
 import hashlib
 import io
 import sys
+from dataclasses import replace
 
 import pytest
 
@@ -9,6 +10,7 @@ from lim.cli import Command
 from lim.core import system
 from lim.core.errors import LimError
 from lim.image.initramfs.update.options import BootUpdateOptions
+from lim.image.security.tang.options import NO_TANG
 
 
 @pytest.fixture(autouse=True)
@@ -155,31 +157,48 @@ def test_all_registered_commands_have_descriptions():
         assert callable(command.func), name
 
 
-def test_boot_update_receives_its_options(monkeypatch, tmp_path):
+def _recording(monkeypatch, name):
     seen = []
-    monkeypatch.setitem(cli.COMMANDS, "boot-update", Command(seen.append, "d", needs_root=False))
+    command = Command(lambda *arguments: seen.append(arguments), "d", needs_root=False)
+    monkeypatch.setitem(cli.COMMANDS, name, command)
+    return seen
+
+
+def test_boot_update_receives_its_options(monkeypatch, tmp_path):
+    seen = _recording(monkeypatch, "boot-update")
     key = tmp_path / "k.pub"
     cli.main(["--type", "boot-update", "--auto-confirm", "--check", "--authorized-key", str(key)])
     assert seen == [
-        BootUpdateOptions(
-            check=True,
-            add_tor_unlock=False,
-            authorized_keys=(key,),
-            replace_authorized_keys=False,
-            rotate_onion=False,
-            rotate_host_keys=False,
-            rotate_system_host_keys=False,
-            unlock_target=None,
+        (
+            BootUpdateOptions(
+                check=True,
+                add_tor_unlock=False,
+                authorized_keys=(key,),
+                replace_authorized_keys=False,
+                rotate_onion=False,
+                rotate_host_keys=False,
+                rotate_system_host_keys=False,
+                unlock_target=None,
+            ),
+            NO_TANG,
         )
     ]
 
 
 def test_boot_update_passes_the_cutover_and_target_flags(monkeypatch):
-    seen = []
-    monkeypatch.setitem(cli.COMMANDS, "boot-update", Command(seen.append, "d", needs_root=False))
+    seen = _recording(monkeypatch, "boot-update")
     argv = ["--rotate-host-keys", "--rotate-system-host-keys", "--unlock-target", "pi"]
     cli.main(["--type", "boot-update", "--auto-confirm", *argv])
-    assert (seen[0].rotate_system_host_keys, seen[0].unlock_target) == (True, "pi")
+    assert (seen[0][0].rotate_system_host_keys, seen[0][0].unlock_target) == (True, "pi")
+
+
+def test_boot_update_and_image_receive_the_tang_options(monkeypatch):
+    seen = _recording(monkeypatch, "boot-update")
+    cli.main(["--type", "boot-update", "--auto-confirm", "--remove-tang-unlock"])
+    assert seen[0][1] == replace(NO_TANG, remove=True)
+    seen = _recording(monkeypatch, "image")
+    cli.main(["--type", "image", "--auto-confirm"])
+    assert seen == [(NO_TANG,)]
 
 
 def test_boot_update_flags_need_the_boot_update_type(monkeypatch):

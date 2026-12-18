@@ -16,7 +16,7 @@ INITRAMFS_PHASES = ("init-top", "init-premount", "local-top", "local-premount", 
 CLEVIS_PHASE = "local-top"
 STAGING = "etc/lim/tang"
 HOOKS_LINE = "HOOKS=(base udev netconf {extra}encryptssh filesystems)\n"
-DIGEST_RUNNER = Path(__file__).parent / "fixtures" / "run_digest.sh"
+DIGEST_RUNNER = Path(__file__).parent / "fixtures" / "run" / "digest.sh"
 
 
 def _mode(path):
@@ -102,7 +102,7 @@ class TestWireguard:
         root = _root(tmp_path, "dropbear clevis ")
         install(MkinitcpioBackend(), root, wireguard_config)
         hooks = (root / "etc/mkinitcpio.conf").read_text()
-        assert "netconf lim-tang-transport dropbear clevis encryptssh" in hooks
+        assert "netconf lim-tang-transport dropbear clevis lim-tang-unlock encryptssh" in hooks
         assert _mode(root / "etc/initcpio/install/lim-tang-transport") == 0o644
         assert (root / "etc/initcpio/hooks/lim-tang-transport").is_file()
 
@@ -118,7 +118,9 @@ class TestWireguard:
         root = _root(tmp_path, "dropbear ")
         install(MkinitcpioBackend(), root, wireguard_config)
         install(MkinitcpioBackend(), root, wireguard_config)
-        assert (root / "etc/mkinitcpio.conf").read_text().count("lim-tang-transport") == 1
+        hooks = (root / "etc/mkinitcpio.conf").read_text()
+        assert hooks.count("lim-tang-transport") == 1
+        assert hooks.count("lim-tang-unlock") == 1
 
 
 class TestTor:

@@ -5,6 +5,7 @@ from lim.image.acquire import cache, choosers, transfer, verify
 from lim.image.initramfs import can_encrypt
 from lim.image.plan import ImagePlan
 from lim.image.raspberry import ask_public_key, configure_raspberry_image
+from lim.image.security.tang.options import TangOptions
 from lim.image.session import ImageSession
 
 
@@ -50,7 +51,14 @@ def _choose_and_verify_image(plan: ImagePlan) -> None:
     verify.verify_image(plan)
 
 
-def run_setup() -> None:
+def _refuse_tang_without_encryption(plan: ImagePlan, tang: TangOptions) -> None:
+    if tang.binds() and not (plan.encrypt_system and _configures_image(plan)):
+        raise LimError(
+            "The --tang-* binding options need an encrypted image whose boot lim configures."
+        )
+
+
+def run_setup(tang: TangOptions) -> None:
     ui.info("Setupscript for images started...")
     ui.info("Checking if root...")
     if not system.is_root():
@@ -60,6 +68,7 @@ def run_setup() -> None:
     cache.prepare_image_folder(plan)
     device = device_module.select_unmounted_device()
     _choose_and_verify_image(plan)
+    _refuse_tang_without_encryption(plan, tang)
     public_key_path = (
         ask_public_key(required=plan.encrypt_system) if _configures_image(plan) else ""
     )
@@ -78,7 +87,7 @@ def run_setup() -> None:
             _refuse_plain_root_for_encryption(plan, session)
 
         if _configures_image(plan):
-            configure_raspberry_image(plan, session, public_key_path)
+            configure_raspberry_image(plan, session, public_key_path, tang)
     finally:
         session.destructor()
 

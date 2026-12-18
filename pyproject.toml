@@ -36,6 +36,7 @@ lim = [
   "configuration/initramfs-tools/*",
   "configuration/tang/*",
   "configuration/tang/*/*",
+  "configuration/tang/*/*/*",
   "configuration/chroot/*.sh",
 ]
 

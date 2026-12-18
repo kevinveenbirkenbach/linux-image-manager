@@ -2,6 +2,7 @@ import ipaddress
 from urllib.parse import urlsplit
 
 from lim.core.errors import LimError
+from lim.image.security.tang import clevis
 from lim.image.security.tang import config as transport_config
 from lim.image.security.tang.options import TangOptions
 
@@ -36,6 +37,7 @@ def _check_companions(options: TangOptions) -> None:
 def _check_adv(options: TangOptions) -> None:
     if not options.adv.is_file():
         raise LimError(f"--tang-adv {options.adv} is not a readable file.")
+    clevis.read_adv(options.adv)
 
 
 def _url_host(flag: str, url: str, expectation: str) -> str:

@@ -8,6 +8,7 @@ from lim.core.readonly import READ_ONLY_MOUNT_OPTIONS
 from lim.image import crossarch
 from lim.image.initramfs.initramfs_tools import InitramfsToolsBackend
 from lim.image.initramfs.update import run as boot_update
+from lim.image.security.tang.options import NO_TANG
 from tests.unit.image.initramfs.boot_update_image import (
     build_image,
     digest,
@@ -30,7 +31,7 @@ class TestRunBootUpdate:
     def test_replace_without_keys_is_refused_before_any_device(self, monkeypatch):
         monkeypatch.setattr(device_module, "select_unmounted_device", lambda: pytest.fail("device"))
         with pytest.raises(LimError, match="needs at least one"):
-            boot_update.run_boot_update(make_options(replace_authorized_keys=True))
+            boot_update.run_boot_update(make_options(replace_authorized_keys=True), NO_TANG)
 
     @pytest.mark.parametrize(
         "flags",
@@ -39,13 +40,13 @@ class TestRunBootUpdate:
     def test_dependent_flag_alone_is_refused_before_any_device(self, monkeypatch, flags):
         monkeypatch.setattr(device_module, "select_unmounted_device", lambda: pytest.fail("device"))
         with pytest.raises(LimError, match="needs"):
-            boot_update.run_boot_update(make_options(**flags))
+            boot_update.run_boot_update(make_options(**flags), NO_TANG)
 
     def test_non_luks_root_is_refused_before_decrypting(self, monkeypatch, fake_runner):
         _plugged_device(monkeypatch, lambda _self: None)
         fake_runner.outputs["TYPE"] = "ext4"
         with pytest.raises(LimError, match="not a lim-encrypted image"):
-            boot_update.run_boot_update(make_options())
+            boot_update.run_boot_update(make_options(), NO_TANG)
         assert fake_runner.find("cryptsetup") == []
 
     def test_check_reports_and_writes_nothing(self, monkeypatch, fake_runner, tmp_path):
@@ -70,7 +71,7 @@ class TestRunBootUpdate:
         fake_runner.outputs["TYPE"] = "crypto_LUKS"
         before = _tree_digest(tmp_path)
         with pytest.raises(SystemExit) as excinfo:
-            boot_update.run_boot_update(make_options(check=True))
+            boot_update.run_boot_update(make_options(check=True), NO_TANG)
         assert excinfo.value.code == 1
         assert architectures == []
         assert len(fake_runner.find("cryptsetup", "--readonly", "luksOpen")) == 1

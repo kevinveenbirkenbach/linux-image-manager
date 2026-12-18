@@ -1,0 +1,14 @@
+#!/usr/bin/ash
+
+run_hook() {
+    # shellcheck source=/dev/null
+    . /etc/lim/tang-unlock.sh
+    msg "tang: retrying the Clevis unlock beside the dropbear prompt..."
+    lim_tang_unlock_start lim_tang_deliver_open
+}
+
+run_cleanuphook() {
+    # shellcheck source=/dev/null
+    . /etc/lim/tang-unlock.sh
+    lim_tang_unlock_stop
+}

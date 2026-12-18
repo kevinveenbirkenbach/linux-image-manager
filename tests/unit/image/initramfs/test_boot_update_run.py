@@ -10,6 +10,7 @@ from lim.image.initramfs.initramfs_tools import InitramfsToolsBackend
 from lim.image.initramfs.update import backup, files
 from lim.image.initramfs.update import run as boot_update
 from lim.image.security import hostkeys, unlock
+from lim.image.security.tang.options import NO_TANG
 from tests.unit.image.initramfs.boot_update_image import (
     DISK_UUID,
     HOST_KEY,
@@ -27,7 +28,7 @@ def _assert_lost_onion_refused(home, monkeypatch, backend, session):
     shutil.rmtree(session.root_mount_path / keygen.ONION_STAGING_DIR)
     monkeypatch.setattr(keygen, "generate_onion_keys", lambda _root: pytest.fail("keygen"))
     with pytest.raises(LimError, match="--rotate-onion"):
-        boot_update.update_image(make_options(), session, backend)
+        boot_update.update_image(make_options(), session, backend, NO_TANG)
     assert not (home / backup.BACKUPS_SUBPATH).exists()
 
 
@@ -43,7 +44,7 @@ class TestUpdateImage:
         before = [digest(path) for path in watched]
         onion = (root / keygen.ONION_STAGING_DIR / "hostname").read_text()
         for _ in range(2):
-            boot_update.update_image(make_options(), session, backend)
+            boot_update.update_image(make_options(), session, backend, NO_TANG)
         assert [digest(path) for path in watched] == before
         assert (root / keygen.ONION_STAGING_DIR / "hostname").read_text() == onion
         assert files.report(backend, root, make_options()) is True
@@ -54,7 +55,7 @@ class TestUpdateImage:
         backend = InitramfsToolsBackend()
         session = build_image(tmp_path, backend)
         (session.root_mount_path / "etc/hostname").write_text("my_host\n")
-        boot_update.update_image(make_options(), session, backend)
+        boot_update.update_image(make_options(), session, backend, NO_TANG)
         assert (home / backup.BACKUPS_SUBPATH / "my_host").is_dir()
 
     @pytest.mark.usefixtures("fake_runner")
@@ -63,14 +64,14 @@ class TestUpdateImage:
         session = build_image(tmp_path, backend)
         (session.root_mount_path / "etc/hostname").write_text("../x\n")
         with pytest.raises(LimError, match="no valid hostname"):
-            boot_update.update_image(make_options(), session, backend)
+            boot_update.update_image(make_options(), session, backend, NO_TANG)
         assert not (home / backup.BACKUPS_SUBPATH).exists()
 
     @pytest.mark.usefixtures("fake_runner")
     def test_rotate_onion_rewrites_the_record(self, tmp_path, home, monkeypatch):
         backend, session = recorded_image(tmp_path, home, "/k")
         stub_new_onion(monkeypatch, "fresh.onion")
-        boot_update.update_image(make_options(rotate_onion=True), session, backend)
+        boot_update.update_image(make_options(rotate_onion=True), session, backend, NO_TANG)
         record = json.loads((unlock.records_dir(home) / "pi.json").read_text())
         assert record["target"] == "fresh.onion"
         assert record["key"] == "/k"
@@ -84,7 +85,7 @@ class TestUpdateImage:
         record = {"target": "other.onion", "key": "/k", "luks_uuid": "disk-b"}
         unlock.save_record(home, os.getuid(), os.getgid(), "pi", record)
         with pytest.raises(LimError, match="belongs to the disk with LUKS UUID disk-b"):
-            boot_update.update_image(make_options(rotate_onion=True), session, backend)
+            boot_update.update_image(make_options(rotate_onion=True), session, backend, NO_TANG)
         assert not (home / backup.BACKUPS_SUBPATH).exists()
         assert json.loads((unlock.records_dir(home) / "pi.json").read_text()) == record
 
@@ -94,7 +95,7 @@ class TestUpdateImage:
         new_key = new_key_file(tmp_path)
         stub_new_onion(monkeypatch, "unused.onion")
         options = make_options(authorized_keys=(new_key,), replace_authorized_keys=True)
-        boot_update.update_image(options, session, backend)
+        boot_update.update_image(options, session, backend, NO_TANG)
         record = json.loads((unlock.records_dir(home) / "pi.json").read_text())
         assert record["key"] == str(tmp_path / "new")
 
@@ -109,13 +110,13 @@ class TestUpdateImage:
 
         monkeypatch.setattr(hostkeys, "pin", unwritable)
         with pytest.raises(LimError, match="host key pin failed"):
-            boot_update.update_image(make_options(rotate_onion=True), session, backend)
+            boot_update.update_image(make_options(rotate_onion=True), session, backend, NO_TANG)
 
     @pytest.mark.usefixtures("home")
     def test_refresh_leaves_the_installed_tor_packages_alone(self, tmp_path, fake_runner):
         backend = InitramfsToolsBackend()
         session = build_image(tmp_path, backend)
-        boot_update.update_image(make_options(), session, backend)
+        boot_update.update_image(make_options(), session, backend, NO_TANG)
         assert fake_runner.find("apt-get") == []
 
     @pytest.mark.usefixtures("fake_runner")
@@ -125,7 +126,7 @@ class TestUpdateImage:
         for _, target, _ in backend.tor_files(session.root_mount_path):
             target.unlink()
         with pytest.raises(LimError, match="--add-tor-unlock"):
-            boot_update.update_image(make_options(rotate_onion=True), session, backend)
+            boot_update.update_image(make_options(rotate_onion=True), session, backend, NO_TANG)
         assert not (home / backup.BACKUPS_SUBPATH).exists()
 
     @pytest.mark.usefixtures("fake_runner")
@@ -154,7 +155,7 @@ class TestUpdateImage:
         ssh.symlink_to(outside)
         options = make_options(rotate_host_keys=True, rotate_system_host_keys=True)
         with pytest.raises(LimError, match="Refusing to follow the symlink"):
-            boot_update.update_image(options, session, backend)
+            boot_update.update_image(options, session, backend, NO_TANG)
         assert (outside / "ssh_host_rsa_key").read_bytes() == b"host"
         assert not (home / backup.BACKUPS_SUBPATH).exists()
 
@@ -165,7 +166,7 @@ class TestUpdateImage:
         conf = root / "etc/mkinitcpio.conf"
         conf.write_text("HOOKS=(base netconf dropbear encryptssh)\n")
         before = digest(conf)
-        boot_update.update_image(make_options(), session, backend)
+        boot_update.update_image(make_options(), session, backend, NO_TANG)
         assert digest(conf) == before
         assert backend.tor_boot_enabled(root) is False
 
@@ -183,7 +184,7 @@ class TestUpdateImage:
 
         monkeypatch.setattr("lim.image.session.chroot_run", regenerate)
         options = make_options(rotate_host_keys=True, rotate_system_host_keys=True)
-        boot_update.update_image(options, session, backend)
+        boot_update.update_image(options, session, backend, NO_TANG)
         pinned = (home / hostkeys.KNOWN_HOSTS_SUBPATH).read_text()
         assert pinned == f"{hostkeys.host_key_alias('pi')} {HOST_KEY}\n"
 
@@ -197,7 +198,7 @@ class TestUpdateImage:
         before = digest(key)
         monkeypatch.setattr("lim.image.session.chroot_run", lambda *_a, **_k: pytest.fail("chroot"))
         with pytest.raises(LimError, match="--rotate-system-host-keys"):
-            boot_update.update_image(make_options(rotate_host_keys=True), session, backend)
+            boot_update.update_image(make_options(rotate_host_keys=True), session, backend, NO_TANG)
         assert digest(key) == before
         assert not (home / backup.BACKUPS_SUBPATH).exists()
 
@@ -208,5 +209,5 @@ class TestUpdateImage:
         rotated = []
         monkeypatch.setattr(backend, "rotate_host_keys", rotated.append)
         stub_new_onion(monkeypatch, "unused.onion")
-        boot_update.update_image(make_options(rotate_host_keys=True), session, backend)
+        boot_update.update_image(make_options(rotate_host_keys=True), session, backend, NO_TANG)
         assert rotated == [session.root_mount_path]

@@ -10,6 +10,9 @@ from lim.image.initramfs import InitramfsBackend, detect_backend, keygen
 from lim.image.initramfs.update import backup, files, records
 from lim.image.initramfs.update.options import BootUpdateOptions
 from lim.image.security import unlock
+from lim.image.security.tang import binding
+from lim.image.security.tang import flow as tang_flow
+from lim.image.security.tang.options import TangOptions
 from lim.image.session import ImageSession
 
 
@@ -89,6 +92,7 @@ def _apply(
     session: ImageSession,
     backend: InitramfsBackend,
     tor_packages: list[str],
+    tang: TangOptions,
 ) -> str:
     root = session.root_mount_path
     onion = ""
@@ -99,6 +103,7 @@ def _apply(
         backend.enable_tor_boot(root, session.boot_mount_path)
     if options.rotate_host_keys:
         backend.rotate_host_keys(root)
+    tang_flow.apply(backend, tang_flow.target(session), tang)
     backend.rebuild_initramfs(root)
     return onion
 
@@ -162,7 +167,7 @@ def _backup_extra(
 
 
 def update_image(
-    options: BootUpdateOptions, session: ImageSession, backend: InitramfsBackend
+    options: BootUpdateOptions, session: ImageSession, backend: InitramfsBackend, tang: TangOptions
 ) -> None:
     root = session.root_mount_path
     if options.rotate_onion and not _refreshes_tor(options, backend, root):
@@ -175,13 +180,14 @@ def update_image(
     if _registers(options):
         name, record = records.select(options.unlock_target, session.root_partition_uuid, hostname)
         selected = (name, {**record, "hostname": hostname})
+    tang_flow.preflight(session.root_partition_path, tang)
     tor_packages = _tor_packages(options, backend, root)
     extra = _backup_extra(options, backend, root)
     backup_dir = backup.create(system.real_home(), unlock.record_name(hostname), session, extra)
     session.mount_chroot_binds()
     session.copy_resolv_conf()
     try:
-        onion = _apply(options, session, backend, tor_packages)
+        onion = _apply(options, session, backend, tor_packages, tang)
     except BaseException as exc:
         if tor_packages:
             ui.warning(
@@ -193,6 +199,7 @@ def update_image(
             raise
         raise LimError(f"Boot update failed ({exc}); restored the backup {backup_dir}.") from exc
     backup.restore_resolver(backup_dir, session)
+    tang_flow.forget(tang)
     try:
         _register(options, backend, session, onion, selected)
     except (OSError, LimError) as exc:
@@ -207,11 +214,12 @@ def _check(options: BootUpdateOptions, session: ImageSession) -> None:
     session.decrypt_root_read_only()
     session.mount_partitions_read_only()
     root = session.root_mount_path
-    if not files.report(detect_backend(root), root, options):
+    current = files.report(detect_backend(root), root, options)
+    if binding.report_duplicates(session.root_partition_path) or not current:
         raise SystemExit(1)
 
 
-def run_boot_update(options: BootUpdateOptions) -> None:
+def run_boot_update(options: BootUpdateOptions, tang: TangOptions) -> None:
     _validate(options)
     if not system.is_root():
         raise LimError("This script must be executed as root!")
@@ -231,6 +239,6 @@ def run_boot_update(options: BootUpdateOptions) -> None:
         backend = detect_backend(root)
         crossarch.ensure_ready(crossarch.image_architecture(root))
         files.report(backend, root, options)
-        update_image(options, session, backend)
+        update_image(options, session, backend, tang)
     finally:
         session.destructor()

@@ -7,7 +7,8 @@ from lim.core import runner, ui
 from lim.image.initramfs import keygen, transport
 from lim.image.plan import ImagePlan
 from lim.image.security.tang.config import TransportConfig
-from lim.image.session import ImageSession, install_packages, package_installed
+from lim.image.session import ImageSession
+from lim.packages import install_packages, package_installed
 
 
 class InitramfsBackend(ABC):
@@ -60,6 +61,9 @@ class InitramfsBackend(ABC):
 
     @abstractmethod
     def tang_hook_files(self, root: Path) -> tuple[transport.Placement, ...]: ...
+
+    @abstractmethod
+    def tang_package_collection(self) -> str: ...
 
     def enable_tang_transport(self, _root: Path) -> None:
         return None

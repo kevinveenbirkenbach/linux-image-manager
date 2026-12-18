@@ -4,7 +4,10 @@ from lim import packages
 from lim.core import ui
 from lim.image.initramfs import get_backend
 from lim.image.plan import ImagePlan
-from lim.image.session import ImageSession, install_packages
+from lim.image.security.tang import flow as tang_flow
+from lim.image.security.tang.options import TangOptions
+from lim.image.session import ImageSession
+from lim.packages import install_packages
 
 BOOT_MASK_OPTIONS = ("fmask=0177", "dmask=0077")
 _MASK_OPTION_PREFIXES = ("umask=", "fmask=", "dmask=")
@@ -43,7 +46,7 @@ def restrict_boot_mount(fstab_path: Path) -> None:
 
 
 def configure_encryption(
-    plan: ImagePlan, session: ImageSession, authorized_keys: Path
+    plan: ImagePlan, session: ImageSession, authorized_keys: Path, tang: TangOptions
 ) -> str | None:
     root = session.root_mount_path
     backend = get_backend(plan.distribution)
@@ -64,5 +67,9 @@ def configure_encryption(
     backend.register_encrypted_root(plan, session, root)
     restrict_boot_mount(root / "etc/fstab")
     backend.configure_initramfs(plan, root)
+    if tang.binds():
+        tang_flow.bind(backend, tang_flow.target(session), tang)
+        backend.rebuild_initramfs(root)
     backend.configure_bootloader(plan, session, root)
+    tang_flow.forget(tang)
     return onion_address

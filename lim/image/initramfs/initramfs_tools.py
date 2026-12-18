@@ -59,7 +59,11 @@ class InitramfsToolsBackend(InitramfsBackend):
             ),
             (source_dir / "premount", scripts / "init-premount" / transport.TRANSPORT_HOOK, "0755"),
             (source_dir / "bottom", scripts / "init-bottom" / transport.TRANSPORT_HOOK, "0755"),
+            (source_dir / "unlock", scripts / "init-premount" / transport.UNLOCK_HOOK, "0755"),
         )
+
+    def tang_package_collection(self) -> str:
+        return "server/tang-debian"
 
     def tor_package_collection(self) -> str:
         return "server/tor-debian"

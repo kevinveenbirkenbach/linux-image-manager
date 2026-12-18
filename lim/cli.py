@@ -172,10 +172,13 @@ def _command_arguments(
     parser: argparse.ArgumentParser, args: argparse.Namespace
 ) -> tuple[tuple, dict]:
     options = boot_update_options.from_args(args)
+    tang = tang_options.from_args(args)
     if args.type == "boot-update":
-        return (options,), {}
+        return (options, tang), {}
     if any(astuple(options)):
         parser.error("boot-update options need --type boot-update.")
+    if args.type == "image":
+        return (tang,), {}
     if args.type == "guided":
         return (), {"auto_confirm": args.auto_confirm}
     return (), {}

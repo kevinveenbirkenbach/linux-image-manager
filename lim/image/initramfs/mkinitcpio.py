@@ -64,10 +64,24 @@ class MkinitcpioBackend(InitramfsBackend):
                 "0644",
             ),
             (source_dir / "hook", root / "etc/initcpio/hooks" / transport.TRANSPORT_HOOK, "0644"),
+            (
+                source_dir / "unlock" / "install",
+                root / "etc/initcpio/install" / transport.UNLOCK_HOOK,
+                "0644",
+            ),
+            (
+                source_dir / "unlock" / "hook",
+                root / "etc/initcpio/hooks" / transport.UNLOCK_HOOK,
+                "0644",
+            ),
         )
+
+    def tang_package_collection(self) -> str:
+        return "server/tang"
 
     def enable_tang_transport(self, root: Path) -> None:
         insert_hook(root, transport.TRANSPORT_HOOK, ("dropbear", "clevis"))
+        insert_hook(root, transport.UNLOCK_HOOK, ("encryptssh",))
 
     def rebuild_initramfs(self, root: Path) -> None:
         ui.info("Rebuilding mkinitcpio...")

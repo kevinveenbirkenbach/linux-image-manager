@@ -7,6 +7,7 @@ from lim.image.initramfs.initramfs_tools import InitramfsToolsBackend
 from lim.image.initramfs.mkinitcpio import MkinitcpioBackend
 from lim.image.plan import ImagePlan
 from lim.image.security import encryption
+from lim.image.security.tang.options import NO_TANG
 from lim.image.session import ImageSession
 
 MAPPER = "cryptroot"
@@ -191,7 +192,7 @@ class TestBootPartitionMount:
             monkeypatch.setattr(backend, step, lambda *_args: None)
         monkeypatch.setattr(backend, "install_tor_unlock", lambda *_args: "x.onion")
         monkeypatch.setattr(encryption, "get_backend", lambda _distribution: backend)
-        encryption.configure_encryption(plan, session, tmp_path / "authorized_keys")
+        encryption.configure_encryption(plan, session, tmp_path / "authorized_keys", NO_TANG)
         return (root / "etc/fstab").read_text().splitlines()
 
     @pytest.mark.usefixtures("fake_runner")

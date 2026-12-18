@@ -9,6 +9,8 @@ from lim.image.security.tang.config import TransportConfig
 STAGING_DIR = "etc/lim/tang"
 TANG_SOURCE_DIR = config.CONFIGURATION_PATH / "tang"
 TRANSPORT_HOOK = "lim-tang-transport"
+UNLOCK_HOOK = "lim-tang-unlock"
+UNLOCK_TARGET = "unlock-target"
 ONION_LABEL = re.compile(r"[a-z2-7]+")
 
 Placement = tuple[Path, Path, str]
@@ -51,6 +53,7 @@ def data_placements(
     common = (
         (config_path, staging / "transport-config", "0600"),
         (TANG_SOURCE_DIR / "transport.sh", staging / "transport.sh", "0644"),
+        (TANG_SOURCE_DIR / "unlock.sh", staging / "unlock.sh", "0644"),
     )
     by_transport = {"wireguard": _wireguard_placements, "tor": _tor_placements}
     return (*common, *by_transport[transport.transport](root, transport, scratch))

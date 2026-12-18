@@ -207,6 +207,13 @@ def chroot_run(
     )
 
 
+def chroot_output(root_mount_path: Path | str, argv: list[str]) -> str:
+    return runner.output(
+        ["chroot", str(root_mount_path), "/usr/bin/env", f"PATH={_CHROOT_PATH_WITH_SBIN}", *argv],
+        sudo=True,
+    )
+
+
 def chroot_script(
     root_mount_path: Path | str, name: str, *arguments: str, error_msg: str | None = None
 ) -> None:
@@ -216,33 +223,3 @@ def chroot_script(
         input_text=(CHROOT_SCRIPTS_PATH / name).read_text(),
         error_msg=error_msg,
     )
-
-
-PACMAN_DISTRIBUTIONS = ("arch", "manjaro")
-APT_DISTRIBUTIONS = ("moode", "retropie", "raspios")
-
-
-def package_installed(distribution: str, root_mount_path: Path, name: str) -> bool:
-    chroot = ["chroot", str(root_mount_path)]
-    if distribution in PACMAN_DISTRIBUTIONS:
-        query = [*chroot, "pacman", "-Qq", name]
-        return runner.output(query, sudo=True, check=False) == name
-    if distribution in APT_DISTRIBUTIONS:
-        query = [*chroot, "dpkg-query", "-W", "-f=${db:Status-Status}", name]
-        return runner.output(query, sudo=True, check=False) == "installed"
-    raise LimError("Package manager not supported.")
-
-
-def install_packages(distribution: str, root_mount_path: Path, package_names: str) -> None:
-    ui.info(f"Installing {package_names}...")
-    names = package_names.split()
-    if distribution in PACMAN_DISTRIBUTIONS:
-        chroot_run(root_mount_path, ["pacman", "--noconfirm", "-Sy", "--needed", *names])
-    elif distribution in APT_DISTRIBUTIONS:
-        chroot_run(root_mount_path, ["apt-get", "update"])
-        chroot_run(
-            root_mount_path,
-            ["DEBIAN_FRONTEND=noninteractive", "apt-get", "install", "-y", *names],
-        )
-    else:
-        raise LimError("Package manager not supported.")

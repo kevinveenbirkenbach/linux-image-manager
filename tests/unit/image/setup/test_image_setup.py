@@ -4,10 +4,11 @@ import pytest
 
 from lim import catalog
 from lim.core.errors import LimError
-from lim.image import raspberry, setup
+from lim.image import setup
 from lim.image.acquire import cache, choosers, transfer
 from lim.image.plan import ImagePlan
-from lim.image.session import install_packages
+from lim.image.security import accounts
+from lim.packages import install_packages
 
 
 @pytest.fixture
@@ -152,7 +153,7 @@ class TestInstallPackages:
 
 class TestConfigureHelpers:
     def test_configure_sudoers(self, tmp_path):
-        raspberry.configure_sudoers(tmp_path, "administrator")
+        accounts.configure_sudoers(tmp_path, "administrator")
         sudoers = tmp_path / "etc/sudoers.d/administrator"
         assert sudoers.read_text() == "administrator ALL=(ALL:ALL) ALL\n"
         assert (sudoers.stat().st_mode & 0o777) == 0o440
@@ -162,7 +163,7 @@ class TestConfigureHelpers:
         public_key.write_text("ssh-rsa AAAA test@host\n")
         ssh_folder = tmp_path / "root/home/user/.ssh"
         authorized_keys = ssh_folder / "authorized_keys"
-        raspberry.configure_ssh_key(str(public_key), tmp_path / "root", ssh_folder, authorized_keys)
+        accounts.configure_ssh_key(str(public_key), tmp_path / "root", ssh_folder, authorized_keys)
         assert authorized_keys.read_text() == "ssh-rsa AAAA test@host\n"
         assert (ssh_folder.stat().st_mode & 0o777) == 0o700
         assert (authorized_keys.stat().st_mode & 0o777) == 0o600
@@ -180,14 +181,14 @@ class TestConfigureHelpers:
         link.symlink_to(host_file if planted.endswith("keys") else host_file.parent)
         ssh_folder = root / "home/user/.ssh"
         with pytest.raises(LimError, match="Refusing to follow the symlink"):
-            raspberry.configure_ssh_key(
+            accounts.configure_ssh_key(
                 str(public_key), root, ssh_folder, ssh_folder / "authorized_keys"
             )
         assert host_file.read_text() == "root ALL=(ALL) ALL\n"
 
     def test_configure_ssh_key_missing_source_raises(self, tmp_path):
         with pytest.raises(LimError):
-            raspberry.configure_ssh_key(
+            accounts.configure_ssh_key(
                 str(tmp_path / "missing.pub"),
                 tmp_path,
                 tmp_path / ".ssh",
