@@ -11,6 +11,7 @@ pytestmark = pytest.mark.skipif(shutil.which("tor") is None, reason="needs the t
 
 PASSPHRASE = b"correct horse battery staple"
 ONION_PUBLISH_TIMEOUT = 180
+ONION_RETRY_INTERVAL = 5
 
 
 @pytest.fixture
@@ -65,9 +66,9 @@ def test_unlock_passphrase_travels_over_onion(workdir):
                 stream = tor_harness.socks5_connect(socks_port, onion_address, 22)
                 break
             except (OSError, RuntimeError) as exc:
-                if time.monotonic() >= deadline:
+                if deadline - time.monotonic() <= ONION_RETRY_INTERVAL:
                     pytest.fail(f"Could not reach {onion_address} via Tor: {exc}")
-                time.sleep(5)
+                time.sleep(ONION_RETRY_INTERVAL)
 
         with stream:
             stream.sendall(PASSPHRASE + b"\n")
