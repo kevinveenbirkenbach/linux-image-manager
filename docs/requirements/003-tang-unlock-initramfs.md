@@ -47,6 +47,28 @@ check after unlock can see is reported.
    later successful transaction never removes the record a failed one left
    behind. Rejected: one append-only record with a block per transaction,
    because every hook would have to lock and rewrite a shared file.
+8. **The transport config stays private** (added 2026-12-18 after issue
+   #27): the role of requirement 004 writes the exported transport config as
+   a root-owned 0600 file and copies it only over SSH; lim refuses a
+   `--tang-transport-config` file that group or others can read and deletes
+   the file after a successful bind. The same keys sit unencrypted in the
+   initramfs (decision 3), so this protects the maintenance host. Rejected:
+   an age-encrypted export, because it adds a dependency and key handling;
+   and stating the limit only.
+9. **Only files the system rewrites by design are excluded from the tamper
+   check** (added 2026-12-18 after issue #27): lim excludes GRUB's
+   `grubenv` and the systemd-boot `loader/random-seed`; the exclusion list
+   lives in code with the reason per entry. `config.txt` and
+   `cmdline.txt` stay checked: a hand edit must go through
+   `lim boot-update`, which takes over the new hash, and a direct edit raises
+   a tamper report on purpose; the README says so. FAT metadata is no file
+   and is never hashed. Rejected: excluding `config.txt` and `cmdline.txt`,
+   because a tampered kernel command line such as `init=/bin/sh` would go
+   unseen; and an allowlist of kernel, initramfs, dtb and firmware, because
+   unlisted files such as a new bootloader stage would go unchecked.
+10. **The Tor initramfs carries the client** (added 2026-12-18 after issue
+    #27): with `tor`, the built initramfs contains the Tor client binary and
+    the onion client authorization key, checked by its content list.
 
 ## Approach
 
@@ -111,7 +133,12 @@ flowchart TD
   `wg` and the interface config; the tunnel comes up before the Clevis hook
   runs, checked by the hook order in the built image.
 - [ ] With `tor`, the Clevis hook config names the Tang URL only as a target
-  of Tor's SOCKS port with `socks5h`.
+  of Tor's SOCKS port with `socks5h`, and the built initramfs contains the
+  Tor client binary and the onion client authorization key, checked by its
+  content list.
+- [ ] A `--tang-transport-config` file that group or others can read is
+  refused before any write: lim exits non-zero naming the file and its mode.
+  After a successful bind lim deletes that file.
 - [ ] A direct Tang URL outside the allowed IPs of the WireGuard config, or
   for `tor` not the onion address of the Tor config, is refused before any
   write.
@@ -162,6 +189,12 @@ flowchart TD
   package manager hook (APT or pacman) that lim installs into the image and
   that runs after every transaction touching the boot partition, so a
   regular kernel or firmware update raises no tamper report.
+- [ ] The check excludes only the files the system rewrites by design,
+  `grubenv` of GRUB and `loader/random-seed` of systemd-boot, so a change of
+  either raises no tamper report; the exclusion list is in code with a
+  reason per entry. `config.txt` and `cmdline.txt` stay checked: a direct
+  edit of either raises a tamper report, an edit through `lim boot-update`
+  takes over its hash, and the README says so. FAT metadata is never hashed.
 - [ ] Every refresh checks before it writes: `lim boot-update` before its
   own changes, and the package manager through a pre-transaction hook before
   the transaction, compare the current hashes with the stored ones. A
@@ -265,10 +298,17 @@ flowchart TD
     replacement that binds before it removes, keeps the old
     binding on a failed bind and cleans up a duplicate keyslot are covered
     under `tests/unit/image/`.
+  - [ ] A modified boot file raises a tamper report naming the path; a
+    kernel or firmware update run through the pre- and post-transaction hooks
+    gives a new baseline and no report; a changed `grubenv` or
+    `loader/random-seed` raises no report, while a direct edit of
+    `config.txt` or `cmdline.txt` raises one. A transport config that group
+    or others can read is refused before any write, and the config file is
+    deleted after a successful bind.
 - Integration
   - [ ] A rootless test builds both initramfs flavours from fixtures and
-    checks their content lists for the WireGuard or Tor pieces and the Clevis
-    hook.
+    checks their content lists for the WireGuard or Tor pieces, the Tor client
+    binary and onion client authorization key, and the Clevis hook.
 - E2E
   - [ ] A QEMU test in CI boots a lim-encrypted Debian guest that unlocks
     from a Tang container over WireGuard.
@@ -281,3 +321,5 @@ flowchart TD
   - [ ] With a Tang container that refuses every recovery request, standing
     in for the closed release window of requirement 004, the guest stays at
     the dropbear prompt.
+  - [ ] The QEMU guest boots with one boot file changed on the disk image,
+    and a fake watcher receives the tamper report naming that file.
