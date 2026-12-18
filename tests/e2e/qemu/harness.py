@@ -6,7 +6,7 @@ import socket
 import subprocess
 import threading
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from lim.image.initramfs import get_backend
@@ -228,6 +228,11 @@ def build(cfg: HarnessConfig, ssh_key: Path, net: TorNet) -> QemuSpec:
 
 def boot(cfg: HarnessConfig, spec: QemuSpec) -> None:
     boot_unlock.boot_and_unlock(spec, timing.boot_budget(spec.accel, cfg.unlock_transport))
+
+
+def boot_within(cfg: HarnessConfig, spec: QemuSpec, seconds: int) -> None:
+    budget = timing.boot_budget(spec.accel, cfg.unlock_transport)
+    boot_unlock.boot_and_unlock(spec, replace(budget, unlock_timeout=seconds))
 
 
 def run(cfg: HarnessConfig) -> QemuSpec:

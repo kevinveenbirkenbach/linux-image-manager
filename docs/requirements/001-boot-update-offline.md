@@ -111,107 +111,107 @@ flowchart TD
 
 ### Command
 
-- [ ] `lim --type boot-update --help` lists `--check`, `--add-tor-unlock`,
+- [x] `lim --type boot-update --help` lists `--check`, `--add-tor-unlock`,
   `--authorized-key PATH` (repeatable), `--replace-authorized-keys`,
   `--rotate-onion`, `--rotate-host-keys`, `--rotate-system-host-keys` and
   `--unlock-target NAME`.
-- [ ] `lim --type boot-update` run as non-root re-executes itself through
+- [x] `lim --type boot-update` run as non-root re-executes itself through
   `sudo` before it selects a device; a direct library call of the update
   without root exits non-zero with "must be executed as root" and touches no
   device.
-- [ ] `lim --type boot-update` on a mounted device exits non-zero naming the
+- [x] `lim --type boot-update` on a mounted device exits non-zero naming the
   device and the `umount` command, before any LUKS prompt.
-- [ ] `lim --type boot-update` on a device whose root is not LUKS exits non-zero
+- [x] `lim --type boot-update` on a device whose root is not LUKS exits non-zero
   with "not a lim-encrypted image" and writes nothing.
 
 ### Detection and preflight
 
-- [ ] On an image with `etc/initramfs-tools` the initramfs-tools backend is
+- [x] On an image with `etc/initramfs-tools` the initramfs-tools backend is
   used; with `etc/mkinitcpio.conf` the mkinitcpio backend; with neither the
   command exits non-zero naming both paths.
-- [ ] The image architecture is read from the image (ELF header of
+- [x] The image architecture is read from the image (ELF header of
   `usr/bin/env` in the root) and passed to `crossarch.ensure_ready`; an armv7l
   host without a `qemu-aarch64` handler and an aarch64 image exits before the
   backup step.
 
 ### Check mode
 
-- [ ] `lim --type boot-update --check` prints one line per differing file (hook,
+- [x] `lim --type boot-update --check` prints one line per differing file (hook,
   premount, bottom, torrc, authorized_keys) with `changed`, `missing` or
   `current`, exits 0 when all are current and 1 otherwise.
-- [ ] After `--check` the sha256 of every file on the boot and root
+- [x] After `--check` the sha256 of every file on the boot and root
   partitions is unchanged.
 
 ### Backup and restore
 
-- [ ] Before the first write, the current initramfs and every file the run
+- [x] Before the first write, the current initramfs and every file the run
   will change are copied to
   `~/.local/share/lim/boot-backups/<name>/<timestamp>/` on the host, mode 0700.
-- [ ] When the initramfs rebuild exits non-zero, the backed-up files are
+- [x] When the initramfs rebuild exits non-zero, the backed-up files are
   restored and their sha256 equals the backup's; the command exits non-zero
   naming the backup directory.
 
 ### Tor unlock
 
-- [ ] Without rotation, `etc/tor/initramfs-onion/hostname` has the same
+- [x] Without rotation, `etc/tor/initramfs-onion/hostname` has the same
   content before and after the run.
-- [ ] With `--add-tor-unlock` on an encrypted image without Tor unlock, the
+- [x] With `--add-tor-unlock` on an encrypted image without Tor unlock, the
   hook, premount, bottom and torrc files are installed, an onion address is
   generated and printed, and the unlock record is written.
-- [ ] `--add-tor-unlock` on an image that already has Tor unlock refreshes
+- [x] `--add-tor-unlock` on an image that already has Tor unlock refreshes
   the files and keeps the address.
 
 ### Unlock keys
 
-- [ ] `--authorized-key PATH` appends the key to dropbear's
+- [x] `--authorized-key PATH` appends the key to dropbear's
   `authorized_keys` once; a second run with the same key leaves the file
   byte-identical.
-- [ ] `--replace-authorized-keys` with one or more `--authorized-key` leaves
+- [x] `--replace-authorized-keys` with one or more `--authorized-key` leaves
   exactly those keys in dropbear's `authorized_keys`, mode 0600.
-- [ ] `--replace-authorized-keys` without `--authorized-key` exits non-zero
+- [x] `--replace-authorized-keys` without `--authorized-key` exits non-zero
   and writes nothing.
 
 ### Rotation
 
-- [ ] `--rotate-onion` produces a new `hostname`, updates `target` in
+- [x] `--rotate-onion` produces a new `hostname`, updates `target` in
   `~/.config/lim/unlocks/<name>.json` and prints old and new address.
-- [ ] `--rotate-host-keys` regenerates the dropbear host keys and replaces
+- [x] `--rotate-host-keys` regenerates the dropbear host keys and replaces
   the alias entry in `~/.config/lim/known_hosts` with the new public keys;
   the old keys are no longer listed.
-- [ ] On mkinitcpio, `--rotate-host-keys` without `--rotate-system-host-keys`
+- [x] On mkinitcpio, `--rotate-host-keys` without `--rotate-system-host-keys`
   exits non-zero naming `--rotate-system-host-keys`, before any backup or
   write; with both flags it rotates and re-pins as above. On
   initramfs-tools, `--rotate-host-keys` alone rotates.
-- [ ] With several unlock records bound to the disk's LUKS UUID, a rotation
+- [x] With several unlock records bound to the disk's LUKS UUID, a rotation
   exits non-zero listing their names and writes no backup and no record;
   `--unlock-target NAME` updates only that record. An unknown NAME, or one
   bound to another disk, exits non-zero before any backup.
-- [ ] A record bound to the disk's LUKS UUID is updated even when its name
+- [x] A record bound to the disk's LUKS UUID is updated even when its name
   differs from the image hostname.
-- [ ] Without a rotation flag, the dropbear host key files have the same
+- [x] Without a rotation flag, the dropbear host key files have the same
   sha256 before and after the run.
 
 ### Idempotence
 
-- [ ] A second `lim --type boot-update` without flags on the just-updated image
+- [x] A second `lim --type boot-update` without flags on the just-updated image
   reports every file `current` in its `--check` stage and leaves crypttab,
   fstab and the bootloader command line byte-identical.
 
 ### Tests
 
 - Unit
-  - [ ] Backend detection, architecture detection, the diff of `--check` and
+  - [x] Backend detection, architecture detection, the diff of `--check` and
     the authorized_keys merge and replace are covered by tests under
     `tests/unit/image/` that run without root.
-  - [ ] The restore path is covered by a unit test whose fake rebuild fails
+  - [x] The restore path is covered by a unit test whose fake rebuild fails
     and which asserts the restored file contents.
 - Integration
-  - [ ] A rootless test builds a fake image tree (boot and root directories,
+  - [x] A rootless test builds a fake image tree (boot and root directories,
     no LUKS), runs the update steps against it and asserts the idempotence
     and rotation criteria.
 - E2E
-  - [ ] A QEMU test in CI builds a Debian image with lim's previous Tor
+  - [x] A QEMU test in CI builds a Debian image with lim's previous Tor
     files, runs `lim --type boot-update`, boots it and unlocks it over the
     Tor test network, with the onion address unchanged.
-  - [ ] The same QEMU test with `--rotate-onion` unlocks over the new address
+  - [x] The same QEMU test with `--rotate-onion` unlocks over the new address
     and fails over the old one.

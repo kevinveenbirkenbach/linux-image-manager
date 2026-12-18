@@ -37,7 +37,9 @@ class TestUpdateImage:
         backend = InitramfsToolsBackend()
         session = build_image(tmp_path, backend)
         root, boot = session.root_mount_path, session.boot_mount_path
-        watched = [root / "etc/crypttab", root / "etc/fstab", boot / "cmdline.txt"]
+        host_key = root / "etc/dropbear/initramfs/dropbear_ed25519_host_key"
+        host_key.write_bytes(b"dropbear host key")
+        watched = [root / "etc/crypttab", root / "etc/fstab", boot / "cmdline.txt", host_key]
         before = [digest(path) for path in watched]
         onion = (root / keygen.ONION_STAGING_DIR / "hostname").read_text()
         for _ in range(2):
