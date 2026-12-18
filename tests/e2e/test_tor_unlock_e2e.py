@@ -10,6 +10,8 @@ from tests.e2e import tor_harness
 pytestmark = pytest.mark.skipif(shutil.which("tor") is None, reason="needs the tor binary")
 
 PASSPHRASE = b"correct horse battery staple"
+ONION_PUBLISH_TIMEOUT = 180
+ONION_RETRY_INTERVAL = 5
 
 
 @pytest.fixture
@@ -58,16 +60,15 @@ def test_unlock_passphrase_travels_over_onion(workdir):
     try:
         tor_harness.wait_bootstrapped(log_path, service)
 
-        last_error = None
-        for _ in range(5):
+        deadline = time.monotonic() + ONION_PUBLISH_TIMEOUT
+        while True:
             try:
                 stream = tor_harness.socks5_connect(socks_port, onion_address, 22)
                 break
             except (OSError, RuntimeError) as exc:
-                last_error = exc
-                time.sleep(2)
-        else:
-            pytest.fail(f"Could not reach {onion_address} via Tor: {last_error}")
+                if deadline - time.monotonic() <= ONION_RETRY_INTERVAL:
+                    pytest.fail(f"Could not reach {onion_address} via Tor: {exc}")
+                time.sleep(ONION_RETRY_INTERVAL)
 
         with stream:
             stream.sendall(PASSPHRASE + b"\n")
