@@ -111,6 +111,28 @@ class TestRemoteRun:
         assert hostkeys.known_hosts_path(remote_home).read_text() == before
 
 
+FORGED_RESULTS = [
+    {"onion": f'{KEPT_ONION}\nMatch exec "touch /tmp/owned"'},
+    {"onion": "evil.example"},
+    {"host_keys": [f"{INITRAMFS_KEY}\nHost *"]},
+    {"system_host_keys": NEW_SYSTEM_KEY},
+    {"unlock_command": ["cryptroot-unlock"]},
+]
+
+
+@pytest.mark.parametrize("forged", FORGED_RESULTS)
+def test_forged_result_is_refused_before_any_ssh_file_changes(remote_home, fake_ssh, forged):
+    ssh_files = [hostkeys.known_hosts_path(remote_home), remote_home / hostkeys.SSH_CONFIG_SUBPATH]
+    before = [path.read_text() if path.is_file() else "" for path in ssh_files]
+    fake_ssh.run_result = (
+        0,
+        f"log\n{json.dumps({**json.loads(result_json(KEPT_ONION)), **forged})}\n",
+    )
+    with pytest.raises(LimError, match="boot update result"):
+        remote.update_remote(make_options(), MODE)
+    assert [path.read_text() if path.is_file() else "" for path in ssh_files] == before
+
+
 @pytest.mark.usefixtures("remote_home")
 @pytest.mark.parametrize(("answer", "reboots"), [("y", True), ("n", False), ("yes", False)])
 def test_reboot_runs_only_on_answer_y(fake_ssh, answers, answer, reboots):

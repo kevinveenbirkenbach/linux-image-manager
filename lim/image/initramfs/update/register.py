@@ -4,6 +4,7 @@ from pathlib import Path
 
 from lim.core import system, ui
 from lim.core.errors import LimError
+from lim.image.initramfs import keygen
 from lim.image.initramfs.base import InitramfsBackend
 from lim.image.initramfs.update import records
 from lim.image.initramfs.update.options import BootUpdateOptions
@@ -28,13 +29,36 @@ def result_of(backend: InitramfsBackend, root: Path, onion: str) -> BootResult:
     )
 
 
+def _text(name: str, value: object) -> str:
+    if not isinstance(value, str) or not value.isprintable():
+        raise LimError(f"The boot update result key {name!r} is no single-line text: {value!r}.")
+    return value
+
+
+def _keys(name: str, value: object) -> list[str]:
+    if not isinstance(value, list):
+        raise LimError(f"The boot update result key {name!r} is no list: {value!r}.")
+    return [_text(name, key) for key in value]
+
+
 def result_from(data: object) -> BootResult:
     if not isinstance(data, dict):
         raise LimError(f"The boot update result is no JSON object: {data!r}.")
     for field in fields(BootResult):
         if field.name not in data:
             raise LimError(f"The boot update result misses the key {field.name!r}.")
-    return BootResult(**{field.name: data[field.name] for field in fields(BootResult)})
+    onion = _text("onion", data["onion"])
+    if onion and not keygen.ONION_ADDRESS.fullmatch(onion):
+        raise LimError(
+            f"The boot update result names no onion address: {onion!r}; "
+            "refusing to write it into the SSH config."
+        )
+    return BootResult(
+        onion=onion,
+        unlock_command=_text("unlock_command", data["unlock_command"]),
+        host_keys=_keys("host_keys", data["host_keys"]),
+        system_host_keys=_keys("system_host_keys", data["system_host_keys"]),
+    )
 
 
 def hostname_of(root: Path) -> str:
