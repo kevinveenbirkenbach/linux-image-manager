@@ -176,7 +176,9 @@ flowchart TD
   the initramfs, the kernel command line and lim's boot config included,
   keeps its stored hash until `lim boot-update` takes it over, so a later
   successful transaction never baselines a change the left-behind record
-  cannot explain.
+  cannot explain. This is intended: an initramfs that a later kernel
+  update regenerates stays un-baselined and raises the failed-update
+  report below at every check until `lim boot-update`.
 - [ ] A failed package transaction runs no post-transaction hook, so it can
   leave boot files changed without a new baseline. The pre-transaction hook
   writes a new record of its own under `/etc/lim/pending/` in the encrypted
@@ -223,10 +225,12 @@ flowchart TD
   changed paths and sends a tamper report through the watcher channel of
   requirement 004.
 - [ ] lim copies the file given to `--tang-transport-config` into the
-  initramfs byte for byte, and after each boot the same unit reports the
-  sha256 of that copy in the running initramfs through the watcher channel
-  of requirement 004, so the role can match it to the exported file and
-  learns which retry interval the server uses.
+  initramfs byte for byte. Before `switch_root` the initramfs writes the
+  sha256 of that copy to `/run/lim/transport-config.sha256`, which survives
+  into the booted system, and after each boot the same unit reports that
+  file's value through the watcher channel of requirement 004, so the role
+  learns which config the server booted with, also when a `lim boot-update`
+  has since written a newer initramfs that has not booted yet.
 - [ ] The README and `lim --help` state the limit of this check: a modified
   initramfs runs before the unit with the unlocked root and can disable the
   unit or its report, so the check catches only tampering that does not also
@@ -238,8 +242,8 @@ flowchart TD
   and a planned-reboot window needs the root-only watcher key and lasts only
   its minutes, plus at most one grace period after a served request; until
   the server confirms its latest transport config, requirement 004 raises
-  both minutes and grace period above the retry interval of every
-  unconfirmed config.
+  both minutes and grace period to twice the longest retry interval the
+  server may still run.
 
 ### Tests
 
@@ -255,8 +259,9 @@ flowchart TD
     own packages' files, deleted by `lim boot-update`, a
     generated file reported as a failed update at every check until then,
     a package that fails its sha256 or signature check refused), the
-    byte-for-byte copy of the transport config and the boot unit's report
-    of its sha256, and the binding
+    byte-for-byte copy of the transport config, its sha256 in
+    `/run/lim/transport-config.sha256` and the boot unit's report of it,
+    and the binding
     replacement that binds before it removes, keeps the old
     binding on a failed bind and cleans up a duplicate keyslot are covered
     under `tests/unit/image/`.

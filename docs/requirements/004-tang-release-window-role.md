@@ -85,11 +85,11 @@ the thief cannot place a device on the site LAN.
    grace period after that request, even when this runs past its minutes by
    up to one grace period. Rejected: a hard cap at the minutes, which drops
    the retry of an answer lost near the end. Until a server confirms the
-   transport config it booted with, the role keeps that server's window
-   minutes and grace period longer than the retry interval of every config
-   exported to it since the last confirmed one, so lowering the interval,
-   minutes and grace period never strands a server that has not yet run
-   `lim boot-update`. Rejected: refusing only a grace period below the
+   latest transport config, the role raises that server's window minutes
+   and grace period to twice the longest retry interval of the config it
+   last confirmed and every config exported after it, so lowering the
+   interval, minutes and grace period never strands a server that has not
+   yet run `lim boot-update`. Rejected: refusing only a grace period below the
    previously exported interval, which cannot see whether a server applied
    a newer config, and only warning, which leaves the gap open.
 
@@ -160,17 +160,20 @@ flowchart TD
   it lists every server whose exported transport config changed since the
   last deploy, since the change reaches a server only with its next
   `lim --type boot-update`.
-- [ ] The role keeps per server the sha256 and retry interval of every
-  transport config exported since the last one the server confirmed
-  through the watcher channel, as the sha256 of the exported file that the
-  boot unit of requirement 003 reports for its byte-for-byte copy; a server
-  that never confirmed keeps every exported config. Until the server
-  confirms its latest config, its windows use minutes and a grace period
-  longer than the retry interval of each kept config, so an initramfs that
-  still retries at an old, longer interval neither misses a window between
-  two attempts nor loses its retry after a served request. A confirmation
-  drops the confirmed config and every older one and keeps the newer ones;
-  a sha256 that matches no kept config raises an alarm and changes nothing.
+- [ ] The role keeps per server an ordered list of the transport configs it
+  exported, each with its sha256 and retry interval: the server's active
+  entry, which is the one it last confirmed through the watcher channel
+  with the sha256 that the boot unit of requirement 003 reports, and every
+  entry exported after it; a server that never confirmed keeps every
+  export, with no active entry. A confirmation matches the newest entry
+  with that sha256, makes it the active entry and drops every entry before
+  it; a sha256 that matches no kept entry raises an alarm and changes
+  nothing. Each window of the server uses as minutes and as grace period
+  the larger of the configured value and twice the longest retry interval
+  of all kept entries, the active one included, so an initramfs that
+  retries at any interval it may still run neither misses a window between
+  two attempts nor loses its retry after a served request. Once the latest
+  export is the active entry, the configured values apply again.
 - [ ] Tang keys, the WireGuard private key and the Tor client keys exist on
   disk only as `systemd-creds` files: after the deploy the role's key
   directories hold only `.cred` files, and Tang reads its keys through
@@ -245,9 +248,11 @@ flowchart TD
 - Unit
   - [ ] The window decision table, the rate limit, the close after the
     grace period of the first served recovery request, also past the window
-    minutes, the minutes and grace period kept above every unconfirmed
-    config's retry interval, a confirmation that drops the confirmed and
-    older configs and lowers both again, an unknown confirmation sha256
+    minutes, minutes and grace period raised to twice the longest retry
+    interval of the active and every later entry, a confirmation that
+    makes the newest entry with its sha256 active, drops the entries before
+    it and lowers both once the latest export is active, a revert export
+    with a repeated sha256, an unknown confirmation sha256
     that raises an alarm and changes nothing, a confirmation through any
     route but the server's own watcher key refused, and the immediate close
     of an open window on a tamper report or lost flag, and a failed-update
