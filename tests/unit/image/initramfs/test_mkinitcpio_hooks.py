@@ -97,7 +97,38 @@ def test_empty_preset_config_falls_back_to_default_sources(tmp_path):
     assert MkinitcpioBackend().tor_boot_enabled(tmp_path) is True
 
 
-@pytest.mark.parametrize("mutation", ["HOOKS+=(tor)", "HOOKS[2]=tor", "unset HOOKS"])
+def test_drop_in_name_with_a_carriage_return_is_read(tmp_path):
+    _write(tmp_path, "etc/mkinitcpio.conf", PLAIN)
+    _write(tmp_path, "etc/mkinitcpio.conf.d/50-tor\r.conf", TOR)
+
+    assert MkinitcpioBackend().tor_boot_enabled(tmp_path) is True
+
+
+@pytest.mark.parametrize("config", ["/boot/custom.conf", "/boot/firmware/custom.conf"])
+def test_preset_config_on_the_boot_partition_is_refused(tmp_path, config):
+    _write(tmp_path, "etc/mkinitcpio.conf", PLAIN)
+    custom = _write(tmp_path, config.lstrip("/"), TOR)
+    _write(tmp_path, "etc/mkinitcpio.d/linux.preset", f"PRESETS=(default)\nALL_config='{config}'\n")
+    backend = MkinitcpioBackend()
+
+    for action in (backend.tor_boot_enabled, lambda root: backend.enable_tor_boot(root, root)):
+        with pytest.raises(LimError, match="boot partition"):
+            action(tmp_path)
+    assert _contents(custom) == [TOR]
+
+
+@pytest.mark.parametrize(
+    "mutation",
+    [
+        "HOOKS+=(tor)",
+        "HOOKS[2]=tor",
+        "unset HOOKS",
+        "unset -v -- HOOKS",
+        "declare -a HOOKS=(base tor dropbear)",
+        "readonly HOOKS=(base tor dropbear)",
+        "export HOOKS",
+    ],
+)
 def test_hooks_mutation_is_refused_naming_the_line(tmp_path, mutation):
     main = _write(tmp_path, "etc/mkinitcpio.conf", TOR)
     dropin = _write(tmp_path, "etc/mkinitcpio.conf.d/50-tor.conf", f"{PLAIN}{mutation}\n")

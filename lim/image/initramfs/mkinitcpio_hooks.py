@@ -1,3 +1,4 @@
+import os
 import re
 import shlex
 import subprocess
@@ -13,7 +14,11 @@ _ACTIVE_HOOKS = re.compile(r"^[ \t]*HOOKS=\(([^)]*)\)", re.MULTILINE)
 _CONTINUATION = re.compile(r"^([^#\n]*)\\\n", re.MULTILINE)
 _PRESET_NAMES = re.compile(r"^[ \t]*PRESETS=\(([^)]*)\)", re.MULTILINE)
 _PRESET_CONFIG = re.compile(r"^[ \t]*(\w+)_config=(.*)$", re.MULTILINE)
-_HOOKS_MUTATION = re.compile(r"^[ \t]*(HOOKS\+=|HOOKS\[|unset[ \t]+HOOKS\b)", re.MULTILINE)
+_HOOKS_MUTATION = re.compile(
+    r"^[ \t]*((?:declare|typeset|local|readonly|export|unset)\b[^\n#]*\bHOOKS\b"
+    r"|HOOKS\+=|HOOKS\[)",
+    re.MULTILINE,
+)
 
 HooksMatch = tuple[Path, re.Match[str]]
 
@@ -36,14 +41,13 @@ def _version_sorted(directory: Path, names: list[str]) -> list[Path]:
     try:
         result = subprocess.run(
             ["sort", "-zV"],
-            input="".join(f"{name}\0" for name in names),
-            text=True,
+            input=b"".join(os.fsencode(name) + b"\0" for name in names),
             capture_output=True,
             check=True,
         )
     except (OSError, subprocess.CalledProcessError) as exc:
         raise LimError(f"Cannot version-sort {directory} with sort -zV: {exc}") from exc
-    return [directory / name for name in result.stdout.split("\0") if name]
+    return [directory / os.fsdecode(name) for name in result.stdout.split(b"\0") if name]
 
 
 def _sorted_files(root: Path, directory: Path, pattern: str) -> list[Path]:
@@ -67,6 +71,11 @@ def _image_config(root: Path, preset: Path, value: str) -> Path:
     words = _shell_words(preset, value)
     if len(words) != 1 or not words[0].startswith("/") or ".." in Path(words[0]).parts:
         raise LimError(f"Cannot use the config path {value.strip()!r} in {preset}.")
+    if Path(words[0]).parts[1:2] == ("boot",):
+        raise LimError(
+            f"{preset} reads its mkinitcpio config from {words[0]} on the boot partition; "
+            "lim only updates mkinitcpio configs on the root filesystem."
+        )
     return root / words[0].lstrip("/")
 
 
