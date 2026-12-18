@@ -1,6 +1,9 @@
 import json
+from pathlib import Path
 
 import pytest
+
+from lim.core import runner
 
 WG_TEXT = (
     "[Interface]\n"
@@ -50,6 +53,23 @@ def write_config(tmp_path):
         return path
 
     return write
+
+
+@pytest.fixture
+def local_install(monkeypatch):
+    calls = []
+
+    def run(cmd, **options):
+        assert cmd[:3] == ["install", "-D", "-m"]
+        assert options["sudo"] is True
+        mode, source, target = cmd[3], Path(cmd[4]), Path(cmd[5])
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(source.read_bytes())
+        target.chmod(int(mode, 8))
+        calls.append(target)
+
+    monkeypatch.setattr(runner, "run", run)
+    return calls
 
 
 @pytest.fixture

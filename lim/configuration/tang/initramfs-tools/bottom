@@ -1,0 +1,13 @@
+#!/bin/sh
+PREREQ=""
+prereqs() { echo "$PREREQ"; }
+case "$1" in
+    prereqs) prereqs; exit 0 ;;
+esac
+
+# shellcheck source=/dev/null
+. /etc/lim/tang-transport.sh
+
+lim_tang_transport_digest
+lim_tang_transport_down
+exit 0

@@ -1,0 +1,40 @@
+#!/bin/sh
+PREREQ=""
+prereqs() { echo "$PREREQ"; }
+case "$1" in
+    prereqs) prereqs; exit 0 ;;
+esac
+
+# shellcheck source=/dev/null
+. /usr/share/initramfs-tools/hook-functions
+
+STAGING=/etc/lim/tang
+
+mkdir -p "${DESTDIR}/etc/lim"
+cp "${STAGING}/transport-config" "${DESTDIR}/etc/lim/transport-config"
+chmod 0600 "${DESTDIR}/etc/lim/transport-config"
+cp "${STAGING}/transport.sh" "${DESTDIR}/etc/lim/tang-transport.sh"
+copy_exec /usr/bin/sha256sum /usr/bin
+
+if [ -f "${STAGING}/wg0.conf" ]; then
+    manual_add_modules wireguard
+    copy_exec /usr/bin/wg /usr/bin
+    copy_exec "$(command -v ip)" /usr/bin
+    cp "${STAGING}/wg0.conf" "${DESTDIR}/etc/lim/wg0.conf"
+    chmod 0600 "${DESTDIR}/etc/lim/wg0.conf"
+fi
+
+if [ -f "${STAGING}/tor-client-torrc" ]; then
+    copy_exec /usr/bin/tor /usr/bin
+    for nss in /usr/lib/*/libnss_dns.so.2 /usr/lib/*/libnss_files.so.2 \
+               /lib/*/libnss_dns.so.2 /lib/*/libnss_files.so.2; do
+        [ -e "$nss" ] && copy_exec "$nss"
+    done
+    cp "${STAGING}/tor-client-torrc" "${DESTDIR}/etc/lim/tor-client-torrc"
+    cp "${STAGING}/proxy.env" "${DESTDIR}/etc/lim/proxy.env"
+    mkdir -p "${DESTDIR}/etc/lim/tor-auth"
+    cp "${STAGING}"/tor-auth/*.auth_private "${DESTDIR}/etc/lim/tor-auth/"
+    chmod 0700 "${DESTDIR}/etc/lim/tor-auth"
+    chmod 0600 "${DESTDIR}"/etc/lim/tor-auth/*.auth_private
+    date -u +%s > "${DESTDIR}/etc/lim/tor-clock-floor"
+fi

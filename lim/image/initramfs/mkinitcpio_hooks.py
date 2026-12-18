@@ -4,7 +4,7 @@ import shlex
 import subprocess
 from pathlib import Path
 
-from lim.core import fsutil
+from lim.core import fsutil, ui
 from lim.core.errors import LimError
 
 MKINITCPIO_CONF_PATH = "etc/mkinitcpio.conf"
@@ -33,6 +33,29 @@ def hook_names(array: re.Match[str], path: Path) -> list[str]:
         return shlex.split(_CONTINUATION.sub(r"\1", array.group(1)), comments=True)
     except ValueError as exc:
         raise LimError(f"Cannot parse the active HOOKS array in {path}: {exc}") from exc
+
+
+def active_hook(hooks: str, name: str) -> re.Match[str] | None:
+    token = re.compile(rf"(?<!\S)([\"']?){re.escape(name)}\1(?!\S)")
+    for match in token.finditer(hooks):
+        if "#" not in hooks[hooks.rfind("\n", 0, match.start()) + 1 : match.start()]:
+            return match
+    return None
+
+
+def insert_hook(root: Path, name: str, anchors: tuple[str, ...]) -> None:
+    sources, found = effective_hooks(root)
+    if found is None:
+        raise LimError(f"No active HOOKS array in {', '.join(map(str, sources))}.")
+    path, array = found
+    if name in hook_names(array, path):
+        return
+    matches = [active_hook(array.group(1), anchor) for anchor in anchors]
+    if matches[0] is None:
+        raise LimError(f"The active HOOKS array in {path} has no {anchors[0]} hook.")
+    ui.info(f"Adding the {name} hook to {path}...")
+    position = array.start(1) + min(match.start() for match in matches if match is not None)
+    path.write_text(f"{array.string[:position]}{name} {array.string[position:]}")
 
 
 def _version_sorted(directory: Path, names: list[str]) -> list[Path]:

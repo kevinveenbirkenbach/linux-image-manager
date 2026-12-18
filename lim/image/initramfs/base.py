@@ -1,10 +1,12 @@
+import tempfile
 from abc import ABC, abstractmethod
 from pathlib import Path
 
 from lim import packages
 from lim.core import runner, ui
-from lim.image.initramfs import keygen
+from lim.image.initramfs import keygen, transport
 from lim.image.plan import ImagePlan
+from lim.image.security.tang.config import TransportConfig
 from lim.image.session import ImageSession, install_packages, package_installed
 
 
@@ -56,6 +58,20 @@ class InitramfsBackend(ABC):
     @abstractmethod
     def unlock_command(self) -> str: ...
 
+    @abstractmethod
+    def tang_hook_files(self, root: Path) -> tuple[transport.Placement, ...]: ...
+
+    def enable_tang_transport(self, _root: Path) -> None:
+        return None
+
+    def install_tang_transport(
+        self, root: Path, transport_config: TransportConfig, config_path: Path
+    ) -> None:
+        with tempfile.TemporaryDirectory() as scratch:
+            data = transport.data_placements(root, transport_config, config_path, Path(scratch))
+            self.install_files((*self.tang_hook_files(root), *data))
+        self.enable_tang_transport(root)
+
     def shared_host_key_paths(self) -> tuple[str, ...]:
         return ()
 
@@ -86,10 +102,14 @@ class InitramfsBackend(ABC):
         return self.install_tor_files(root, self.tor_files(root))
 
     @staticmethod
-    def install_tor_files(root: Path, files: tuple[tuple[Path, Path, str], ...]) -> str:
+    def install_files(files: tuple[tuple[Path, Path, str], ...]) -> None:
         for source, target, mode in files:
             ui.info(f"Installing {target}...")
             runner.run(["install", "-D", "-m", mode, str(source), str(target)], sudo=True)
+
+    @staticmethod
+    def install_tor_files(root: Path, files: tuple[tuple[Path, Path, str], ...]) -> str:
+        InitramfsBackend.install_files(files)
         onion_address = keygen.generate_onion_keys(root)
         ui.success(f"Onion unlock address: {onion_address}")
         ui.info(f"Unlock later with: torsocks ssh root@{onion_address}")

@@ -1,16 +1,15 @@
-import re
 from pathlib import Path
 
 from lim import catalog, config
 from lim.core import fsutil, runner, ui
-from lim.core.errors import LimError
 from lim.image import session as image_session
-from lim.image.initramfs import keygen
+from lim.image.initramfs import keygen, transport
 from lim.image.initramfs.base import InitramfsBackend
 from lim.image.initramfs.mkinitcpio_hooks import (
     MKINITCPIO_CONF_PATH,
     effective_hooks,
     hook_names,
+    insert_hook,
 )
 from lim.image.plan import ImagePlan
 
@@ -19,14 +18,6 @@ MKINITCPIO_HOOKS_PREFIX = (
 )
 MKINITCPIO_HOOKS_SUFFIX = "filesystems fsck"
 DROPBEAR_KEY_TYPES = ("ecdsa", "rsa")
-_DROPBEAR_TOKEN = re.compile(r"(?<!\S)([\"']?)dropbear\1(?!\S)")
-
-
-def _active_dropbear(hooks: str) -> re.Match[str] | None:
-    for match in _DROPBEAR_TOKEN.finditer(hooks):
-        if "#" not in hooks[hooks.rfind("\n", 0, match.start()) + 1 : match.start()]:
-            return match
-    return None
 
 
 class MkinitcpioBackend(InitramfsBackend):
@@ -62,18 +53,21 @@ class MkinitcpioBackend(InitramfsBackend):
         return () if found is None else (str(found[0].relative_to(root)),)
 
     def enable_tor_boot(self, root: Path, _boot: Path) -> None:
-        sources, found = effective_hooks(root)
-        if found is None:
-            raise LimError(f"No active HOOKS array in {', '.join(map(str, sources))}.")
-        path, array = found
-        if "tor" in hook_names(array, path):
-            return
-        dropbear = _active_dropbear(array.group(1))
-        if dropbear is None:
-            raise LimError(f"The active HOOKS array in {path} has no dropbear hook.")
-        ui.info(f"Adding the tor hook to {path}...")
-        position = array.start(1) + dropbear.start()
-        path.write_text(f"{array.string[:position]}tor {array.string[position:]}")
+        insert_hook(root, "tor", ("dropbear",))
+
+    def tang_hook_files(self, root: Path) -> tuple[transport.Placement, ...]:
+        source_dir = transport.TANG_SOURCE_DIR / "initcpio"
+        return (
+            (
+                source_dir / "install",
+                root / "etc/initcpio/install" / transport.TRANSPORT_HOOK,
+                "0644",
+            ),
+            (source_dir / "hook", root / "etc/initcpio/hooks" / transport.TRANSPORT_HOOK, "0644"),
+        )
+
+    def enable_tang_transport(self, root: Path) -> None:
+        insert_hook(root, transport.TRANSPORT_HOOK, ("dropbear", "clevis"))
 
     def rebuild_initramfs(self, root: Path) -> None:
         ui.info("Rebuilding mkinitcpio...")
