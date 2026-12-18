@@ -1,0 +1,117 @@
+import re
+import shlex
+from pathlib import Path
+
+from lim.core import fsutil
+from lim.core.errors import LimError
+
+MKINITCPIO_CONF_PATH = "etc/mkinitcpio.conf"
+MKINITCPIO_DROPIN_DIR = "etc/mkinitcpio.conf.d"
+MKINITCPIO_PRESET_DIR = "etc/mkinitcpio.d"
+_ACTIVE_HOOKS = re.compile(r"^[ \t]*HOOKS=\(([^)]*)\)", re.MULTILINE)
+_CONTINUATION = re.compile(r"^([^#\n]*)\\\n", re.MULTILINE)
+_PRESET_NAMES = re.compile(r"^[ \t]*PRESETS=\(([^)]*)\)", re.MULTILINE)
+_PRESET_CONFIG = re.compile(r"^[ \t]*(\w+)_config=(.*)$", re.MULTILINE)
+_DIGITS = re.compile(r"(\d+)")
+
+HooksMatch = tuple[Path, re.Match[str]]
+
+
+def _last_active_hooks(text: str) -> re.Match[str] | None:
+    hooks = list(_ACTIVE_HOOKS.finditer(text))
+    return hooks[-1] if hooks else None
+
+
+def hook_names(array: re.Match[str], path: Path) -> list[str]:
+    try:
+        return shlex.split(_CONTINUATION.sub(r"\1", array.group(1)), comments=True)
+    except ValueError as exc:
+        raise LimError(f"Cannot parse the active HOOKS array in {path}: {exc}") from exc
+
+
+def _version_key(path: Path) -> list[str | int]:
+    return [int(part) if part.isdigit() else part for part in _DIGITS.split(path.name)]
+
+
+def _sorted_files(root: Path, directory: Path, pattern: str) -> list[Path]:
+    fsutil.refuse_symlinks(root, directory)
+    if not directory.is_dir():
+        return []
+    return sorted(directory.glob(pattern), key=_version_key)
+
+
+def _shell_words(path: Path, value: str) -> list[str]:
+    try:
+        words = shlex.split(value, comments=True)
+    except ValueError as exc:
+        raise LimError(f"Cannot parse {value.strip()!r} in {path}: {exc}") from exc
+    if any("$" in word or "`" in word for word in words):
+        raise LimError(f"Cannot resolve the shell expansion in {value.strip()!r} in {path}.")
+    return words
+
+
+def _image_config(root: Path, preset: Path, value: str) -> Path:
+    words = _shell_words(preset, value)
+    if len(words) != 1 or not words[0].startswith("/") or ".." in Path(words[0]).parts:
+        raise LimError(f"Cannot use the config path {value.strip()!r} in {preset}.")
+    return root / words[0].lstrip("/")
+
+
+def _preset_configs(root: Path, preset: Path) -> list[tuple[str, Path | None]]:
+    fsutil.refuse_symlinks(root, preset)
+    if not preset.is_file():
+        return []
+    text = preset.read_text()
+    names = list(_PRESET_NAMES.finditer(text))
+    if not names:
+        return []
+    configs = {match.group(1): match.group(2) for match in _PRESET_CONFIG.finditer(text)}
+    builds = []
+    for name in _shell_words(preset, names[-1].group(1)):
+        keys = [key for key in (name, "ALL") if key in configs]
+        config_path = _image_config(root, preset, configs[keys[0]]) if keys else None
+        builds.append((name, config_path))
+    return builds
+
+
+def _last_hooks_in(root: Path, sources: list[Path]) -> HooksMatch | None:
+    found = None
+    for path in sources:
+        fsutil.refuse_symlinks(root, path)
+        if path.is_file():
+            array = _last_active_hooks(path.read_text())
+            if array is not None:
+                found = (path, array)
+    return found
+
+
+def _refuse_disagreement(resolved: dict[str, tuple[list[Path], HooksMatch | None]]) -> None:
+    if len({None if found is None else found[0] for _, found in resolved.values()}) <= 1:
+        return
+    details = "; ".join(
+        f"{label}: {found[0]}"
+        if found
+        else f"{label}: no active HOOKS in {', '.join(map(str, sources))}"
+        for label, (sources, found) in resolved.items()
+    )
+    raise LimError(f"The mkinitcpio presets disagree on the effective HOOKS array: {details}.")
+
+
+def effective_hooks(root: Path) -> tuple[list[Path], HooksMatch | None]:
+    builds = [
+        (f"{preset} ({name})", config_path)
+        for preset in _sorted_files(root, root / MKINITCPIO_PRESET_DIR, "*.preset")
+        for name, config_path in _preset_configs(root, preset)
+    ]
+    default_sources = [
+        root / MKINITCPIO_CONF_PATH,
+        *_sorted_files(root, root / MKINITCPIO_DROPIN_DIR, "*.conf"),
+    ]
+    if not builds:
+        return default_sources, _last_hooks_in(root, default_sources)
+    resolved = {}
+    for label, config_path in builds:
+        sources = default_sources if config_path is None else [config_path]
+        resolved[label] = (sources, _last_hooks_in(root, sources))
+    _refuse_disagreement(resolved)
+    return next(iter(resolved.values()))
