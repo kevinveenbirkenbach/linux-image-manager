@@ -5,7 +5,7 @@ from lim import packages
 from lim.core import runner, ui
 from lim.image.initramfs import keygen
 from lim.image.plan import ImagePlan
-from lim.image.session import ImageSession, install_packages
+from lim.image.session import ImageSession, install_packages, package_installed
 
 
 class InitramfsBackend(ABC):
@@ -56,11 +56,30 @@ class InitramfsBackend(ABC):
     @abstractmethod
     def unlock_command(self) -> str: ...
 
+    def shared_host_key_paths(self) -> tuple[str, ...]:
+        return ()
+
+    def tor_files_installed(self, root: Path) -> bool:
+        return any(target.exists() for _, target, _ in self.tor_files(root))
+
+    def tor_boot_enabled(self, root: Path) -> bool:
+        return self.tor_files_installed(root)
+
+    def missing_tor_packages(self, distribution: str, root: Path) -> list[str]:
+        return [
+            name
+            for name in packages.get_packages(self.tor_package_collection())
+            if not package_installed(distribution, root, name)
+        ]
+
+    @staticmethod
+    def install_tor_packages(distribution: str, root: Path, names: list[str]) -> None:
+        if names:
+            install_packages(distribution, root, " ".join(names))
+
     def install_tor_unlock(self, distribution: str, root: Path) -> str:
         ui.info("Setting up remote unlock via Tor onion service...")
-        install_packages(
-            distribution, root, " ".join(packages.get_packages(self.tor_package_collection()))
-        )
+        self.install_tor_packages(distribution, root, self.missing_tor_packages(distribution, root))
         return self.install_tor_files(root, self.tor_files(root))
 
     @staticmethod

@@ -1,3 +1,4 @@
+import hashlib
 import io
 import sys
 
@@ -67,25 +68,74 @@ def test_lim_error_exits_with_code_1(monkeypatch):
     assert excinfo.value.code == 1
 
 
-def test_catalog_option_selects_the_alternative_catalog(monkeypatch, tmp_path):
+@pytest.fixture
+def empty_catalog(monkeypatch, tmp_path):
     path = tmp_path / "catalog.yml"
     path.write_text("arch_rpi_images: {}\n")
     monkeypatch.setitem(catalog._SOURCE, "catalog", catalog._SOURCE["catalog"])
+    return path
+
+
+@pytest.fixture
+def seen_catalogs(monkeypatch):
     seen = []
     monkeypatch.setitem(
         cli.COMMANDS,
         "lock",
         Command(lambda: seen.append(catalog.arch_rpi_images()), "d", needs_root=False),
     )
-    cli.main(["--type", "lock", "--auto-confirm", "--catalog", str(path)])
-    assert seen == [{}]
+    return seen
+
+
+def test_catalog_option_selects_the_pinned_alternative_catalog(empty_catalog, seen_catalogs):
+    digest = hashlib.sha256(empty_catalog.read_bytes()).hexdigest()
+    cli.main(
+        [
+            "--type",
+            "lock",
+            "--auto-confirm",
+            "--catalog",
+            str(empty_catalog),
+            "--catalog-sha256",
+            digest,
+        ]
+    )
+    assert seen_catalogs == [{}]
+
+
+@pytest.mark.parametrize("pin", [[], ["--catalog-sha256", "0" * 64]])
+def test_unpinned_or_mismatching_catalog_exits_before_the_command(
+    empty_catalog, seen_catalogs, pin
+):
+    with pytest.raises(SystemExit) as excinfo:
+        cli.main(["--type", "lock", "--auto-confirm", "--catalog", str(empty_catalog), *pin])
+    assert excinfo.value.code == 1
+    assert seen_catalogs == []
+    assert catalog.arch_rpi_images()
+
+
+def test_catalog_pin_without_catalog_exits_before_the_command(seen_catalogs):
+    with pytest.raises(SystemExit) as excinfo:
+        cli.main(["--type", "lock", "--auto-confirm", "--catalog-sha256", "0" * 64])
+    assert excinfo.value.code == 1
+    assert seen_catalogs == []
 
 
 def test_missing_catalog_exits_with_code_1(monkeypatch, tmp_path):
     monkeypatch.setitem(catalog._SOURCE, "catalog", catalog._SOURCE["catalog"])
     monkeypatch.setitem(cli.COMMANDS, "lock", Command(lambda: None, "d", needs_root=False))
     with pytest.raises(SystemExit) as excinfo:
-        cli.main(["--type", "lock", "--auto-confirm", "--catalog", str(tmp_path / "none.yml")])
+        cli.main(
+            [
+                "--type",
+                "lock",
+                "--auto-confirm",
+                "--catalog",
+                str(tmp_path / "none.yml"),
+                "--catalog-sha256",
+                "0" * 64,
+            ]
+        )
     assert excinfo.value.code == 1
 
 
@@ -118,8 +168,18 @@ def test_boot_update_receives_its_options(monkeypatch, tmp_path):
             replace_authorized_keys=False,
             rotate_onion=False,
             rotate_host_keys=False,
+            rotate_system_host_keys=False,
+            unlock_target=None,
         )
     ]
+
+
+def test_boot_update_passes_the_cutover_and_target_flags(monkeypatch):
+    seen = []
+    monkeypatch.setitem(cli.COMMANDS, "boot-update", Command(seen.append, "d", needs_root=False))
+    argv = ["--rotate-host-keys", "--rotate-system-host-keys", "--unlock-target", "pi"]
+    cli.main(["--type", "boot-update", "--auto-confirm", *argv])
+    assert (seen[0].rotate_system_host_keys, seen[0].unlock_target) == (True, "pi")
 
 
 def test_boot_update_flags_need_the_boot_update_type(monkeypatch):

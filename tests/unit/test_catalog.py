@@ -1,13 +1,21 @@
+import hashlib
+
 import pytest
 import yaml
 
 from lim import catalog
 from lim.core.errors import LimError
+from lim.image import crossarch
 from lim.image.acquire import choosers, verify
 from lim.image.plan import ImagePlan
 
 MIRROR = "http://127.0.0.1:8080/"
 KEYSERVER = "hkp://127.0.0.1:8081"
+RASPBERRY_PI_PICKS = [
+    *[(choosers.choose_raspios, (variant,)) for variant in catalog.raspios_images()],
+    *[(choosers.choose_retropie, (version,)) for version in catalog.retropie_images()],
+    (choosers.choose_manjaro, ("gnome", "raspberrypi")),
+]
 
 
 @pytest.fixture
@@ -20,8 +28,35 @@ def alternative_catalog(tmp_path, monkeypatch):
     }
     path = tmp_path / "catalog.yml"
     path.write_text(yaml.safe_dump(entries))
-    catalog.use_catalog(path)
+    catalog.use_catalog(path, _sha256(path))
     return path
+
+
+def _sha256(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def test_alternative_catalog_with_another_digest_is_refused(tmp_path, monkeypatch):
+    monkeypatch.setitem(catalog._SOURCE, "catalog", catalog._SOURCE["catalog"])
+    bundled = catalog._load()
+    path = tmp_path / "catalog.yml"
+    path.write_text(yaml.safe_dump({**bundled, "keyserver": KEYSERVER}))
+    with pytest.raises(LimError, match="not the pinned"):
+        catalog.use_catalog(path, "0" * 64)
+    assert catalog._load() is bundled
+
+
+def test_uppercase_pin_selects_the_alternative_catalog(tmp_path, monkeypatch):
+    monkeypatch.setitem(catalog._SOURCE, "catalog", catalog._SOURCE["catalog"])
+    path = tmp_path / "catalog.yml"
+    path.write_text(yaml.safe_dump({"arch_rpi_images": {}}))
+    catalog.use_catalog(path, _sha256(path).upper())
+    assert catalog.arch_rpi_images() == {}
+
+
+def test_catalog_swapped_after_the_digest_check_stays_unused(alternative_catalog):
+    alternative_catalog.write_text(yaml.safe_dump({"arch_rpi_images": {}}))
+    assert list(catalog.arch_rpi_images()) == ["4"]
 
 
 @pytest.mark.usefixtures("alternative_catalog")
@@ -59,9 +94,29 @@ def test_bundled_catalog_keeps_the_built_in_sources(answers):
 
 def test_missing_alternative_catalog_is_refused(tmp_path, monkeypatch):
     monkeypatch.setitem(catalog._SOURCE, "catalog", catalog._SOURCE["catalog"])
+    bundled = catalog._load()
     with pytest.raises(LimError, match="does not exist"):
-        catalog.use_catalog(tmp_path / "missing.yml")
-    assert catalog._SOURCE["catalog"] == catalog.CATALOG_PATH
+        catalog.use_catalog(tmp_path / "missing.yml", "0" * 64)
+    assert catalog._load() is bundled
+
+
+@pytest.mark.parametrize(
+    ("content", "reason"),
+    [
+        (b"", "not a YAML mapping"),
+        (b"- arch_rpi_images\n- raspios_images\n", "not a YAML mapping"),
+        (b"just a scalar\n", "not a YAML mapping"),
+        (b"arch_rpi_images: [unclosed\n", "cannot be parsed as YAML"),
+    ],
+)
+def test_pinned_catalog_that_is_no_mapping_is_refused(tmp_path, monkeypatch, content, reason):
+    monkeypatch.setitem(catalog._SOURCE, "catalog", catalog._SOURCE["catalog"])
+    bundled = catalog._load()
+    path = tmp_path / "catalog.yml"
+    path.write_bytes(content)
+    with pytest.raises(LimError, match=reason):
+        catalog.use_catalog(path, _sha256(path))
+    assert catalog._load() is bundled
 
 
 def test_catalog_contains_all_sections():
@@ -115,6 +170,42 @@ class TestCatalogAndChooser:
         entry = catalog.raspios_images()["lite64"]
         assert plan.source_url == entry["source_url"]
         assert plan.image_name == entry["image"]
+
+    @pytest.mark.parametrize(("chooser", "picks"), RASPBERRY_PI_PICKS)
+    def test_every_raspberry_pi_pick_names_one_qemu_handler(self, answers, chooser, picks):
+        answers(*picks)
+        plan = ImagePlan()
+        chooser(plan)
+        assert plan.architecture in crossarch._HANDLERS
+
+    @pytest.mark.parametrize(
+        ("chooser", "picks"),
+        [(choosers.choose_retropie, ("1",)), (choosers.choose_raspios, ("lite32",))],
+    )
+    def test_armv6_host_builds_the_armv6_images_natively(
+        self, answers, monkeypatch, chooser, picks
+    ):
+        monkeypatch.setattr(crossarch.platform, "machine", lambda: "armv6l")
+        answers(*picks)
+        plan = ImagePlan()
+        chooser(plan)
+        assert crossarch.runs_natively(plan.architecture)
+
+    @pytest.mark.parametrize("variant", list(catalog.raspios_images()))
+    def test_raspios_pick_needs_no_verification_waiver(self, answers, variant):
+        answers(variant)
+        plan = ImagePlan(distribution="raspios")
+        choosers.choose_raspios(plan)
+        verify.confirm_unverified(plan)
+        assert plan.verification_waived is False
+
+    def test_raspios_download_with_another_digest_is_refused(self, answers, tmp_path):
+        answers("lite64")
+        plan = ImagePlan(distribution="raspios", image_folder=tmp_path)
+        choosers.choose_raspios(plan)
+        plan.image_path.write_bytes(b"not the published image")
+        with pytest.raises(LimError, match="does not match its pinned sha256"):
+            verify.verify_image(plan)
 
     def test_unknown_variant_raises(self, answers):
         answers("lite999")

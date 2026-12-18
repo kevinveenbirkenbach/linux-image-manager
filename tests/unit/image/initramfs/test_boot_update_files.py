@@ -4,7 +4,7 @@ from lim.core.errors import LimError
 from lim.image import crossarch
 from lim.image.initramfs import detect_backend
 from lim.image.initramfs.initramfs_tools import InitramfsToolsBackend
-from lim.image.initramfs.mkinitcpio import MkinitcpioBackend
+from lim.image.initramfs.mkinitcpio import DROPBEAR_KEY_TYPES, MkinitcpioBackend
 from lim.image.initramfs.update import files
 from lim.image.initramfs.update.options import BootUpdateOptions
 
@@ -20,6 +20,8 @@ def _options(*keys, replace=False, add_tor=False):
         replace_authorized_keys=replace,
         rotate_onion=False,
         rotate_host_keys=False,
+        rotate_system_host_keys=False,
+        unlock_target=None,
     )
 
 
@@ -178,6 +180,34 @@ class TestBackendBootSteps:
         MkinitcpioBackend().enable_tor_boot(tmp_path, tmp_path)
         assert conf.read_text().splitlines()[1] == "HOOKS=(netconf\ttor dropbear)"
 
+    def test_mkinitcpio_reads_quoted_hooks_and_skips_commented_ones(self, tmp_path):
+        (tmp_path / "etc").mkdir()
+        conf = tmp_path / "etc/mkinitcpio.conf"
+        conf.write_text('HOOKS=(base "tor" dropbear)\n')
+        assert MkinitcpioBackend().tor_boot_enabled(tmp_path) is True
+        conf.write_text("HOOKS=(base\n# tor\ndropbear)\n")
+        assert MkinitcpioBackend().tor_boot_enabled(tmp_path) is False
+
+    @pytest.mark.parametrize(
+        ("hooks", "enabled"),
+        [
+            ("HOOKS=(base \\\ntor dropbear)\n", True),
+            ("HOOKS=(base # old \\\ntor dropbear)\n", True),
+            ("HOOKS=(base \\\n# tor\ndropbear)\n", False),
+        ],
+    )
+    def test_mkinitcpio_joins_continued_hook_lines_like_bash(self, tmp_path, hooks, enabled):
+        (tmp_path / "etc").mkdir()
+        (tmp_path / "etc/mkinitcpio.conf").write_text(hooks)
+        assert MkinitcpioBackend().tor_boot_enabled(tmp_path) is enabled
+
+    def test_mkinitcpio_adds_tor_before_the_active_dropbear_hook(self, tmp_path):
+        (tmp_path / "etc").mkdir()
+        conf = tmp_path / "etc/mkinitcpio.conf"
+        conf.write_text('HOOKS=(base\n# dropbear\n"dropbear")\n')
+        MkinitcpioBackend().enable_tor_boot(tmp_path, tmp_path)
+        assert conf.read_text() == 'HOOKS=(base\n# dropbear\ntor "dropbear")\n'
+
     def test_mkinitcpio_without_a_dropbear_hook_is_refused(self, tmp_path):
         (tmp_path / "etc").mkdir()
         (tmp_path / "etc/mkinitcpio.conf").write_text("HOOKS=(base udev filesystems)\n")
@@ -195,10 +225,11 @@ class TestBackendBootSteps:
         with pytest.raises(LimError, match="No dropbear initramfs key directory"):
             InitramfsToolsBackend().rotate_host_keys(tmp_path)
 
-    def test_mkinitcpio_rotation_replaces_the_openssh_keys(self, tmp_path, fake_runner):
+    def test_mkinitcpio_rotation_regenerates_only_the_declared_keys(self, tmp_path, fake_runner):
         (tmp_path / "etc/ssh").mkdir(parents=True)
         (tmp_path / "etc/ssh/ssh_host_rsa_key").write_bytes(b"old")
         (tmp_path / "etc/ssh/ssh_host_rsa_key.pub").write_bytes(b"old")
         MkinitcpioBackend().rotate_host_keys(tmp_path)
         assert list((tmp_path / "etc/ssh").iterdir()) == []
-        assert len(fake_runner.find("chroot", "ssh-keygen", "-A")) == 1
+        generated = [cmd[cmd.index("-t") + 1] for cmd in fake_runner.find("chroot", "ssh-keygen")]
+        assert generated == list(DROPBEAR_KEY_TYPES)

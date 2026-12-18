@@ -1,8 +1,11 @@
 import os
+import pwd
+import stat
 
 import pytest
 
 from lim import cli
+from lim.core import statefile
 from lim.core.errors import LimError
 from lim.image.security import hostkeys, unlock
 
@@ -68,6 +71,64 @@ class TestRecords:
             unlock, "records_dir", lambda home=None: tmp_path / unlock.RECORDS_SUBPATH
         )
         assert unlock._load_records() == [("myhost", record)]
+
+    def test_a_record_name_near_the_file_name_limit_is_saved(self, tmp_path):
+        name = "h" * 245
+        unlock.save_record(tmp_path, os.getuid(), os.getgid(), name, {"target": "x.onion"})
+        saved = tmp_path / unlock.RECORDS_SUBPATH / f"{name}.json"
+        assert unlock.read_record(saved) == {"target": "x.onion"}
+        assert [path.name for path in saved.parent.iterdir()] == [saved.name]
+
+    def test_the_record_and_then_its_directory_are_synced(self, tmp_path, monkeypatch):
+        synced = []
+        sync = os.fsync
+
+        def recording_fsync(descriptor):
+            synced.append(stat.S_ISDIR(os.fstat(descriptor).st_mode))
+            sync(descriptor)
+
+        monkeypatch.setattr(os, "fsync", recording_fsync)
+        unlock.save_record(tmp_path, os.getuid(), os.getgid(), "myhost", {"target": "x.onion"})
+        assert synced == [False, True]
+
+
+class TestOwnerIdentity:
+    def test_a_root_run_writes_as_the_owner_and_restores_root(self, tmp_path, monkeypatch):
+        euid, calls = [0], []
+
+        def seteuid(uid):
+            calls.append(("euid", uid))
+            euid[0] = uid
+
+        def failing_save(*_args):
+            calls.append(("save", euid[0]))
+            raise RuntimeError
+
+        fakes = {
+            "geteuid": lambda: euid[0],
+            "getegid": lambda: 0,
+            "getgroups": lambda: [0],
+            "getgrouplist": lambda _name, gid: [gid, 77],
+            "fchown": lambda *_args: None,
+            "setgroups": lambda ids: calls.append(("groups", ids)),
+            "setegid": lambda gid: calls.append(("egid", gid)),
+            "seteuid": seteuid,
+        }
+        for name, fake in fakes.items():
+            monkeypatch.setattr(statefile.os, name, fake)
+        monkeypatch.setattr(unlock, "save_record", failing_save)
+        owner = pwd.struct_passwd(("op", "x", 4242, 4343, "", str(tmp_path), "/bin/sh"))
+        with pytest.raises(RuntimeError):
+            unlock.store_and_pin(owner, "pi", {"luks_uuid": "u"}, [])
+        assert calls == [
+            ("groups", [4343, 77]),
+            ("egid", 4343),
+            ("euid", 4242),
+            ("save", 4242),
+            ("euid", 0),
+            ("egid", 0),
+            ("groups", [0]),
+        ]
 
 
 class TestCliRegistration:

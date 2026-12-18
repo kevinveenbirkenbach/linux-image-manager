@@ -1,3 +1,5 @@
+from types import SimpleNamespace
+
 import pytest
 
 from lim import cli
@@ -8,6 +10,7 @@ from lim.image.acquire import transfer
 from lim.image.initramfs.initramfs_tools import InitramfsToolsBackend
 from lim.image.plan import ImagePlan
 from lim.image.session import ImageSession
+from tests.unit.image.wizard.wizard_stubs import stub_image_steps
 
 
 def _session(tmp_path):
@@ -199,15 +202,12 @@ class TestWizardSteps:
         assert wizard._select_target().name == "sda"
 
 
-def test_path_like_hostname_is_refused_at_its_prompt(answers, monkeypatch):
-    monkeypatch.setattr(wizard, "_intro", lambda: None)
+def test_path_like_hostname_is_refused_at_its_prompt(tmp_path, answers, monkeypatch):
     monkeypatch.setattr(wizard.ui, "confirm", lambda _question: True)
-    monkeypatch.setattr(wizard.choosers, "choose_linux_image", lambda _plan: None)
-    monkeypatch.setattr(wizard.verify, "confirm_unverified", lambda _plan: None)
-    monkeypatch.setattr(wizard, "_select_target", lambda: Device("sda"))
+    stub_image_steps(monkeypatch, lambda _plan: None, SimpleNamespace(pw_dir=str(tmp_path)))
     answers("../x")
     with pytest.raises(LimError, match="no valid hostname"):
-        wizard._collect(ImagePlan(distribution="raspios"))
+        wizard._collect(ImagePlan(distribution="raspios"), auto_confirm=False)
 
 
 class TestCliRegistration:

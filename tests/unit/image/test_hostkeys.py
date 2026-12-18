@@ -1,5 +1,10 @@
+import contextlib
+import json
 import os
 import pwd
+import shlex
+import threading
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
@@ -59,22 +64,104 @@ class TestPin:
         assert known_hosts.stat().st_mode & 0o777 == 0o600
         assert ssh_config.stat().st_mode & 0o777 == 0o600
 
-    def _wizard_record(self, tmp_path, monkeypatch):
+    def test_a_linked_ssh_config_stays_linked(self, tmp_path):
+        dotfile = tmp_path / "dotfiles" / "ssh_config"
+        dotfile.parent.mkdir()
+        dotfile.write_text("Host other\n")
+        ssh_config = tmp_path / hostkeys.SSH_CONFIG_SUBPATH
+        ssh_config.parent.mkdir()
+        ssh_config.symlink_to(dotfile)
+        hostkeys.pin(_owner(tmp_path), "pi", "x.onion", "", [ECDSA])
+        assert ssh_config.is_symlink()
+        assert "Host other\n" in dotfile.read_text()
+        assert "Host boot.pi\n" in dotfile.read_text()
+
+    def test_a_linked_lock_folder_is_refused_and_left_alone(self, tmp_path):
+        elsewhere = tmp_path / "elsewhere"
+        elsewhere.mkdir()
+        lock_folder = (tmp_path / "home" / hostkeys.LOCK_SUBPATH).parent
+        lock_folder.parent.mkdir(parents=True)
+        lock_folder.symlink_to(elsewhere)
+        with pytest.raises(NotADirectoryError), hostkeys.trust_lock(_owner(tmp_path / "home")):
+            pass
+        assert list(elsewhere.iterdir()) == []
+
+    def test_concurrent_pins_under_one_account_keep_both_aliases(self, tmp_path, monkeypatch):
+        both_read = threading.Barrier(2, timeout=1)
+        replace = hostkeys.replace_known_hosts
+
+        def replace_after_both_read(text, alias, public_keys):
+            with contextlib.suppress(threading.BrokenBarrierError):
+                both_read.wait()
+            return replace(text, alias, public_keys)
+
+        monkeypatch.setattr(hostkeys, "replace_known_hosts", replace_after_both_read)
+        owner = _owner(tmp_path)
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            pins = [pool.submit(hostkeys.pin, owner, name, "x.onion", "", [ECDSA]) for name in "ab"]
+            aliases = {future.result() for future in pins}
+        known_hosts = tmp_path / hostkeys.KNOWN_HOSTS_SUBPATH
+        ssh_config = (tmp_path / hostkeys.SSH_CONFIG_SUBPATH).read_text()
+        assert {alias for alias in aliases if hostkeys.is_pinned(known_hosts, alias)} == aliases
+        assert {alias for alias in aliases if f"Host {alias}\n" in ssh_config} == aliases
+
+    def _wizard_save(self, tmp_path, monkeypatch, pubkey, *, replace):
         monkeypatch.setattr(wizard.pwd, "getpwnam", lambda _name: _owner(tmp_path))
         session = ImageSession(Device("sda"))
         session.root_mount_path = tmp_path / "root"
         session.root_partition_uuid = "uuid-a"
         (session.root_mount_path / "etc/ssh").mkdir(parents=True)
         (session.root_mount_path / "etc/ssh/ssh_host_ecdsa_key.pub").write_text(ECDSA + "\n")
-        answers = wizard._Answers("op", None, tmp_path / "id.pub", "pi", "pi", "")
+        answers = wizard._Answers("op", None, pubkey, "pi", "pi", "", replace_record=replace)
         plan = ImagePlan(distribution="arch")
-        wizard._save_unlock_record(plan, answers, session, "pi", "x.onion")
+        return wizard._save_unlock_record(plan, answers, session, "pi", "x.onion")
+
+    def _wizard_record(self, tmp_path, monkeypatch):
+        assert self._wizard_save(tmp_path, monkeypatch, tmp_path / "id.pub", replace=False) is True
         return next((tmp_path / unlock.RECORDS_SUBPATH).glob("*.json"))
+
+    def _record_of_another_run(self, tmp_path):
+        other = {"target": "other.onion", "key": "/k", "luks_uuid": "uuid-other"}
+        unlock.save_record(tmp_path, os.getuid(), os.getgid(), "pi", other)
+        return tmp_path / unlock.RECORDS_SUBPATH / "pi.json"
+
+    def test_record_saved_by_another_run_meanwhile_is_kept(self, tmp_path, monkeypatch):
+        record = self._record_of_another_run(tmp_path)
+        before = record.read_text()
+        assert self._wizard_save(tmp_path, monkeypatch, tmp_path / "id.pub", replace=False) is False
+        assert record.read_text() == before
+        assert not (tmp_path / hostkeys.KNOWN_HOSTS_SUBPATH).exists()
+
+    def test_confirmed_replacement_overwrites_the_record(self, tmp_path, monkeypatch):
+        record = self._record_of_another_run(tmp_path)
+        assert self._wizard_save(tmp_path, monkeypatch, tmp_path / "id.pub", replace=True) is True
+        assert json.loads(record.read_text())["luks_uuid"] == "uuid-a"
 
     def test_wizard_pins_under_the_alias_remote_unlock_uses(self, tmp_path, monkeypatch):
         name = self._wizard_record(tmp_path, monkeypatch).stem
         pinned = (tmp_path / hostkeys.KNOWN_HOSTS_SUBPATH).read_text()
         assert pinned.startswith(f"{hostkeys.host_key_alias(name)} ")
+
+    @pytest.mark.parametrize("key_name", ["id.pub", "pi_key"])
+    def test_unsaved_record_leaves_no_pin_and_names_the_key_to_recover(
+        self, tmp_path, monkeypatch, capsys, key_name
+    ):
+        records = tmp_path / unlock.RECORDS_SUBPATH
+        records.parent.mkdir(parents=True)
+        records.write_text("")
+        pubkey = tmp_path / "ssh keys" / key_name
+        assert self._wizard_save(tmp_path, monkeypatch, pubkey, replace=False) is False
+        assert not (tmp_path / hostkeys.KNOWN_HOSTS_SUBPATH).exists()
+        assert not (tmp_path / hostkeys.SSH_CONFIG_SUBPATH).exists()
+        command = "".join(capsys.readouterr()).split(" run ", 1)[1].split(" to record", 1)[0]
+        assert shlex.split(command)[-2:] == ["--authorized-key", str(pubkey)]
+
+    def test_summary_offers_no_unlock_command_without_a_saved_record(self, tmp_path, capsys):
+        answers = wizard._Answers(
+            "op", Device("sda"), tmp_path / "id.pub", "pi", "pi", "", replace_record=False
+        )
+        wizard._print_summary(answers, "pi", "x.onion", recorded=False)
+        assert "remote-unlock" not in "".join(capsys.readouterr())
 
     def test_wizard_record_belongs_to_its_disk_from_the_start(self, tmp_path, monkeypatch):
         record = self._wizard_record(tmp_path, monkeypatch)

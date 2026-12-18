@@ -2,9 +2,10 @@ import json
 import os
 import pwd
 import re
+import shlex
 from pathlib import Path
 
-from lim.core import runner, ui
+from lim.core import runner, statefile, ui
 from lim.core.errors import LimError
 from lim.image.security import hostkeys
 
@@ -48,7 +49,7 @@ def save_record(home: Path, uid: int, gid: int, name: str, record: dict) -> None
     directory = records_dir(home)
     directory.mkdir(parents=True, exist_ok=True)
     path = directory / f"{name}.json"
-    path.write_text(json.dumps(record, indent=2) + "\n")
+    statefile.write_atomic(path, json.dumps(record, indent=2) + "\n")
     try:
         for entry in (path, directory, directory.parent, directory.parent.parent):
             os.chown(entry, uid, gid)
@@ -69,20 +70,46 @@ def _pin(entry: pwd.struct_passwd, name: str, record: dict, host_keys: list[str]
     ui.info(f"Pinned the initramfs host key as {alias} in ~/{hostkeys.SSH_CONFIG_SUBPATH}.")
 
 
-def save_and_pin(entry: pwd.struct_passwd, name: str, record: dict, host_keys: list[str]) -> None:
-    try:
-        _save(entry, name, record)
-    except OSError as exc:
-        ui.warning(f"Could not save unlock record: {exc}")
+def _save_then_try_pin(
+    entry: pwd.struct_passwd, name: str, record: dict, host_keys: list[str]
+) -> None:
+    _save(entry, name, record)
     try:
         _pin(entry, name, record, host_keys)
     except OSError as exc:
         ui.warning(f"Could not pin the initramfs host key: {exc}")
 
 
+def save_and_pin(
+    entry: pwd.struct_passwd, record: dict, host_keys: list[str], pubkey: Path, *, replace: bool
+) -> bool:
+    name = record_name(record["hostname"])
+    try:
+        with hostkeys.trust_lock(entry):
+            existing = records_dir(Path(entry.pw_dir)) / f"{name}.json"
+            if not replace and existing.exists():
+                ui.warning(
+                    f"Another run saved the unlock record {existing} during this build; it was "
+                    "kept, and this device's record was neither saved nor pinned. Give this "
+                    "device its own hostname to record it."
+                )
+                return False
+            _save_then_try_pin(entry, name, record, host_keys)
+    except OSError as exc:
+        ui.warning(
+            f"Could not save unlock record: {exc}; nothing pinned. Plug the disk in and run "
+            "lim --type boot-update --add-tor-unlock "
+            f"--authorized-key {shlex.quote(str(pubkey))} to record and pin it."
+        )
+        return False
+    return True
+
+
 def store_and_pin(entry: pwd.struct_passwd, name: str, record: dict, host_keys: list[str]) -> None:
-    _save(entry, name, record)
-    _pin(entry, name, record, host_keys)
+    with hostkeys.trust_lock(entry):
+        disk_record(records_dir(Path(entry.pw_dir)) / f"{name}.json", record["luks_uuid"])
+        _save(entry, name, record)
+        _pin(entry, name, record, host_keys)
 
 
 def read_record(path: Path) -> dict | None:

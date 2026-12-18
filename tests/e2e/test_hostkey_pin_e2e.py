@@ -37,7 +37,9 @@ def operator(tmp_path, monkeypatch):
 
 
 def _create_image_record(operator, host_public_key):
-    answers = wizard._Answers("op", None, operator["key"].with_suffix(".pub"), "pi", "pi", "")
+    answers = wizard._Answers(
+        "op", None, operator["key"].with_suffix(".pub"), "pi", "pi", "", replace_record=False
+    )
     session = ImageSession(Device("sda"))
     session.root_mount_path = operator["home"].parent / "image"
     session.root_partition_uuid = "uuid-pi"

@@ -21,6 +21,7 @@ class ImageSession:
         self.root_partition_path = device.partition(2)
         self.root_mapper_path = self.root_partition_path
         self.root_mapper_name: str | None = None
+        self.opened_root_mapping = False
         self.boot_partition_uuid: str | None = None
         self.root_partition_uuid: str | None = None
         self.mounted_binds: list[tuple[str, str]] = []
@@ -55,17 +56,25 @@ class ImageSession:
         self.root_mapper_name = f"linux-image-manager-{self.root_partition_uuid}"
         self.root_mapper_path = f"/dev/mapper/{self.root_mapper_name}"
         ui.info(f"Decrypting of {self.root_partition_path} is neccessary...")
-        runner.run(
-            [
-                "cryptsetup",
-                "-v",
-                *flags,
-                "luksOpen",
-                self.root_partition_path,
-                self.root_mapper_name,
-            ],
-            sudo=True,
-        )
+        mapped_before = Path(self.root_mapper_path).exists()
+        try:
+            runner.run(
+                [
+                    "cryptsetup",
+                    "-v",
+                    *flags,
+                    "luksOpen",
+                    self.root_partition_path,
+                    self.root_mapper_name,
+                ],
+                sudo=True,
+            )
+        except LimError:
+            raise
+        except BaseException:
+            self.opened_root_mapping = not mapped_before
+            raise
+        self.opened_root_mapping = True
 
     def decrypt_root(self) -> None:
         self._open_root([])
@@ -131,16 +140,9 @@ class ImageSession:
     def copy_resolv_conf(self) -> None:
         ui.info("Copy resolv.conf...")
         fsutil.refuse_symlinks(self.root_mount_path, self.root_mount_path / "etc")
+        etc = f"{self.root_mount_path}/etc/"
         copied = runner.run(
-            [
-                "cp",
-                "--remove-destination",
-                "-v",
-                "/etc/resolv.conf",
-                f"{self.root_mount_path}/etc/",
-            ],
-            sudo=True,
-            check=False,
+            ["cp", "--remove-destination", "-v", "/etc/resolv.conf", etc], sudo=True, check=False
         )
         if copied.returncode != 0:
             ui.warning("Failed. Probably there is no internet connection available.")
@@ -173,7 +175,7 @@ class ImageSession:
         self._rmdir(self.root_mount_path)
         self._rmdir(self.boot_mount_path)
         self._rmdir(self.working_folder)
-        if self.root_mapper_name and self.root_is_luks():
+        if self.opened_root_mapping and self.root_mapper_name and self.root_is_luks():
             ui.info(f"Trying to close decrypted {self.root_mapper_name}...")
             closed = runner.run(
                 ["cryptsetup", "-v", "luksClose", self.root_mapper_name],
@@ -216,12 +218,27 @@ def chroot_script(
     )
 
 
+PACMAN_DISTRIBUTIONS = ("arch", "manjaro")
+APT_DISTRIBUTIONS = ("moode", "retropie", "raspios")
+
+
+def package_installed(distribution: str, root_mount_path: Path, name: str) -> bool:
+    chroot = ["chroot", str(root_mount_path)]
+    if distribution in PACMAN_DISTRIBUTIONS:
+        query = [*chroot, "pacman", "-Qq", name]
+        return runner.output(query, sudo=True, check=False) == name
+    if distribution in APT_DISTRIBUTIONS:
+        query = [*chroot, "dpkg-query", "-W", "-f=${db:Status-Status}", name]
+        return runner.output(query, sudo=True, check=False) == "installed"
+    raise LimError("Package manager not supported.")
+
+
 def install_packages(distribution: str, root_mount_path: Path, package_names: str) -> None:
     ui.info(f"Installing {package_names}...")
     names = package_names.split()
-    if distribution in ("arch", "manjaro"):
+    if distribution in PACMAN_DISTRIBUTIONS:
         chroot_run(root_mount_path, ["pacman", "--noconfirm", "-Sy", "--needed", *names])
-    elif distribution in ("moode", "retropie", "raspios"):
+    elif distribution in APT_DISTRIBUTIONS:
         chroot_run(root_mount_path, ["apt-get", "update"])
         chroot_run(
             root_mount_path,

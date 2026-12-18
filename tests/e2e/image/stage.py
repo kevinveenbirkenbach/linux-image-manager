@@ -10,6 +10,7 @@ import yaml
 
 from lim import config
 from tests.e2e.dialog import MAIN_PATH, Outcome, Step, run_lim
+from tests.e2e.fixtures import account
 from tests.e2e.image import blockdev
 from tests.e2e.image.source.mirror import Mirror
 from tests.e2e.image.source.signing import SigningKey
@@ -72,7 +73,15 @@ class World:
         return path
 
     def lim_arguments(self, command: list[str]) -> list[str]:
-        return [*command, "--auto-confirm", "--catalog", str(self.catalog())]
+        path = self.catalog()
+        return [
+            *command,
+            "--auto-confirm",
+            "--catalog",
+            str(path),
+            "--catalog-sha256",
+            hashlib.sha256(path.read_bytes()).hexdigest(),
+        ]
 
     def lim_env(self) -> dict[str, str]:
         return {
@@ -91,6 +100,12 @@ class World:
             env=self.lim_env(),
             timeout=timeout,
         )
+
+    def converse_throwaway(self, command: list[str], steps: list[Step], timeout: float) -> Outcome:
+        with account.throwaway() as user:
+            return account.run_lim_as(
+                user, self.lim_arguments(command), steps=steps, env=self.lim_env(), timeout=timeout
+            )
 
     def downloaded(self) -> list[str]:
         return [path.lstrip("/") for path in self.mirror.requests if path.startswith(f"/{PREFIX}")]

@@ -11,8 +11,8 @@ from lim.data import crypt, sync
 from lim.image import backup, chroot
 from lim.image import setup as image_setup
 from lim.image import wizard as image_wizard
+from lim.image.initramfs.update import options as boot_update_options
 from lim.image.initramfs.update import run as boot_update
-from lim.image.initramfs.update.options import BootUpdateOptions
 from lim.image.security import unlock as image_unlock
 from lim.storage import raid1, single_drive
 
@@ -154,56 +154,38 @@ def build_parser() -> argparse.ArgumentParser:
         "--catalog",
         type=Path,
         help="Image catalog to use instead of the bundled lim/distributions.yml "
-        "(same schema; may also set arch_download_url and keyserver).",
+        "(same schema; may also set arch_download_url and keyserver). "
+        "Requires --catalog-sha256.",
     )
-    _add_boot_update_options(parser)
+    parser.add_argument(
+        "--catalog-sha256",
+        help="sha256 hex digest the --catalog file must match; lim refuses the file otherwise.",
+    )
+    boot_update_options.add_arguments(parser)
     return parser
 
 
-def _add_boot_update_options(parser: argparse.ArgumentParser) -> None:
-    boot = parser.add_argument_group("boot-update options")
-    boot.add_argument(
-        "--check", action="store_true", help="List outdated boot files, write nothing."
-    )
-    boot.add_argument(
-        "--add-tor-unlock", action="store_true", help="Install Tor unlock if it is missing."
-    )
-    boot.add_argument(
-        "--authorized-key",
-        action="append",
-        type=Path,
-        metavar="PATH",
-        help="Public key dropbear accepts at boot; repeatable.",
-    )
-    boot.add_argument(
-        "--replace-authorized-keys",
-        action="store_true",
-        help="Keep only the given --authorized-key entries.",
-    )
-    boot.add_argument("--rotate-onion", action="store_true", help="Generate a new onion address.")
-    boot.add_argument(
-        "--rotate-host-keys", action="store_true", help="Generate new initramfs SSH host keys."
-    )
-
-
-def boot_update_options(args: argparse.Namespace) -> BootUpdateOptions:
-    return BootUpdateOptions(
-        check=args.check,
-        add_tor_unlock=args.add_tor_unlock,
-        authorized_keys=tuple(args.authorized_key or ()),
-        replace_authorized_keys=args.replace_authorized_keys,
-        rotate_onion=args.rotate_onion,
-        rotate_host_keys=args.rotate_host_keys,
-    )
-
-
-def _command_arguments(parser: argparse.ArgumentParser, args: argparse.Namespace) -> tuple:
-    options = boot_update_options(args)
+def _command_arguments(
+    parser: argparse.ArgumentParser, args: argparse.Namespace
+) -> tuple[tuple, dict]:
+    options = boot_update_options.from_args(args)
     if args.type == "boot-update":
-        return (options,)
+        return (options,), {}
     if any(astuple(options)):
         parser.error("boot-update options need --type boot-update.")
-    return ()
+    if args.type == "guided":
+        return (), {"auto_confirm": args.auto_confirm}
+    return (), {}
+
+
+def _use_pinned_catalog(path: Path | None, sha256: str | None) -> None:
+    if path is None:
+        if sha256 is not None:
+            raise LimError("--catalog-sha256 needs --catalog with the catalog file it pins.")
+        return
+    if sha256 is None:
+        raise LimError("--catalog needs --catalog-sha256 with the file's sha256 digest.")
+    catalog.use_catalog(path.resolve(), sha256)
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -211,7 +193,7 @@ def main(argv: list[str] | None = None) -> None:
     parser = build_parser()
     args = parser.parse_args(argv)
     command = COMMANDS[args.type]
-    arguments = _command_arguments(parser, args)
+    arguments, keywords = _command_arguments(parser, args)
 
     if command.needs_root:
         system.ensure_root()
@@ -222,11 +204,10 @@ def main(argv: list[str] | None = None) -> None:
     print(command.description)
 
     try:
-        if args.catalog is not None:
-            catalog.use_catalog(args.catalog.resolve())
+        _use_pinned_catalog(args.catalog, args.catalog_sha256)
         if not args.auto_confirm:
             input("Press Enter to execute or Ctrl+C to cancel...")
-        command.func(*arguments)
+        command.func(*arguments, **keywords)
     except LimError as exc:
         ui.error(f"{exc} -> Leaving program.")
         sys.exit(1)
