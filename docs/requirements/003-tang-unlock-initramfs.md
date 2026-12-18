@@ -85,7 +85,7 @@ check after unlock can see is reported.
     transaction regenerates on its own, becomes a failed-update report. A
     mismatch in the kernel command line, `config.txt` or lim's own boot
     config stays a tamper report, also when a firmware package's hook
-    rewrote it; `lim boot-update` or `--accept-boot-file` takes it over.
+    rewrote it; only `--accept-boot-file` takes it over.
     Rejected: the same exception for every file no package ships,
     because a direct `init=/bin/sh` edit would then raise no tamper report
     and no key rotation.
@@ -220,7 +220,9 @@ flowchart TD
   old and new sha256 and records them in the unlock record of requirement
   001; every mismatch
   it does not name still sends its tamper report, and a named path outside
-  the boot partition is refused before any write, naming the path.
+  the boot partition is refused before any write, naming the path. Every
+  other `--type`, and the remote boot-update of a running server
+  (requirement 002), refuses the flag before any write.
 - [ ] Every refresh checks before it writes: `lim boot-update` before its
   own changes, and the package manager through a pre-transaction hook before
   the transaction, compare the current hashes with the stored ones. A
@@ -232,9 +234,10 @@ flowchart TD
   initramfs and firmware written by the update included. While a record of
   an earlier failed transaction is left behind, the post-transaction hook
   takes over only the hashes of files that its own transaction's packages
-  ship; every other changed file,
-  the initramfs, the kernel command line and lim's boot config included,
-  keeps its stored hash until `lim boot-update` takes it over, so a later
+  ship; every other changed file keeps its stored hash, the initramfs until
+  `lim boot-update` rebuilds it and takes it over, every other file, the
+  kernel command line and lim's boot config included, until
+  `--accept-boot-file` names it, so a later
   successful transaction never baselines a change the left-behind record
   cannot explain. This is intended: an initramfs that a later kernel
   update regenerates stays un-baselined and raises the failed-update
@@ -265,8 +268,8 @@ flowchart TD
   over its hash. The kernel command line, `config.txt` and lim's own boot
   config get no such exception: a mismatch in them stays a tamper report
   even while a record is left behind, also when a firmware package's hook
-  (Debian's `raspi-firmware`) rewrote them, until `lim boot-update` or
-  `--accept-boot-file` takes them over. Any other
+  (Debian's `raspi-firmware`) rewrote them, until `--accept-boot-file`
+  names them. Any other
   mismatch, and any mismatch when no record exists or the package fails its
   check, stays a tamper report.
 - [ ] `lim --type boot-update` with a new `--tang-adv` and
@@ -339,7 +342,8 @@ flowchart TD
     package's hook rewrote it; `--accept-boot-file`, given twice, takes over
     only the two named files, prints their old and new sha256 and records
     them in the unlock record, the others keep their tamper report, and a
-    named path outside the boot partition is refused before any write. A
+    named path outside the boot partition, another `--type` or a remote
+    boot-update with the flag is refused before any write. A
     transport config that group
     or others can read is refused before any write, and the config file is
     deleted after a successful bind.

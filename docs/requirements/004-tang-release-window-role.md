@@ -223,8 +223,9 @@ flowchart TD
   WireGuard private key and the Tor client keys are created with
   `systemd-creds --with-key=host+tpm2`, and the deploy fails naming the host
   when the TPM is unavailable; a test covers both the TPM-bound creation and
-  the unavailable-TPM failure. On a host marked without a TPM the role's
-  README states that theft of the whole Tang host exposes the keys.
+  the unavailable-TPM failure. On a host marked without a TPM the role
+  creates them with `--with-key=host`, and its README states that theft
+  of the whole Tang host exposes the keys.
 - [ ] The firewall rules the role renders contain for each server one rule
   set that lets that server's WireGuard peer reach only its own Tang port,
   checked by the rendered nftables file.
