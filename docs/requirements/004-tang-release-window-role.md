@@ -34,8 +34,9 @@ the thief cannot place a device on the site LAN.
    server runs, with its own probe there; Tang and the watcher sit elsewhere
    and are reached over WireGuard or Tor. The planned-reboot window has no
    presence check: only the root-only watcher key of decision 7 can open it,
-   and its minutes, plus at most one grace period after a served request
-   (decision 8), bound it. Changed again 2026-12-16 after review: the
+   and its minutes, plus at most one grace period after a served request,
+   both raised while the server has not confirmed its latest transport
+   config (decision 8), bound it. Changed again 2026-12-16 after review: the
    dropbear host key and the MAC can be copied from stolen boot media onto a
    decoy left on the site LAN, so presence alone proves nothing. A power-cut
    window therefore opens only the relay path: the server's initramfs reaches
@@ -84,13 +85,13 @@ the thief cannot place a device on the site LAN.
    grace period after that request, even when this runs past its minutes by
    up to one grace period. Rejected: a hard cap at the minutes, which drops
    the retry of an answer lost near the end. Until a server confirms the
-   transport config it booted with, the role keeps that server's grace
-   period longer than the retry interval of every config exported to it
-   since the last confirmed one, so lowering the interval and grace period
-   never strands a server that has not yet run `lim boot-update`. Rejected:
-   refusing only a grace period below the previously exported interval,
-   which cannot see whether a server applied a newer config, and only
-   warning, which leaves the gap open.
+   transport config it booted with, the role keeps that server's window
+   minutes and grace period longer than the retry interval of every config
+   exported to it since the last confirmed one, so lowering the interval,
+   minutes and grace period never strands a server that has not yet run
+   `lim boot-update`. Rejected: refusing only a grace period below the
+   previously exported interval, which cannot see whether a server applied
+   a newer config, and only warning, which leaves the gap open.
 
 ## Approach
 
@@ -159,13 +160,17 @@ flowchart TD
   it lists every server whose exported transport config changed since the
   last deploy, since the change reaches a server only with its next
   `lim --type boot-update`.
-- [ ] The role keeps per server every transport config exported since the
-  last one the server confirmed through the watcher channel (the config
-  sha256 the boot unit of requirement 003 reports). Until the server
-  confirms its latest config, its windows use a grace period longer than
-  the retry interval of each of those configs, so an initramfs that still
-  retries at an old, longer interval gets its retry inside the window; the
-  confirmation drops the older configs.
+- [ ] The role keeps per server the sha256 and retry interval of every
+  transport config exported since the last one the server confirmed
+  through the watcher channel, as the sha256 of the exported file that the
+  boot unit of requirement 003 reports for its byte-for-byte copy; a server
+  that never confirmed keeps every exported config. Until the server
+  confirms its latest config, its windows use minutes and a grace period
+  longer than the retry interval of each kept config, so an initramfs that
+  still retries at an old, longer interval neither misses a window between
+  two attempts nor loses its retry after a served request. A confirmation
+  drops the confirmed config and every older one and keeps the newer ones;
+  a sha256 that matches no kept config raises an alarm and changes nothing.
 - [ ] Tang keys, the WireGuard private key and the Tor client keys exist on
   disk only as `systemd-creds` files: after the deploy the role's key
   directories hold only `.cred` files, and Tang reads its keys through
@@ -240,8 +245,11 @@ flowchart TD
 - Unit
   - [ ] The window decision table, the rate limit, the close after the
     grace period of the first served recovery request, also past the window
-    minutes, the grace period kept above every unconfirmed config's retry
-    interval, and the immediate close
+    minutes, the minutes and grace period kept above every unconfirmed
+    config's retry interval, a confirmation that drops the confirmed and
+    older configs and lowers both again, an unknown confirmation sha256
+    that raises an alarm and changes nothing, a confirmation through any
+    route but the server's own watcher key refused, and the immediate close
     of an open window on a tamper report or lost flag, and a failed-update
     report that neither closes the window nor sets the lost flag, are
     covered without network.

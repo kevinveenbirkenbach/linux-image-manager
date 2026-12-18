@@ -170,7 +170,13 @@ flowchart TD
   never turns a tampered file into the new baseline. With
   no mismatch, the post-transaction hook, or `lim boot-update` after its
   changes, takes over every new hash, kernel, initramfs and firmware written
-  by the update included.
+  by the update included. While a record of an earlier failed transaction
+  is left behind, the post-transaction hook takes over only the hashes of
+  files that its own transaction's packages ship; every other changed file,
+  the initramfs, the kernel command line and lim's boot config included,
+  keeps its stored hash until `lim boot-update` takes it over, so a later
+  successful transaction never baselines a change the left-behind record
+  cannot explain.
 - [ ] A failed package transaction runs no post-transaction hook, so it can
   leave boot files changed without a new baseline. The pre-transaction hook
   writes a new record of its own under `/etc/lim/pending/` in the encrypted
@@ -216,9 +222,11 @@ flowchart TD
 - [ ] A unit compares the hashes after each boot and, on a mismatch, logs the
   changed paths and sends a tamper report through the watcher channel of
   requirement 004.
-- [ ] After each boot the same unit reports the sha256 of the transport
-  config inside the running initramfs through the watcher channel of
-  requirement 004, so the role learns which retry interval the server uses.
+- [ ] lim copies the file given to `--tang-transport-config` into the
+  initramfs byte for byte, and after each boot the same unit reports the
+  sha256 of that copy in the running initramfs through the watcher channel
+  of requirement 004, so the role can match it to the exported file and
+  learns which retry interval the server uses.
 - [ ] The README and `lim --help` state the limit of this check: a modified
   initramfs runs before the unit with the unlocked root and can disable the
   unit or its report, so the check catches only tampering that does not also
@@ -228,7 +236,10 @@ flowchart TD
   of a stolen device rests on the release window of requirement 004: a
   power-cut window answers only through the relay on the server's site LAN,
   and a planned-reboot window needs the root-only watcher key and lasts only
-  its minutes, plus at most one grace period after a served request.
+  its minutes, plus at most one grace period after a served request; until
+  the server confirms its latest transport config, requirement 004 raises
+  both minutes and grace period above the retry interval of every
+  unconfirmed config.
 
 ### Tests
 
@@ -240,10 +251,12 @@ flowchart TD
     refresh that stops on a mismatch found before it writes, the partial
     package change after a failed transaction (record written, kept across
     checks and across a later successful transaction whose post-transaction
-    hook deletes only its own record, deleted by `lim boot-update`, a
+    hook deletes only its own record and takes over only the hashes of its
+    own packages' files, deleted by `lim boot-update`, a
     generated file reported as a failed update at every check until then,
-    a package that fails its sha256 or signature check refused), the boot
-    unit's report of the transport config sha256, and the binding
+    a package that fails its sha256 or signature check refused), the
+    byte-for-byte copy of the transport config and the boot unit's report
+    of its sha256, and the binding
     replacement that binds before it removes, keeps the old
     binding on a failed bind and cleans up a duplicate keyslot are covered
     under `tests/unit/image/`.
