@@ -59,16 +59,35 @@ check after unlock can see is reported.
    check** (added 2026-12-18 after issue #27): lim excludes GRUB's
    `grubenv` and the systemd-boot `loader/random-seed`; the exclusion list
    lives in code with the reason per entry. `config.txt` and
-   `cmdline.txt` stay checked: a hand edit must go through
-   `lim boot-update`, which takes over the new hash, and a direct edit raises
-   a tamper report on purpose; the README says so. FAT metadata is no file
-   and is never hashed. Rejected: excluding `config.txt` and `cmdline.txt`,
-   because a tampered kernel command line such as `init=/bin/sh` would go
-   unseen; and an allowlist of kernel, initramfs, dtb and firmware, because
-   unlisted files such as a new bootloader stage would go unchecked.
+   `cmdline.txt` stay checked: a hand edit is accepted only by
+   `lim --type boot-update --accept-boot-file PATH` on the maintenance host,
+   and any edit it does not name raises a tamper report on purpose; the
+   README says so. FAT metadata is no file and is never hashed. Rejected:
+   excluding `config.txt` and `cmdline.txt`, because a tampered kernel
+   command line such as `init=/bin/sh` would go unseen; and an allowlist of
+   kernel, initramfs, dtb and firmware, because unlisted files such as a new
+   bootloader stage would go unchecked.
 10. **The Tor initramfs carries the client** (added 2026-12-18 after issue
     #27): with `tor`, the built initramfs contains the Tor client binary and
     the onion client authorization key, checked by its content list.
+11. **Hand edits are accepted by name** (added 2026-12-18 after the PR 32
+    review): `--accept-boot-file PATH`, repeatable, takes over the hash of
+    exactly the named boot files, prints each path with its old and new
+    sha256 and records them in the unlock record. It runs only in
+    `lim --type boot-update` on the maintenance host, with the device
+    unlocked offline, so whoever controls the running server cannot use it.
+    Rejected: an interactive yes/no per mismatch, because it cannot run
+    unattended and a stray yes adopts a tampered file; and allowing no hand
+    edits at all, because it needs a lim flag for every boot setting.
+12. **Only the initramfs waits for a failed update** (added 2026-12-18
+    after the PR 32 review): while a failed transaction's record is left
+    behind, only a mismatch in the initramfs, the one file a package
+    transaction regenerates on its own, becomes a failed-update report. The
+    kernel command line, `config.txt` and lim's own boot config are never
+    written by a package transaction, so a mismatch in them stays a tamper
+    report. Rejected: the same exception for every file no package ships,
+    because a direct `init=/bin/sh` edit would then raise no tamper report
+    and no key rotation.
 
 ## Approach
 
@@ -192,9 +211,14 @@ flowchart TD
 - [ ] The check excludes only the files the system rewrites by design,
   `grubenv` of GRUB and `loader/random-seed` of systemd-boot, so a change of
   either raises no tamper report; the exclusion list is in code with a
-  reason per entry. `config.txt` and `cmdline.txt` stay checked: a direct
-  edit of either raises a tamper report, an edit through `lim boot-update`
-  takes over its hash, and the README says so. FAT metadata is never hashed.
+  reason per entry. `config.txt` and `cmdline.txt` stay checked: an edit of
+  either raises a tamper report unless `--accept-boot-file` names it, and
+  the README says so. FAT metadata is never hashed.
+- [ ] `lim --type boot-update --accept-boot-file PATH`, repeatable, takes
+  over the hash of exactly the named boot files, prints each path with its
+  old and new sha256 and records them in the unlock record; every mismatch
+  it does not name still sends its tamper report, and a named path outside
+  the boot partition is refused before any write, naming the path.
 - [ ] Every refresh checks before it writes: `lim boot-update` before its
   own changes, and the package manager through a pre-transaction hook before
   the transaction, compare the current hashes with the stored ones. A
@@ -230,14 +254,16 @@ flowchart TD
   `pacman-key --verify` for pacman, the signed `Release` and `Packages`
   hashes for APT). A mismatching file equal to that file as shipped in such
   a package is a partial package change: lim logs it, takes over its hash
-  and sends no tamper report. Boot files that no package ships (the
-  initramfs, the kernel command line, lim's own boot config) cannot be
-  checked that way: while a record is left behind, a mismatch in them sends
-  a failed-update report through the watcher channel of requirement 004
-  instead of a tamper report, naming the files, at every check until
-  `lim boot-update`, which rebuilds them, takes over their hashes. Any
-  other mismatch, and any mismatch when no record exists or the package
-  fails its check, stays a tamper report.
+  and sends no tamper report. The initramfs, which no package ships but a
+  package transaction regenerates, cannot be checked that way: while a
+  record is left behind, a mismatch in it sends a failed-update report
+  through the watcher channel of requirement 004 instead of a tamper
+  report, at every check until `lim boot-update`, which rebuilds it, takes
+  over its hash. The kernel command line, `config.txt` and lim's own boot
+  config are never written by a package transaction: a mismatch in them
+  stays a tamper report even while a record is left behind. Any other
+  mismatch, and any mismatch when no record exists or the package fails its
+  check, stays a tamper report.
 - [ ] `lim --type boot-update` with a new `--tang-adv` and
   `--tang-transport-config` for a server that already has a binding
   replaces it: it binds the new Clevis keyslot first, checks it with
@@ -267,9 +293,10 @@ flowchart TD
 - [ ] The README and `lim --help` state the limit of this check: a modified
   initramfs runs before the unit with the unlocked root and can disable the
   unit or its report, so the check catches only tampering that does not also
-  target it; and while a failed transaction's record is left behind, a
-  changed initramfs, kernel command line or lim boot config raises only a
-  failed-update report until `lim boot-update` rebuilds them. Protection
+  target it; while a failed transaction's record is left behind, a changed
+  initramfs raises only a failed-update report until `lim boot-update`
+  rebuilds it; and a hand edit of a boot file is accepted only through
+  `--accept-boot-file`. Protection
   of a stolen device rests on the release window of requirement 004: a
   power-cut window answers only through the relay on the server's site LAN,
   and a planned-reboot window needs the root-only watcher key and lasts only
@@ -302,7 +329,10 @@ flowchart TD
     kernel or firmware update run through the pre- and post-transaction hooks
     gives a new baseline and no report; a changed `grubenv` or
     `loader/random-seed` raises no report, while a direct edit of
-    `config.txt` or `cmdline.txt` raises one. A transport config that group
+    `config.txt` or `cmdline.txt` raises one, also while a failed
+    transaction's record is left behind; `--accept-boot-file` takes over
+    only the named files and the others keep their tamper report. A
+    transport config that group
     or others can read is refused before any write, and the config file is
     deleted after a successful bind.
 - Integration

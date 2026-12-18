@@ -121,8 +121,11 @@ the thief cannot place a device on the site LAN.
     log stays readable. Each server's WireGuard peer reaches only its own
     Tang port.
 11. **TPM-bound credentials where a TPM exists** (added 2026-12-18 after
-    issue #27): on a Tang host with a TPM2 the role creates the
-    `systemd-creds` files TPM-bound, `--with-key=auto` picking the TPM.
+    issue #27): the inventory states per Tang host whether it has a TPM2.
+    With one, the role creates the `systemd-creds` files with
+    `--with-key=host+tpm2` and the deploy fails when the TPM is unavailable,
+    instead of `--with-key=auto`, which falls back to the disk key when the
+    TPM device is not visible (changed 2026-12-18 after the PR 32 review).
     Limit: without a TPM the host key lies on the same disk, so theft of the
     whole Tang host then exposes the keys.
 
@@ -214,11 +217,12 @@ flowchart TD
   disk only as `systemd-creds` files: after the deploy the role's key
   directories hold only `.cred` files, and Tang reads its keys through
   `LoadCredentialEncrypted=` from its runtime credentials directory.
-- [ ] Tang keys, the WireGuard private key and the Tor client keys are
-  created TPM-bound on a Tang host with a TPM2: `systemd-creds` is called with
-  `--with-key=auto`, checked by the role's credential task, and on a host
-  without a TPM the role's README states that theft of the whole Tang host
-  exposes the keys.
+- [ ] On a Tang host the inventory marks as having a TPM2, Tang keys, the
+  WireGuard private key and the Tor client keys are created with
+  `systemd-creds --with-key=host+tpm2`, and the deploy fails naming the host
+  when the TPM is unavailable; a test covers both the TPM-bound creation and
+  the unavailable-TPM failure. On a host marked without a TPM the role's
+  README states that theft of the whole Tang host exposes the keys.
 - [ ] The firewall rules the role renders contain for each server one rule
   set that lets that server's WireGuard peer reach only its own Tang port,
   checked by the rendered nftables file.
