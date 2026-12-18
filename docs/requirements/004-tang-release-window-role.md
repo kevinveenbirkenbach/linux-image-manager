@@ -60,9 +60,20 @@ the thief cannot place a device on the site LAN.
    unexpected site, limit reached).
 5. **Kill switch**: one inventory flag marks a server as lost; the next deploy
    removes its WireGuard peer and Tor client key and rotates the Tang keys.
+   Two lost states exist (added 2026-12-18 after issue #27): the inventory
+   flag and a lost mark in a role-owned state file. The deploy treats a
+   server as lost when the inventory flag or the state mark says so, and
+   applies the kill switch.
 6. **Tamper reports close the door**: a tamper report from requirement 003
    marks the server as lost until the operator clears it; the next deploy
-   then applies the kill switch.
+   then applies the kill switch. The watcher writes that mark into the
+   role-owned state file, never into the inventory (added 2026-12-18 after
+   issue #27). One role command deletes the mark and refuses while the
+   inventory flag is still set; after it, the next deploy with the flag unset
+   exports new keys. Rejected: a tamper report that only alarms while the
+   operator sets the flag by hand, because nothing rotates until the operator
+   acts; and a watcher that writes the inventory itself, because it would
+   need write access to the inventory.
 7. **One watcher channel**: the watcher listens on its WireGuard address and
    on its onion service for messages from an unlocked server: a planned
    reboot announcement, a tamper report, and the failed-update report of
@@ -92,6 +103,33 @@ the thief cannot place a device on the site LAN.
    yet run `lim boot-update`. Rejected: refusing only a grace period below the
    previously exported interval, which cannot see whether a server applied
    a newer config, and only warning, which leaves the gap open.
+9. **Probe channel bound to its site** (added 2026-12-18 after issue #27):
+   each site probe reports presence to the watcher over its own WireGuard
+   peer with its own per-probe watcher key, built like the servers' watcher
+   channel of decision 7; a probe message through any other key or route is
+   refused with an alarm. The watcher opens a power-cut window only while the
+   probe's WireGuard tunnel endpoint, its public IP or a pinned DDNS name
+   resolved at check time, matches the site entry in the inventory; a probe
+   whose endpoint does not match gets no window and an alarm. A dynamic IP
+   change only costs the window: the server falls back to the manual dropbear
+   unlock. Rejected: the same probe channel without a site binding, because
+   stealing the server and the probe together would defeat the power-cut
+   window; and a gateway MAC pin, because a MAC can be copied.
+10. **Closed means a firewall drop** (added 2026-12-18 after issue #27): a
+    closed window or path is a firewall rule (nftables drop) in front of that
+    Tang instance's port and relay path; the instance keeps running so its
+    log stays readable. Each server's WireGuard peer reaches only its own
+    Tang port.
+11. **TPM-bound credentials where a TPM exists** (added 2026-12-18 after
+    issue #27): the inventory states per Tang host whether it has a TPM2.
+    With one, the role creates the `systemd-creds` files with
+    `--with-key=host+tpm2` and the deploy fails when the TPM is unavailable,
+    instead of `--with-key=auto`, which falls back to the disk key when the
+    TPM device is not visible (changed 2026-12-18 after the PR 32 review).
+    The kill switch needs no TPM, so it runs before the credential step
+    and a missing TPM never keeps a lost server's peer or old Tang keys.
+    Limit: without a TPM the host key lies on the same disk, so theft of the
+    whole Tang host then exposes the keys.
 
 ## Approach
 
@@ -149,6 +187,9 @@ flowchart TD
   probe's own WireGuard tunnel. Each instance has a relay path, answered only
   from that probe's tunnel address, and a direct path over the server's
   WireGuard peer or onion service, and a window enables exactly one of them.
+- [ ] The role writes the exported transport config as a root-owned file
+  with mode 0600 and copies it only over SSH, as requirement 003 decision 8
+  decides, checked by the file's owner and mode after the deploy.
 - [ ] The deploy exports per server the Tang advertisement for requirement
   003's `--tang-adv` and the transport config for its
   `--tang-transport-config`, so binding never needs an open window; the
@@ -178,9 +219,20 @@ flowchart TD
   disk only as `systemd-creds` files: after the deploy the role's key
   directories hold only `.cred` files, and Tang reads its keys through
   `LoadCredentialEncrypted=` from its runtime credentials directory.
+- [ ] On a Tang host the inventory marks as having a TPM2, Tang keys, the
+  WireGuard private key and the Tor client keys are created with
+  `systemd-creds --with-key=host+tpm2`, and the deploy fails naming the host
+  when the TPM is unavailable; a test covers both the TPM-bound creation and
+  the unavailable-TPM failure. On a host marked without a TPM the role
+  creates them with `--with-key=host`, and its README states that theft
+  of the whole Tang host exposes the keys.
+- [ ] The firewall rules the role renders contain for each server one rule
+  set that lets that server's WireGuard peer reach only its own Tang port,
+  checked by the rendered nftables file.
 - [ ] Every setting (servers with LAN address, MAC and pinned dropbear host
-  key, site probes with their relay addresses, window minutes, grace period,
-  Clevis retry interval,
+  key, site probes with their relay addresses, per-probe watcher key, site
+  endpoint of each probe (public IP or pinned DDNS name), window minutes,
+  grace period, Clevis retry interval,
   daily limit, alarm target,
   watcher channel address) comes from the inventory; a missing one fails the
   deploy naming the key.
@@ -203,13 +255,28 @@ flowchart TD
   reboot before `reboot.target` and that requirement 003's tamper check uses
   to send its report and its transport config confirmation.
 
+### Probe channel
+
+- [ ] Each site probe reaches the watcher over a WireGuard peer of its own
+  with its own per-probe watcher key; a presence report through that key is
+  accepted and logged, and the same report through a server's watcher key, an
+  initramfs transport key or any other route is refused with an alarm, checked
+  by the watcher's unit test.
+- [ ] The watcher compares the probe's WireGuard tunnel endpoint (public IP,
+  or the pinned DDNS name resolved at check time) with the site endpoint in
+  the inventory before it opens a power-cut window; a mismatch opens no
+  window and raises an alarm naming the probe and both values.
+- [ ] The per-probe watcher key and the site endpoint come from the
+  inventory, and a missing one fails the deploy naming the key.
+
 ### Window
 
 - [ ] A decision table test covers each pattern: power cut with the server
   present on the site LAN opens the relay path only, power cut without that
   presence stays closed, announced reboot opens the direct path only, single
   outage stays closed, lost flag stays closed, tamper report stays closed,
-  daily limit reached stays closed.
+  probe endpoint mismatch stays closed, probe message via the wrong key is
+  refused, daily limit reached stays closed.
 - [ ] During a power-cut window the instance refuses a recovery request on
   the direct path with an alarm, so a copied transport key away from the
   site gains nothing from a decoy that passes the presence check.
@@ -236,7 +303,18 @@ flowchart TD
   peers, Tor client keys and watcher key and rotates the Tang keys of its
   instance by deleting the old ones, so the instance cannot recover the old
   binding: Tang keeps rotated keys for recovery unless they are gone. The
-  server's next boot falls back to the dropbear prompt.
+  server's next boot falls back to the dropbear prompt. These removals run
+  before the credential step, so they also take effect when that deploy
+  then fails on an unavailable TPM.
+- [ ] A tamper report makes the watcher write the server's lost mark into
+  the role-owned state file, and the next deploy with the inventory flag
+  unset still applies the kill switch, checked by the unit test of the
+  deploy's lost check (inventory flag OR state mark). The watcher holds no
+  write access to the inventory.
+- [ ] The role command that clears the lost mark deletes it from the state
+  file and exits non-zero while the inventory flag of that server is still
+  set, leaving the mark in place; after a successful clear and a deploy with
+  the flag unset, the deploy exports new keys.
 - [ ] After the operator clears the flag, the next deploy exports a new
   advertisement and transport config, and `lim --type boot-update` with them
   replaces the binding as requirement 003 specifies: it binds and checks the
@@ -258,9 +336,16 @@ flowchart TD
     of an open window on a tamper report or lost flag, and a failed-update
     report that neither closes the window nor sets the lost flag, are
     covered without network.
+  - [ ] The deploy's credential step on a Tang host marked with a TPM2
+    creates the credentials with `--with-key=host+tpm2` when the TPM is
+    visible and fails naming the host when it is not, after the kill switch
+    of a lost server has run; a host marked without a TPM gets
+    `--with-key=host`. The TPM device is faked, so no TPM is needed.
 - Integration
   - [ ] A container test deploys the role and checks the listening sockets,
-    the credential files and the closed default window.
+    the credential files, the closed default window, the nftables drop in
+    front of each closed instance with its log still readable, and the mode
+    0600 of the exported transport config.
 - E2E
   - [ ] With requirement 003's QEMU guest on the probe's LAN, a simulated
     power cut unlocks the guest.
@@ -269,4 +354,7 @@ flowchart TD
     reboot announcement forged with the initramfs transport key, a
     simulated power cut with the guest moved off the site LAN, and a
     simulated power cut with a decoy holding the guest's host key and MAC on
-    the site LAN while the guest asks Tang over its direct path.
+    the site LAN while the guest asks Tang over its direct path, a simulated
+    power cut whose probe reports from a tunnel endpoint that differs from the
+    site entry, and a presence report sent through a key other than the
+    probe's own.

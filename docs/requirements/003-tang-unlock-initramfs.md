@@ -47,6 +47,48 @@ check after unlock can see is reported.
    later successful transaction never removes the record a failed one left
    behind. Rejected: one append-only record with a block per transaction,
    because every hook would have to lock and rewrite a shared file.
+8. **The transport config stays private** (added 2026-12-18 after issue
+   #27): the role of requirement 004 writes the exported transport config as
+   a root-owned 0600 file and copies it only over SSH; lim refuses a
+   `--tang-transport-config` file that group or others can read and deletes
+   the file after a successful bind. The same keys sit unencrypted in the
+   initramfs (decision 3), so this protects the maintenance host. Rejected:
+   an age-encrypted export, because it adds a dependency and key handling;
+   and stating the limit only.
+9. **Only files the system rewrites by design are excluded from the tamper
+   check** (added 2026-12-18 after issue #27): lim excludes GRUB's
+   `grubenv` and the systemd-boot `loader/random-seed`; the exclusion list
+   lives in code with the reason per entry. `config.txt` and
+   `cmdline.txt` stay checked: a hand edit is accepted only by
+   `lim --type boot-update --accept-boot-file PATH` on the maintenance host,
+   and any edit it does not name raises a tamper report on purpose; the
+   README says so. FAT metadata is no file and is never hashed. Rejected:
+   excluding `config.txt` and `cmdline.txt`, because a tampered kernel
+   command line such as `init=/bin/sh` would go unseen; and an allowlist of
+   kernel, initramfs, dtb and firmware, because unlisted files such as a new
+   bootloader stage would go unchecked.
+10. **The Tor initramfs carries the client** (added 2026-12-18 after issue
+    #27): with `tor`, the built initramfs contains the Tor client binary and
+    the onion client authorization key, checked by its content list.
+11. **Hand edits are accepted by name** (added 2026-12-18 after the PR 32
+    review): `--accept-boot-file PATH`, repeatable, takes over the hash of
+    exactly the named boot files, prints each path with its old and new
+    sha256 and records them in the unlock record. It runs only in
+    `lim --type boot-update` on the maintenance host, with the device
+    unlocked offline, so whoever controls the running server cannot use it.
+    Rejected: an interactive yes/no per mismatch, because it cannot run
+    unattended and a stray yes adopts a tampered file; and allowing no hand
+    edits at all, because it needs a lim flag for every boot setting.
+12. **Only the initramfs waits for a failed update** (added 2026-12-18
+    after the PR 32 review): while a failed transaction's record is left
+    behind, only a mismatch in the initramfs, the one file a package
+    transaction regenerates on its own, becomes a failed-update report. A
+    mismatch in the kernel command line, `config.txt` or lim's own boot
+    config stays a tamper report, also when a firmware package's hook
+    rewrote it; only `--accept-boot-file` takes it over.
+    Rejected: the same exception for every file no package ships,
+    because a direct `init=/bin/sh` edit would then raise no tamper report
+    and no key rotation.
 
 ## Approach
 
@@ -111,7 +153,12 @@ flowchart TD
   `wg` and the interface config; the tunnel comes up before the Clevis hook
   runs, checked by the hook order in the built image.
 - [ ] With `tor`, the Clevis hook config names the Tang URL only as a target
-  of Tor's SOCKS port with `socks5h`.
+  of Tor's SOCKS port with `socks5h`, and the built initramfs contains the
+  Tor client binary and the onion client authorization key, checked by its
+  content list.
+- [ ] A `--tang-transport-config` file that group or others can read is
+  refused before any write: lim exits non-zero naming the file and its mode.
+  After a successful bind lim deletes that file.
 - [ ] A direct Tang URL outside the allowed IPs of the WireGuard config, or
   for `tor` not the onion address of the Tor config, is refused before any
   write.
@@ -162,19 +209,40 @@ flowchart TD
   package manager hook (APT or pacman) that lim installs into the image and
   that runs after every transaction touching the boot partition, so a
   regular kernel or firmware update raises no tamper report.
+- [ ] The check excludes only the files the system rewrites by design,
+  `grubenv` of GRUB and `loader/random-seed` of systemd-boot, so a change of
+  either raises no tamper report; the exclusion list is in code with a
+  reason per entry. `config.txt` and `cmdline.txt` stay checked: an edit of
+  either raises a tamper report unless `--accept-boot-file` names it, and
+  the README says so. FAT metadata is never hashed.
+- [ ] `lim --type boot-update --accept-boot-file PATH`, repeatable, takes
+  over the hash of exactly the named boot files, prints each path with its
+  old and new sha256 and records them in the unlock record that
+  boot-update selects by decision 11 of requirement 001 (the disk's LUKS
+  UUID, else `--unlock-target NAME`); every other mismatch that the
+  refresh rule below does not except still sends its tamper report and
+  stops the whole refresh, and a named
+  path outside the boot partition is refused before any write, naming the
+  path. Every other `--type`, and the remote boot-update of a running
+  server (requirement 002), refuses the flag before any write, and
+  `lim --type boot-update --help` lists it as repeatable.
 - [ ] Every refresh checks before it writes: `lim boot-update` before its
   own changes, and the package manager through a pre-transaction hook before
   the transaction, compare the current hashes with the stored ones. A
-  mismatch, other than the partial package change below, sends a tamper
-  report and stops the refresh from taking over any hash, so an update
-  never turns a tampered file into the new baseline. With
-  no mismatch, the post-transaction hook, or `lim boot-update` after its
-  changes, takes over every new hash, kernel, initramfs and firmware written
-  by the update included. While a record of an earlier failed transaction
-  is left behind, the post-transaction hook takes over only the hashes of
-  files that its own transaction's packages ship; every other changed file,
-  the initramfs, the kernel command line and lim's boot config included,
-  keeps its stored hash until `lim boot-update` takes it over, so a later
+  mismatch, other than the partial package change below, the initramfs
+  while a failed transaction's record is left behind, or, in
+  `lim boot-update` only, a file that `--accept-boot-file` names, sends a
+  tamper report and stops the refresh
+  from taking over any hash, so an update never turns a tampered file into
+  the new baseline. With no mismatch, the post-transaction hook, or
+  `lim boot-update` after its changes, takes over every new hash, kernel,
+  initramfs and firmware written by the update included. While a record of
+  an earlier failed transaction is left behind, the post-transaction hook
+  takes over only the hashes of files that its own transaction's packages
+  ship; every other changed file keeps its stored hash, the initramfs until
+  `lim boot-update` rebuilds it and takes it over, every other file, the
+  kernel command line and lim's boot config included, until
+  `--accept-boot-file` names it, so a later
   successful transaction never baselines a change the left-behind record
   cannot explain. This is intended: an initramfs that a later kernel
   update regenerates stays un-baselined and raises the failed-update
@@ -197,14 +265,18 @@ flowchart TD
   `pacman-key --verify` for pacman, the signed `Release` and `Packages`
   hashes for APT). A mismatching file equal to that file as shipped in such
   a package is a partial package change: lim logs it, takes over its hash
-  and sends no tamper report. Boot files that no package ships (the
-  initramfs, the kernel command line, lim's own boot config) cannot be
-  checked that way: while a record is left behind, a mismatch in them sends
-  a failed-update report through the watcher channel of requirement 004
-  instead of a tamper report, naming the files, at every check until
-  `lim boot-update`, which rebuilds them, takes over their hashes. Any
-  other mismatch, and any mismatch when no record exists or the package
-  fails its check, stays a tamper report.
+  and sends no tamper report. The initramfs, which no package ships but a
+  package transaction regenerates, cannot be checked that way: while a
+  record is left behind, a mismatch in it sends a failed-update report
+  through the watcher channel of requirement 004 instead of a tamper
+  report, at every check until `lim boot-update`, which rebuilds it, takes
+  over its hash. The kernel command line, `config.txt` and lim's own boot
+  config get no such exception: a mismatch in them stays a tamper report
+  even while a record is left behind, also when a firmware package's hook
+  (Debian's `raspi-firmware`) rewrote them, until `--accept-boot-file`
+  names them. Any other
+  mismatch, and any mismatch when no record exists or the package fails its
+  check, stays a tamper report.
 - [ ] `lim --type boot-update` with a new `--tang-adv` and
   `--tang-transport-config` for a server that already has a binding
   replaces it: it binds the new Clevis keyslot first, checks it with
@@ -234,9 +306,10 @@ flowchart TD
 - [ ] The README and `lim --help` state the limit of this check: a modified
   initramfs runs before the unit with the unlocked root and can disable the
   unit or its report, so the check catches only tampering that does not also
-  target it; and while a failed transaction's record is left behind, a
-  changed initramfs, kernel command line or lim boot config raises only a
-  failed-update report until `lim boot-update` rebuilds them. Protection
+  target it; while a failed transaction's record is left behind, a changed
+  initramfs raises only a failed-update report until `lim boot-update`
+  rebuilds it; and a hand edit of a boot file is accepted only through
+  `--accept-boot-file`. Protection
   of a stolen device rests on the release window of requirement 004: a
   power-cut window answers only through the relay on the server's site LAN,
   and a planned-reboot window needs the root-only watcher key and lasts only
@@ -265,10 +338,25 @@ flowchart TD
     replacement that binds before it removes, keeps the old
     binding on a failed bind and cleans up a duplicate keyslot are covered
     under `tests/unit/image/`.
+  - [ ] A modified boot file raises a tamper report naming the path; a
+    kernel or firmware update run through the pre- and post-transaction hooks
+    gives a new baseline and no report; a changed `grubenv` or
+    `loader/random-seed` raises no report, while a direct edit of
+    `config.txt`, `cmdline.txt` or lim's boot config raises one, also
+    while a failed transaction's record is left behind and when a firmware
+    package's hook rewrote it; `--accept-boot-file`, given twice, takes over
+    only the two named files, prints their old and new sha256 and records
+    them in the unlock record, the others keep their tamper report, and a
+    named path outside the boot partition, another `--type` or a remote
+    boot-update with the flag is refused before any write; the
+    `--help` text lists the flag as repeatable. A
+    transport config that group
+    or others can read is refused before any write, and the config file is
+    deleted after a successful bind.
 - Integration
   - [ ] A rootless test builds both initramfs flavours from fixtures and
-    checks their content lists for the WireGuard or Tor pieces and the Clevis
-    hook.
+    checks their content lists for the WireGuard or Tor pieces, the Tor client
+    binary and onion client authorization key, and the Clevis hook.
 - E2E
   - [ ] A QEMU test in CI boots a lim-encrypted Debian guest that unlocks
     from a Tang container over WireGuard.
@@ -281,3 +369,5 @@ flowchart TD
   - [ ] With a Tang container that refuses every recovery request, standing
     in for the closed release window of requirement 004, the guest stays at
     the dropbear prompt.
+  - [ ] The QEMU guest boots with one boot file changed on the disk image,
+    and a fake watcher receives the tamper report naming that file.
