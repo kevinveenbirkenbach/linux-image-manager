@@ -66,8 +66,9 @@ the thief cannot place a device on the site LAN.
    on its onion service for messages from an unlocked server: a planned
    reboot announcement, a tamper report, and the failed-update report of
    requirement 003, which only alarms and neither marks the server lost nor
-   closes a window (added 2026-12-17 after the PR 26 review). A message
-   counts only when it
+   closes a window (added 2026-12-17 after the PR 26 review), and the
+   transport config confirmation of decision 8 (added 2026-12-18). A
+   message counts only when it
    arrives through that server's own watcher key: a second WireGuard peer key
    or Tor client key that lives only in the encrypted root, never the
    initramfs transport key; the role installs the sending side on each
@@ -178,8 +179,9 @@ flowchart TD
 
 ### Watcher channel
 
-- [ ] An announcement, tamper report or failed-update report sent through a
-  server's own watcher key is accepted and logged; the same message through
+- [ ] An announcement, tamper report, failed-update report or transport
+  config confirmation sent through a server's own watcher key is accepted
+  and logged; the same message through
   that server's initramfs transport key, another server's key or any other
   route is refused with an alarm.
 - [ ] Over Tor, each server's watcher key is the only client authorization
@@ -191,7 +193,7 @@ flowchart TD
   kill switch removes and rotates it together with the transport keys.
 - [ ] Each server gets a systemd unit from the role that announces a planned
   reboot before `reboot.target` and that requirement 003's tamper check uses
-  to send its report.
+  to send its report and its transport config confirmation.
 
 ### Window
 
