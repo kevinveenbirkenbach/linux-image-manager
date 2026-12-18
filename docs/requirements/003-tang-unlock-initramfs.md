@@ -219,8 +219,9 @@ flowchart TD
   over the hash of exactly the named boot files, prints each path with its
   old and new sha256 and records them in the unlock record that
   boot-update selects by decision 11 of requirement 001 (the disk's LUKS
-  UUID, else `--unlock-target NAME`); every mismatch it does not name
-  still sends its tamper report and stops the whole refresh, and a named
+  UUID, else `--unlock-target NAME`); every other mismatch that the
+  refresh rule below does not except still sends its tamper report and
+  stops the whole refresh, and a named
   path outside the boot partition is refused before any write, naming the
   path. Every other `--type`, and the remote boot-update of a running
   server (requirement 002), refuses the flag before any write, and
@@ -347,7 +348,8 @@ flowchart TD
     only the two named files, prints their old and new sha256 and records
     them in the unlock record, the others keep their tamper report, and a
     named path outside the boot partition, another `--type` or a remote
-    boot-update with the flag is refused before any write. A
+    boot-update with the flag is refused before any write; the
+    `--help` text lists the flag as repeatable. A
     transport config that group
     or others can read is refused before any write, and the config file is
     deleted after a successful bind.
