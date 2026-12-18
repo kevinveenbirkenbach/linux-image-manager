@@ -41,6 +41,12 @@ check after unlock can see is reported.
 6. **Both backends**: initramfs-tools (Debian, Raspberry Pi OS) and mkinitcpio
    (Arch) get the same feature, through `lim --type image` and through
    `lim --type boot-update` of requirement 001.
+7. **One record per package transaction** (added 2026-12-17 after the
+   PR 26 review): the pre-transaction hook writes a record of its own per
+   transaction, and the post-transaction hook deletes only that record, so a
+   later successful transaction never removes the record a failed one left
+   behind. Rejected: one append-only record with a block per transaction,
+   because every hook would have to lock and rewrite a shared file.
 
 ## Approach
 
@@ -142,7 +148,9 @@ flowchart TD
 - [ ] The retry interval comes from the transport config, never from a lim
   flag, and is shorter than both the window minutes and the grace period of
   the same config, so no window opens and closes between two attempts and a
-  lost answer is retried inside the grace period; lim refuses a config whose
+  lost answer is retried inside the grace period, which requirement 004
+  keeps open after a served request even past the window minutes; lim
+  refuses a config whose
   interval is longer or equal before any write, naming the retry interval,
   the window minutes and the grace period.
 
@@ -165,13 +173,17 @@ flowchart TD
   by the update included.
 - [ ] A failed package transaction runs no post-transaction hook, so it can
   leave boot files changed without a new baseline. The pre-transaction hook
-  records, in the encrypted root, the name, version and archive sha256 of
-  each package the transaction installs; the post-transaction hook deletes
-  the record. A check, whether a pre-transaction hook, `lim boot-update` or
-  the boot unit, that finds a record left behind uses it for the files the
-  record explains; the record stays until `lim boot-update` has taken over
-  every hash it covers, and `lim boot-update` then deletes it. It accepts a
-  cached package only when its
+  writes a new record of its own under `/etc/lim/pending/` in the encrypted
+  root, holding the name, version and archive sha256 of each package the
+  transaction installs, and points `/etc/lim/pending/current` at it; the
+  package manager's lock allows one transaction at a time. The
+  post-transaction hook deletes only the record `current` names, and
+  `current` itself, so a record a failed transaction left behind survives
+  every later transaction. A check, whether a pre-transaction hook,
+  `lim boot-update` or the boot unit, that finds records left behind uses
+  each for the files it explains; each record stays until `lim boot-update`
+  has taken over every hash it covers, and `lim boot-update` then deletes
+  it. It accepts a cached package only when its
   archive sha256 equals the recorded one and the package manager's own
   signature check of the archive passes (its detached `.sig` checked with
   `pacman-key --verify` for pacman, the signed `Release` and `Packages`
@@ -204,15 +216,19 @@ flowchart TD
 - [ ] A unit compares the hashes after each boot and, on a mismatch, logs the
   changed paths and sends a tamper report through the watcher channel of
   requirement 004.
+- [ ] After each boot the same unit reports the sha256 of the transport
+  config inside the running initramfs through the watcher channel of
+  requirement 004, so the role learns which retry interval the server uses.
 - [ ] The README and `lim --help` state the limit of this check: a modified
   initramfs runs before the unit with the unlocked root and can disable the
   unit or its report, so the check catches only tampering that does not also
   target it; and while a failed transaction's record is left behind, a
-  changed initramfs raises only a failed-update report until
-  `lim boot-update` rebuilds it. Protection of a stolen device rests on the
-  release window of requirement 004: a power-cut window answers only
-  through the relay on the server's site LAN, and a planned-reboot window
-  needs the root-only watcher key and lasts only its minutes.
+  changed initramfs, kernel command line or lim boot config raises only a
+  failed-update report until `lim boot-update` rebuilds them. Protection
+  of a stolen device rests on the release window of requirement 004: a
+  power-cut window answers only through the relay on the server's site LAN,
+  and a planned-reboot window needs the root-only watcher key and lasts only
+  its minutes, plus at most one grace period after a served request.
 
 ### Tests
 
