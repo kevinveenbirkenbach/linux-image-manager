@@ -1,0 +1,283 @@
+# 003 - Self-unlock through Clevis and Tang over WireGuard or Tor
+
+## User Story
+
+As the operator of lim-encrypted servers, I want a server that rebooted after
+a power cut or a planned update to fetch its unlock key on its own from my Tang
+server over WireGuard or Tor, so that it comes back without me typing the
+passphrase, while a stolen device still stays locked and tampering that the
+check after unlock can see is reported.
+
+## Decisions (operator-confirmed 2026-12-16; do not re-litigate)
+
+1. **Pull, not push**: the server's initramfs fetches the key itself through
+   Clevis from a Tang server; no watcher sends a passphrase. Rejected: a
+   watcher that pushes the passphrase over `lim --type remote-unlock`, because
+   a password then travels the network and the watcher holds it.
+2. **Transport is WireGuard or Tor only**: the initramfs reaches Tang only
+   through a WireGuard tunnel or a Tor onion service, never over a plain LAN or
+   internet route. Rejected: LAN-only Tang, because the server has to unlock
+   away from the home network too. Away means at a site other than the
+   operator's network where Tang runs; requirement 004 still needs the
+   server present on the LAN of its own site after a power cut. Changed
+   2026-12-16 after review: after a power cut the initramfs reaches Tang
+   through the site probe's relay on the site LAN, not over its own
+   WireGuard or Tor transport, because a copied transport key and a decoy
+   on the site LAN could otherwise unlock a stolen server elsewhere. The
+   WireGuard or Tor transport stays for the planned-reboot window.
+3. **The transport keys are no custody proof**: the WireGuard and Tor client
+   keys live unencrypted in the initramfs, so Tang answers only inside a
+   release window the watcher of requirement 004 opens. This requirement makes
+   the server ready for that window; it never relies on the transport alone.
+4. **Own keyslot**: Clevis binds a dedicated LUKS keyslot per Tang server; the
+   operator's passphrase keyslot stays, and manual unlock with
+   `lim --type remote-unlock` keeps working over dropbear.
+5. **Tamper check after unlock**: the image records the sha256 of every boot
+   file in the encrypted root; a unit compares them after each unlock and
+   reports a mismatch to the watcher of requirement 004, which marks the
+   server as lost; its next deploy rotates the Tang keys.
+   Rejected: checking before the unlock, because a tampered initramfs can lie
+   about itself and the Pi has no TPM.
+6. **Both backends**: initramfs-tools (Debian, Raspberry Pi OS) and mkinitcpio
+   (Arch) get the same feature, through `lim --type image` and through
+   `lim --type boot-update` of requirement 001.
+7. **One record per package transaction** (added 2026-12-17 after the
+   PR 26 review): the pre-transaction hook writes a record of its own per
+   transaction, and the post-transaction hook deletes only that record, so a
+   later successful transaction never removes the record a failed one left
+   behind. Rejected: one append-only record with a block per transaction,
+   because every hook would have to lock and rewrite a shared file.
+
+## Approach
+
+```mermaid
+flowchart TD
+    subgraph P["🧭 0 · Preparation"]
+        P1["📋 Write requirements 003 and 004"] --> P2{"✅ Operator approves?"}
+        P2 -- "✏️ corrections" --> P1
+    end
+    P2 -- "🤖 yes" --> A1
+    subgraph A["🔐 A · Initramfs transport"]
+        A1["🧩 WireGuard hook for initramfs-tools and mkinitcpio"]
+        A2["🧅 Outbound Tor through SOCKS for the Clevis fetch"]
+        A1 --> A2
+        A2 --> AT{"🧪 Unit tests green?"}
+        AT -- "🔴 no: fix" --> A1
+    end
+    AT -- "🟢 yes" --> B1
+    subgraph B["🔑 B · Clevis binding"]
+        B1["🗝️ Bind a dedicated keyslot to the Tang URL"]
+        B2["🔁 boot-update adds, refreshes or removes the binding"]
+        B1 --> B2
+        B2 --> BT{"🧪 Integration tests green?"}
+        BT -- "🔴 no: fix" --> B1
+    end
+    BT -- "🟢 yes" --> C1
+    subgraph C["🛡️ C · Tamper check"]
+        C1["📜 Record boot file hashes in the encrypted root"]
+        C2["🔎 Compare after unlock, report a mismatch"]
+        C1 --> C2
+        C2 --> CT{"🧪 Tests green?"}
+        CT -- "🔴 no: fix" --> C1
+    end
+    CT -- "🟢 yes" --> E1
+    subgraph E["🚀 E · End to end"]
+        E1["🖥️ QEMU: guest unlocks from Tang over WireGuard, then over Tor"]
+        E2["🚫 Closed window: guest stays locked"]
+        E1 --> E2
+        E2 --> ET{"🧪 E2E green in CI?"}
+        ET -- "🔴 no: fix" --> A1
+        ET -- "🟢 yes" --> EF{"💬 Operator feedback?"}
+        EF -- "✏️ changes" --> A1
+    end
+    EF -- "👍 fits" --> D1["🏁 Review, commit with operator OK, hand-over"]
+```
+
+## Acceptance Criteria
+
+### Transport
+
+- [ ] `lim --type image` and `lim --type boot-update` accept
+  `--tang-url URL` with `--tang-transport wireguard|tor`; without
+  `--tang-transport` lim exits non-zero naming the flag.
+- [ ] `--tang-transport-config FILE` takes the transport config that the
+  role of requirement 004 exports for this server at deploy: for
+  `wireguard` the interface config with private key, peer, endpoint and
+  allowed IPs, for `tor` the onion address and the client authorization key;
+  for both the relay address of the site probe, the window minutes, the
+  grace period and the Clevis retry interval; without it lim exits non-zero
+  naming the flag.
+- [ ] With `wireguard`, the built initramfs contains the `wireguard` module,
+  `wg` and the interface config; the tunnel comes up before the Clevis hook
+  runs, checked by the hook order in the built image.
+- [ ] With `tor`, the Clevis hook config names the Tang URL only as a target
+  of Tor's SOCKS port with `socks5h`.
+- [ ] A direct Tang URL outside the allowed IPs of the WireGuard config, or
+  for `tor` not the onion address of the Tor config, is refused before any
+  write.
+- [ ] The relay URL of `--tang-relay-url` is checked on its own, never
+  against the WireGuard or Tor rule: its host must be a literal IP address
+  equal to the site probe's relay address in the transport config. A
+  hostname, a URL with user info, or any other address is refused before
+  any write, naming the flag and the expected address.
+
+### Binding
+
+- [ ] Binding needs no Tang connection: `--tang-adv FILE` takes the
+  advertisement that the role of requirement 004 exports for this server at
+  deploy, and lim passes it to `clevis luks bind` as `adv`, so binding works
+  while the release window is closed; `--tang-url` without `--tang-adv` exits
+  non-zero naming the flag.
+- [ ] `--tang-relay-url URL` names the site probe's relay on the site LAN.
+  The binding is one Clevis `sss` pin with threshold 1 over two Tang pins
+  with the same advertisement, the relay URL and the direct URL, so the
+  initramfs tries both and whichever path the open window allows answers;
+  without `--tang-relay-url` lim exits non-zero naming the flag.
+- [ ] The Clevis binding uses its own LUKS keyslot; `cryptsetup luksDump`
+  shows the passphrase keyslot unchanged after binding.
+- [ ] `lim --type boot-update --remove-tang-unlock` removes the binding and
+  every Clevis keyslot bound to that Tang server, a duplicate included, so
+  it also clears a duplicate that no current advertisement matches; the
+  dropbear unlock still works afterwards.
+- [ ] When Tang does not answer within the configured timeout, the boot falls
+  back to the dropbear prompt; it never hangs.
+- [ ] While the dropbear prompt waits, the Clevis fetch retries at a
+  configured interval, so a window that opens after the first timeout still
+  unlocks the server; the first successful unlock, by Tang or by the
+  passphrase, ends both.
+- [ ] The retry interval comes from the transport config, never from a lim
+  flag, and is shorter than both the window minutes and the grace period of
+  the same config, so no window opens and closes between two attempts and a
+  lost answer is retried inside the grace period, which requirement 004
+  keeps open after a served request even past the window minutes; lim
+  refuses a config whose
+  interval is longer or equal before any write, naming the retry interval,
+  the window minutes and the grace period.
+
+### Tamper check
+
+- [ ] The encrypted root holds `/etc/lim/boot-files.sha256` covering every
+  file of the boot partition (kernel, initramfs, boot config, firmware,
+  bootloader, device trees), refreshed by every lim boot-update and by a
+  package manager hook (APT or pacman) that lim installs into the image and
+  that runs after every transaction touching the boot partition, so a
+  regular kernel or firmware update raises no tamper report.
+- [ ] Every refresh checks before it writes: `lim boot-update` before its
+  own changes, and the package manager through a pre-transaction hook before
+  the transaction, compare the current hashes with the stored ones. A
+  mismatch, other than the partial package change below, sends a tamper
+  report and stops the refresh from taking over any hash, so an update
+  never turns a tampered file into the new baseline. With
+  no mismatch, the post-transaction hook, or `lim boot-update` after its
+  changes, takes over every new hash, kernel, initramfs and firmware written
+  by the update included. While a record of an earlier failed transaction
+  is left behind, the post-transaction hook takes over only the hashes of
+  files that its own transaction's packages ship; every other changed file,
+  the initramfs, the kernel command line and lim's boot config included,
+  keeps its stored hash until `lim boot-update` takes it over, so a later
+  successful transaction never baselines a change the left-behind record
+  cannot explain. This is intended: an initramfs that a later kernel
+  update regenerates stays un-baselined and raises the failed-update
+  report below at every check until `lim boot-update`.
+- [ ] A failed package transaction runs no post-transaction hook, so it can
+  leave boot files changed without a new baseline. The pre-transaction hook
+  writes a new record of its own under `/etc/lim/pending/` in the encrypted
+  root, holding the name, version and archive sha256 of each package the
+  transaction installs, and points `/etc/lim/pending/current` at it; the
+  package manager's lock allows one transaction at a time. The
+  post-transaction hook deletes only the record `current` names, and
+  `current` itself, so a record a failed transaction left behind survives
+  every later transaction. A check, whether a pre-transaction hook,
+  `lim boot-update` or the boot unit, that finds records left behind uses
+  each for the files it explains; each record stays until `lim boot-update`
+  has taken over every hash it covers, and `lim boot-update` then deletes
+  it. It accepts a cached package only when its
+  archive sha256 equals the recorded one and the package manager's own
+  signature check of the archive passes (its detached `.sig` checked with
+  `pacman-key --verify` for pacman, the signed `Release` and `Packages`
+  hashes for APT). A mismatching file equal to that file as shipped in such
+  a package is a partial package change: lim logs it, takes over its hash
+  and sends no tamper report. Boot files that no package ships (the
+  initramfs, the kernel command line, lim's own boot config) cannot be
+  checked that way: while a record is left behind, a mismatch in them sends
+  a failed-update report through the watcher channel of requirement 004
+  instead of a tamper report, naming the files, at every check until
+  `lim boot-update`, which rebuilds them, takes over their hashes. Any
+  other mismatch, and any mismatch when no record exists or the package
+  fails its check, stays a tamper report.
+- [ ] `lim --type boot-update` with a new `--tang-adv` and
+  `--tang-transport-config` for a server that already has a binding
+  replaces it: it binds the new Clevis keyslot first, checks it with
+  `clevis luks list`, and only then removes the old one, so
+  `cryptsetup luksDump` shows exactly one Clevis keyslot per Tang server.
+  With no free keyslot or a failed bind, lim exits non-zero and leaves the
+  old binding in place. When the removal of the old keyslot fails or lim is
+  interrupted after the bind, two Clevis keyslots exist for one Tang
+  server. The next `lim --type boot-update` with `--tang-adv` and
+  `--tang-transport-config` keeps the one whose pin carries that
+  advertisement and the relay and direct URLs of that config, and removes
+  the other; when both carry them, it keeps the lower-numbered keyslot;
+  when neither does, lim exits non-zero before any write, naming both
+  keyslots.
+  A `lim --type boot-update` without `--tang-adv` changes neither and warns,
+  naming both, and `--check` reports the duplicate without changing it.
+- [ ] A unit compares the hashes after each boot and, on a mismatch, logs the
+  changed paths and sends a tamper report through the watcher channel of
+  requirement 004.
+- [ ] lim copies the file given to `--tang-transport-config` into the
+  initramfs byte for byte. Before `switch_root` the initramfs writes the
+  sha256 of that copy to `/run/lim/transport-config.sha256`, which survives
+  into the booted system, and after each boot the same unit reports that
+  file's value through the watcher channel of requirement 004, so the role
+  learns which config the server booted with, also when a `lim boot-update`
+  has since written a newer initramfs that has not booted yet.
+- [ ] The README and `lim --help` state the limit of this check: a modified
+  initramfs runs before the unit with the unlocked root and can disable the
+  unit or its report, so the check catches only tampering that does not also
+  target it; and while a failed transaction's record is left behind, a
+  changed initramfs, kernel command line or lim boot config raises only a
+  failed-update report until `lim boot-update` rebuilds them. Protection
+  of a stolen device rests on the release window of requirement 004: a
+  power-cut window answers only through the relay on the server's site LAN,
+  and a planned-reboot window needs the root-only watcher key and lasts only
+  its minutes, plus at most one grace period after a served request; until
+  the server confirms its latest transport config, requirement 004 raises
+  both minutes and grace period to twice the longest retry interval the
+  server may still run.
+
+### Tests
+
+- Unit
+  - [ ] Hook order, argv of the Clevis bind with the offline advertisement
+    as one `sss` pin over the relay and the direct URL and of the unbind,
+    the direct and relay Tang URL validation, the retry interval check, the
+    hash file writer, the package manager hook files for APT and pacman, the
+    refresh that stops on a mismatch found before it writes, the partial
+    package change after a failed transaction (record written, kept across
+    checks and across a later successful transaction whose post-transaction
+    hook deletes only its own record and takes over only the hashes of its
+    own packages' files, deleted by `lim boot-update`, a
+    generated file reported as a failed update at every check until then,
+    a package that fails its sha256 or signature check refused), the
+    byte-for-byte copy of the transport config, its sha256 in
+    `/run/lim/transport-config.sha256` and the boot unit's report of it,
+    and the binding
+    replacement that binds before it removes, keeps the old
+    binding on a failed bind and cleans up a duplicate keyslot are covered
+    under `tests/unit/image/`.
+- Integration
+  - [ ] A rootless test builds both initramfs flavours from fixtures and
+    checks their content lists for the WireGuard or Tor pieces and the Clevis
+    hook.
+- E2E
+  - [ ] A QEMU test in CI boots a lim-encrypted Debian guest that unlocks
+    from a Tang container over WireGuard.
+  - [ ] The same guest unlocks over the Tor test network while its direct
+    route to the Tang container is blocked.
+  - [ ] With Tang unreachable, the guest falls back to the dropbear prompt
+    within the configured timeout.
+  - [ ] With Tang unreachable at boot and reachable a minute later, the guest
+    unlocks by itself through the retry.
+  - [ ] With a Tang container that refuses every recovery request, standing
+    in for the closed release window of requirement 004, the guest stays at
+    the dropbear prompt.

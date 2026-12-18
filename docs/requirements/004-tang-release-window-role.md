@@ -1,0 +1,272 @@
+# 004 - Tang release window as an Infinito role
+
+## User Story
+
+As the operator of lim-encrypted servers, I want an Infinito role that runs a
+Tang server reachable only over WireGuard or Tor and opens it per server only
+when the outage pattern says the device is still mine, so that servers from
+requirement 003 come back by themselves after a power cut or a planned reboot,
+while a single stolen device stays locked and raises an alarm, as long as
+the thief cannot place a device on the site LAN.
+
+## Decisions (operator-confirmed 2026-12-16; do not re-litigate)
+
+1. **Own repository**: the role lives in its own wrapper repository named
+   `i8-role-svc-luks-unlock`, an `svc-*` role configured through the Infinito
+   inventory. Rejected: rebuilding lim's unlock logic in Ansible, and a lim
+   mode without a role, because neither gives a reproducible deployment.
+2. **Runs on its own**: a systemd service and timer of the role decide, with
+   no operator approval per unlock. Rejected: a passkey approval per unlock,
+   because the operator wants recovery without a click.
+3. **Release window**: Tang is closed for every server by default. The
+   watcher opens it for one server for a configured number of minutes only
+   when that server and the probe of its site were both down, the probe is
+   back and the probe sees the server's waiting initramfs on the site LAN
+   (power cut), or when the unlocked server announced a planned reboot
+   before going down. The probe is an always-on device in the server's LAN;
+   it counts the server as present only when dropbear answers on the
+   server's LAN address with the pinned host key and the expected MAC. A
+   server that goes down while its site stays up, or that is not present on
+   the site LAN, gets no window and an alarm. Changed 2026-12-16 after
+   review: the first version opened the window on the outage pattern alone,
+   so a thief who cut the site's power, took the server and restored power
+   got a window for a device far from its site. The site is wherever the
+   server runs, with its own probe there; Tang and the watcher sit elsewhere
+   and are reached over WireGuard or Tor. The planned-reboot window has no
+   presence check: only the root-only watcher key of decision 7 can open it,
+   and its minutes, plus at most one grace period after a served request,
+   both raised while the server has not confirmed its latest transport
+   config (decision 8), bound it. Changed again 2026-12-16 after review: the
+   dropbear host key and the MAC can be copied from stolen boot media onto a
+   decoy left on the site LAN, so presence alone proves nothing. A power-cut
+   window therefore opens only the relay path: the server's initramfs reaches
+   its Tang instance over the site LAN through the site probe, which forwards
+   over its own WireGuard tunnel, and the instance answers a power-cut
+   recovery only from that tunnel. A stolen server away from the site LAN
+   cannot reach Tang on that path, even with a decoy on the site LAN that
+   passes the presence check. The presence check stays as the trigger that a
+   waiting server exists. Only a planned-reboot window opens the server's
+   direct WireGuard or Tor path. Limit: the relay accepts any client on the
+   site LAN during a power-cut window, so a thief who keeps a device on that
+   LAN and holds the Clevis data from the stolen disk's LUKS header can
+   recover the key through it. The theft protection therefore holds only as
+   long as nobody but the operator can place a device on the site LAN.
+4. **Strict protection package**: one Clevis keyslot per server and Tang
+   server, Tang keys and WireGuard keys as `systemd-creds` created by the
+   Ansible deploy, unlock only over WireGuard or Tor, at most a configured
+   number of windows per server and day, an alarm on every window, every
+   served recovery request and every refusal, and no window on any anomaly
+   (unknown peer key,
+   unexpected site, limit reached).
+5. **Kill switch**: one inventory flag marks a server as lost; the next deploy
+   removes its WireGuard peer and Tor client key and rotates the Tang keys.
+6. **Tamper reports close the door**: a tamper report from requirement 003
+   marks the server as lost until the operator clears it; the next deploy
+   then applies the kill switch.
+7. **One watcher channel**: the watcher listens on its WireGuard address and
+   on its onion service for messages from an unlocked server: a planned
+   reboot announcement, a tamper report, and the failed-update report of
+   requirement 003, which only alarms and neither marks the server lost nor
+   closes a window (added 2026-12-17 after the PR 26 review), and the
+   transport config confirmation of decision 8 (added 2026-12-18). A
+   message counts only when it
+   arrives through that server's own watcher key: a second WireGuard peer key
+   or Tor client key that lives only in the encrypted root, never the
+   initramfs transport key; the role installs the sending side on each
+   server. Changed 2026-12-16 after review: the first version accepted the
+   initramfs transport key, which sits unencrypted on the boot partition, so
+   anyone who once copied it could forge a planned reboot and unlock a stolen
+   device. An onion service cannot tell its authorized clients apart, so over
+   Tor each server's watcher key is the only client authorization of a
+   watcher onion service of its own; over WireGuard the watcher key is a peer
+   of its own with its own address.
+8. **A lost answer always gets its retry** (added 2026-12-17 after the
+   PR 26 review): once a window has served a recovery request, it closes a
+   grace period after that request, even when this runs past its minutes by
+   up to one grace period. Rejected: a hard cap at the minutes, which drops
+   the retry of an answer lost near the end. Until a server confirms the
+   latest transport config, the role raises that server's window minutes
+   and grace period to twice the longest retry interval of the config it
+   last confirmed and every config exported after it, so lowering the
+   interval, minutes and grace period never strands a server that has not
+   yet run `lim boot-update`. Rejected: refusing only a grace period below the
+   previously exported interval, which cannot see whether a server applied
+   a newer config, and only warning, which leaves the gap open.
+
+## Approach
+
+```mermaid
+flowchart TD
+    subgraph P["🧭 0 · Preparation"]
+        P1["📋 Requirements 003 and 004 approved"] --> P2{"🏗️ Repository created?"}
+    end
+    P2 -- "✅ yes" --> A1
+    subgraph A["📦 A · Role skeleton"]
+        A1["🧩 svc role: Tang, WireGuard, Tor onion with client auth"]
+        A2["🔐 Keys as systemd-creds from the deploy"]
+        A1 --> A2
+        A2 --> AT{"🧪 Lint and unit tests green?"}
+        AT -- "🔴 no: fix" --> A1
+    end
+    AT -- "🟢 yes" --> B1
+    subgraph B["⏱️ B · Watcher and window"]
+        B1["📡 Probe servers and site probes"]
+        B2["🪟 Open or keep closed per pattern, rate limit"]
+        B3["📣 Alarm on window, served request, refusal"]
+        B1 --> B2 --> B3
+        B3 --> BT{"🧪 Unit tests of the decision table green?"}
+        BT -- "🔴 no: fix" --> B1
+    end
+    BT -- "🟢 yes" --> C1
+    subgraph C["🚀 C · End to end"]
+        C1["🖥️ Power cut: server and probe down, window opens, guest unlocks"]
+        C2["🚫 Single outage, lost flag, tamper report: guest stays locked"]
+        C1 --> C2
+        C2 --> CT{"🧪 E2E green?"}
+        CT -- "🔴 no: fix" --> A1
+        CT -- "🟢 yes" --> CF{"💬 Operator feedback?"}
+        CF -- "✏️ changes" --> A1
+    end
+    CF -- "👍 fits" --> D1["🏁 Review, commit with operator OK, hand-over"]
+```
+
+## Acceptance Criteria
+
+### Deployment
+
+- [ ] The role deploys Tang listening only on the WireGuard address; each
+  Tor onion service forwards to its Tang instance's port on that address, so
+  a port scan of every address that `ip -o addr` lists on the host finds a
+  Tang port only on the WireGuard address.
+- [ ] Each server gets its own Tang instance with its own keys, on its own
+  port of the WireGuard address and its own onion service, reachable only
+  through that server's WireGuard peer, its onion client authorization or
+  its site probe's relay tunnel, so a
+  window enables exactly one server and every served recovery request names
+  its server.
+- [ ] The role deploys a relay on each site probe: it listens on the site
+  LAN for that site's servers and forwards to their Tang instances over the
+  probe's own WireGuard tunnel. Each instance has a relay path, answered only
+  from that probe's tunnel address, and a direct path over the server's
+  WireGuard peer or onion service, and a window enables exactly one of them.
+- [ ] The deploy exports per server the Tang advertisement for requirement
+  003's `--tang-adv` and the transport config for its
+  `--tang-transport-config`, so binding never needs an open window; the
+  transport config also carries the relay address of the server's site
+  probe, its window minutes, grace period and Clevis retry interval, the
+  single source requirement 003 checks against. The deploy refuses an
+  inventory whose retry interval is not shorter than both the window
+  minutes and the grace period, naming the server and the three values, and
+  it lists every server whose exported transport config changed since the
+  last deploy, since the change reaches a server only with its next
+  `lim --type boot-update`.
+- [ ] The role keeps per server an ordered list of the transport configs it
+  exported, each with its sha256 and retry interval: the server's active
+  entry, which is the one it last confirmed through the watcher channel
+  with the sha256 that the boot unit of requirement 003 reports, and every
+  entry exported after it; a server that never confirmed keeps every
+  export, with no active entry. A confirmation matches the newest entry
+  with that sha256, makes it the active entry and drops every entry before
+  it; a sha256 that matches no kept entry raises an alarm and changes
+  nothing. Each window of the server uses as minutes and as grace period
+  the larger of the configured value and twice the longest retry interval
+  of all kept entries, the active one included, so an initramfs that
+  retries at any interval it may still run neither misses a window between
+  two attempts nor loses its retry after a served request. Once the latest
+  export is the active entry, the configured values apply again.
+- [ ] Tang keys, the WireGuard private key and the Tor client keys exist on
+  disk only as `systemd-creds` files: after the deploy the role's key
+  directories hold only `.cred` files, and Tang reads its keys through
+  `LoadCredentialEncrypted=` from its runtime credentials directory.
+- [ ] Every setting (servers with LAN address, MAC and pinned dropbear host
+  key, site probes with their relay addresses, window minutes, grace period,
+  Clevis retry interval,
+  daily limit, alarm target,
+  watcher channel address) comes from the inventory; a missing one fails the
+  deploy naming the key.
+
+### Watcher channel
+
+- [ ] An announcement, tamper report, failed-update report or transport
+  config confirmation sent through a server's own watcher key is accepted
+  and logged; the same message through
+  that server's initramfs transport key, another server's key or any other
+  route is refused with an alarm.
+- [ ] Over Tor, each server's watcher key is the only client authorization
+  of that server's own watcher onion service, and a message on it counts for
+  that server only; over WireGuard, the watcher key is a peer of its own
+  whose address names the server.
+- [ ] The watcher key is deployed into the encrypted root only; the built
+  initramfs contains no watcher key, checked by its content list, and the
+  kill switch removes and rotates it together with the transport keys.
+- [ ] Each server gets a systemd unit from the role that announces a planned
+  reboot before `reboot.target` and that requirement 003's tamper check uses
+  to send its report and its transport config confirmation.
+
+### Window
+
+- [ ] A decision table test covers each pattern: power cut with the server
+  present on the site LAN opens the relay path only, power cut without that
+  presence stays closed, announced reboot opens the direct path only, single
+  outage stays closed, lost flag stays closed, tamper report stays closed,
+  daily limit reached stays closed.
+- [ ] During a power-cut window the instance refuses a recovery request on
+  the direct path with an alarm, so a copied transport key away from the
+  site gains nothing from a decoy that passes the presence check.
+- [ ] The presence check counts the server as present only when its LAN
+  address answers with the pinned dropbear host key and the expected MAC; a
+  wrong host key or MAC counts as absent and raises an alarm.
+- [ ] A window with no served recovery request closes after its minutes.
+  Once its Tang instance has served the first recovery request, the window
+  closes a configured grace period after that request, even when this runs
+  past its minutes by up to one grace period, so Clevis can always retry a
+  lost answer. The watcher reads served
+  requests from that instance's log, because Tang answers before Clevis
+  unlocks and no unlock message exists.
+- [ ] A tamper report or a set lost flag closes that server's open window at
+  once, without waiting for its minutes or its grace period.
+- [ ] Every opened window, served recovery request, refusal, tamper report
+  and failed-update report produces one alarm with server, reason and time.
+  A failed-update report of requirement 003 neither marks the server as
+  lost nor closes its window; only a tamper report does.
+
+### Kill switch
+
+- [ ] Setting the lost flag and deploying removes the server's WireGuard
+  peers, Tor client keys and watcher key and rotates the Tang keys of its
+  instance by deleting the old ones, so the instance cannot recover the old
+  binding: Tang keeps rotated keys for recovery unless they are gone. The
+  server's next boot falls back to the dropbear prompt.
+- [ ] After the operator clears the flag, the next deploy exports a new
+  advertisement and transport config, and `lim --type boot-update` with them
+  replaces the binding as requirement 003 specifies: it binds and checks the
+  new Clevis keyslot first and removes the stale one after, so the server
+  keeps one keyslot per Tang server.
+
+### Tests
+
+- Unit
+  - [ ] The window decision table, the rate limit, the close after the
+    grace period of the first served recovery request, also past the window
+    minutes, minutes and grace period raised to twice the longest retry
+    interval of the active and every later entry, a confirmation that
+    makes the newest entry with its sha256 active, drops the entries before
+    it and lowers both once the latest export is active, a revert export
+    with a repeated sha256, an unknown confirmation sha256
+    that raises an alarm and changes nothing, a confirmation through any
+    route but the server's own watcher key refused, and the immediate close
+    of an open window on a tamper report or lost flag, and a failed-update
+    report that neither closes the window nor sets the lost flag, are
+    covered without network.
+- Integration
+  - [ ] A container test deploys the role and checks the listening sockets,
+    the credential files and the closed default window.
+- E2E
+  - [ ] With requirement 003's QEMU guest on the probe's LAN, a simulated
+    power cut unlocks the guest.
+  - [ ] Each of these keeps the guest locked, and its alarm names the
+    refusing rule: a single outage, the lost flag, a tamper report, a planned
+    reboot announcement forged with the initramfs transport key, a
+    simulated power cut with the guest moved off the site LAN, and a
+    simulated power cut with a decoy holding the guest's host key and MAC on
+    the site LAN while the guest asks Tang over its direct path.
