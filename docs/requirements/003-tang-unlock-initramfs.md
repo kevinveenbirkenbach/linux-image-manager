@@ -217,17 +217,21 @@ flowchart TD
   the README says so. FAT metadata is never hashed.
 - [ ] `lim --type boot-update --accept-boot-file PATH`, repeatable, takes
   over the hash of exactly the named boot files, prints each path with its
-  old and new sha256 and records them in the unlock record of requirement
-  001; every mismatch
-  it does not name still sends its tamper report, and a named path outside
-  the boot partition is refused before any write, naming the path. Every
-  other `--type`, and the remote boot-update of a running server
-  (requirement 002), refuses the flag before any write.
+  old and new sha256 and records them in the unlock record that
+  boot-update selects by decision 11 of requirement 001 (the disk's LUKS
+  UUID, else `--unlock-target NAME`); every mismatch it does not name
+  still sends its tamper report and stops the whole refresh, and a named
+  path outside the boot partition is refused before any write, naming the
+  path. Every other `--type`, and the remote boot-update of a running
+  server (requirement 002), refuses the flag before any write, and
+  `lim --type boot-update --help` lists it as repeatable.
 - [ ] Every refresh checks before it writes: `lim boot-update` before its
   own changes, and the package manager through a pre-transaction hook before
   the transaction, compare the current hashes with the stored ones. A
-  mismatch, other than the partial package change below or a file that
-  `--accept-boot-file` names, sends a tamper report and stops the refresh
+  mismatch, other than the partial package change below, the initramfs
+  while a failed transaction's record is left behind, or, in
+  `lim boot-update` only, a file that `--accept-boot-file` names, sends a
+  tamper report and stops the refresh
   from taking over any hash, so an update never turns a tampered file into
   the new baseline. With no mismatch, the post-transaction hook, or
   `lim boot-update` after its changes, takes over every new hash, kernel,
