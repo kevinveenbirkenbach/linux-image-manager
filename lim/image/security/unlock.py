@@ -37,7 +37,7 @@ def build_unlock_argv(target: str, key: str, unlock_command: str, alias: str) ->
         ssh += ["-i", str(Path(key).expanduser())]
     if unlock_command:
         ssh += ["-t"]
-    ssh += [f"root@{target}"]
+    ssh += ["--", f"root@{target}"]
     if unlock_command:
         ssh += [unlock_command]
     if target.endswith(".onion"):

@@ -117,6 +117,7 @@ FORGED_RESULTS = [
     {"host_keys": [f"{INITRAMFS_KEY}\nHost *"]},
     {"system_host_keys": NEW_SYSTEM_KEY},
     {"unlock_command": ["cryptroot-unlock"]},
+    {"unlock_command": "-oProxyCommand=touch /tmp/owned"},
 ]
 
 

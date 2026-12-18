@@ -34,6 +34,10 @@ class TestBuildUnlockArgv:
         assert "StrictHostKeyChecking=yes" in argv
         assert not any("/dev/null" in part or part.endswith("=no") for part in argv)
 
+    def test_recorded_option_shaped_command_never_reaches_ssh_options(self):
+        argv = unlock.build_unlock_argv("10.0.0.9", "", "-oProxyCommand=touch x", "boot.pi")
+        assert argv[argv.index("--") + 1 :] == ["root@10.0.0.9", "-oProxyCommand=touch x"]
+
 
 class TestRemoteUnlock:
     @pytest.fixture

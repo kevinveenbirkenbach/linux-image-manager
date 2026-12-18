@@ -11,6 +11,8 @@ from lim.image.initramfs.update.options import BootUpdateOptions
 from lim.image.security import hostkeys, unlock
 from lim.image.session import ImageSession
 
+UNLOCK_COMMANDS = ("", "cryptroot-unlock")
+
 
 @dataclass(frozen=True)
 class BootResult:
@@ -53,9 +55,15 @@ def result_from(data: object) -> BootResult:
             f"The boot update result names no onion address: {onion!r}; "
             "refusing to write it into the SSH config."
         )
+    unlock_command = _text("unlock_command", data["unlock_command"])
+    if unlock_command not in UNLOCK_COMMANDS:
+        raise LimError(
+            f"The boot update result names an unknown unlock command: {unlock_command!r}; "
+            "refusing to record it."
+        )
     return BootResult(
         onion=onion,
-        unlock_command=_text("unlock_command", data["unlock_command"]),
+        unlock_command=unlock_command,
         host_keys=_keys("host_keys", data["host_keys"]),
         system_host_keys=_keys("system_host_keys", data["system_host_keys"]),
     )
