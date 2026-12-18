@@ -14,6 +14,8 @@ from lim.image import wizard as image_wizard
 from lim.image.initramfs.update import options as boot_update_options
 from lim.image.initramfs.update import run as boot_update
 from lim.image.security import unlock as image_unlock
+from lim.image.security.tang import options as tang_options
+from lim.image.security.tang import validate as tang_validate
 from lim.storage import raid1, single_drive
 
 
@@ -162,6 +164,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="sha256 hex digest the --catalog file must match; lim refuses the file otherwise.",
     )
     boot_update_options.add_arguments(parser)
+    tang_options.add_arguments(parser)
     return parser
 
 
@@ -204,6 +207,7 @@ def main(argv: list[str] | None = None) -> None:
     print(command.description)
 
     try:
+        tang_validate.validate(tang_options.from_args(args), args.type)
         _use_pinned_catalog(args.catalog, args.catalog_sha256)
         if not args.auto_confirm:
             input("Press Enter to execute or Ctrl+C to cancel...")
