@@ -126,6 +126,8 @@ the thief cannot place a device on the site LAN.
     `--with-key=host+tpm2` and the deploy fails when the TPM is unavailable,
     instead of `--with-key=auto`, which falls back to the disk key when the
     TPM device is not visible (changed 2026-12-18 after the PR 32 review).
+    The kill switch needs no TPM, so it runs before the credential step
+    and a missing TPM never keeps a lost server's peer or old Tang keys.
     Limit: without a TPM the host key lies on the same disk, so theft of the
     whole Tang host then exposes the keys.
 
@@ -300,7 +302,9 @@ flowchart TD
   peers, Tor client keys and watcher key and rotates the Tang keys of its
   instance by deleting the old ones, so the instance cannot recover the old
   binding: Tang keeps rotated keys for recovery unless they are gone. The
-  server's next boot falls back to the dropbear prompt.
+  server's next boot falls back to the dropbear prompt. These removals run
+  before the credential step, so they also take effect when that deploy
+  then fails on an unavailable TPM.
 - [ ] A tamper report makes the watcher write the server's lost mark into
   the role-owned state file, and the next deploy with the inventory flag
   unset still applies the kill switch, checked by the unit test of the
@@ -331,6 +335,11 @@ flowchart TD
     of an open window on a tamper report or lost flag, and a failed-update
     report that neither closes the window nor sets the lost flag, are
     covered without network.
+  - [ ] The deploy's credential step on a Tang host marked with a TPM2
+    creates the credentials with `--with-key=host+tpm2` when the TPM is
+    visible and fails naming the host when it is not, after the kill switch
+    of a lost server has run; a host marked without a TPM gets
+    `--with-key=host`. The TPM device is faked, so no TPM is needed.
 - Integration
   - [ ] A container test deploys the role and checks the listening sockets,
     the credential files, the closed default window, the nftables drop in
