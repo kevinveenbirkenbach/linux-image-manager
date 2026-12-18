@@ -1,0 +1,151 @@
+import pytest
+
+from lim.core.errors import LimError
+from lim.image.initramfs.mkinitcpio import MkinitcpioBackend
+
+PLAIN = "HOOKS=(base netconf dropbear encryptssh filesystems)\n"
+TOR = "HOOKS=(base netconf tor dropbear encryptssh filesystems)\n"
+
+
+def _write(root, relative, text):
+    path = root / relative
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+    return path
+
+
+def _contents(*paths):
+    return [path.read_text() for path in paths]
+
+
+def test_drop_in_that_adds_tor_is_detected(tmp_path):
+    main = _write(tmp_path, "etc/mkinitcpio.conf", PLAIN)
+    dropin = _write(tmp_path, "etc/mkinitcpio.conf.d/50-tor.conf", TOR)
+    backend = MkinitcpioBackend()
+
+    assert backend.tor_boot_enabled(tmp_path) is True
+    backend.enable_tor_boot(tmp_path, tmp_path)
+    assert _contents(main, dropin) == [PLAIN, TOR]
+
+
+def test_later_drop_in_in_version_order_wins(tmp_path):
+    main = _write(tmp_path, "etc/mkinitcpio.conf", TOR)
+    earlier = _write(tmp_path, "etc/mkinitcpio.conf.d/9-tor.conf", TOR)
+    later = _write(tmp_path, "etc/mkinitcpio.conf.d/10-plain.conf", PLAIN)
+    backend = MkinitcpioBackend()
+
+    assert backend.tor_boot_enabled(tmp_path) is False
+    backend.enable_tor_boot(tmp_path, tmp_path)
+    assert _contents(main, earlier, later) == [TOR, TOR, TOR]
+
+
+def test_preset_all_config_ignores_drop_ins(tmp_path):
+    main = _write(tmp_path, "etc/mkinitcpio.conf", TOR)
+    dropin = _write(tmp_path, "etc/mkinitcpio.conf.d/50-tor.conf", TOR)
+    custom = _write(tmp_path, "etc/mkinitcpio-custom.conf", PLAIN)
+    _write(
+        tmp_path,
+        "etc/mkinitcpio.d/linux.preset",
+        "ALL_config='/etc/mkinitcpio-custom.conf'\nPRESETS=('default' 'fallback')\n",
+    )
+    backend = MkinitcpioBackend()
+
+    assert backend.tor_boot_enabled(tmp_path) is False
+    backend.enable_tor_boot(tmp_path, tmp_path)
+    assert _contents(main, dropin, custom) == [TOR, TOR, TOR]
+
+
+def test_presets_that_disagree_are_refused(tmp_path):
+    main = _write(tmp_path, "etc/mkinitcpio.conf", TOR)
+    custom = _write(tmp_path, "etc/mkinitcpio-custom.conf", PLAIN)
+    _write(
+        tmp_path,
+        "etc/mkinitcpio.d/linux.preset",
+        "PRESETS=('default' 'fallback')\ndefault_config=\"/etc/mkinitcpio-custom.conf\"\n",
+    )
+    backend = MkinitcpioBackend()
+
+    for action in (backend.tor_boot_enabled, lambda root: backend.enable_tor_boot(root, root)):
+        with pytest.raises(LimError, match="disagree") as error:
+            action(tmp_path)
+        assert str(main) in str(error.value)
+        assert str(custom) in str(error.value)
+    assert _contents(main, custom) == [TOR, PLAIN]
+
+
+def test_drop_ins_follow_gnu_version_order(tmp_path):
+    main = _write(tmp_path, "etc/mkinitcpio.conf", PLAIN)
+    tilde = _write(tmp_path, "etc/mkinitcpio.conf.d/50-tor~1.conf", TOR)
+    plain = _write(tmp_path, "etc/mkinitcpio.conf.d/50-tor.conf", PLAIN)
+    backend = MkinitcpioBackend()
+
+    assert backend.tor_boot_enabled(tmp_path) is False
+    assert backend.tor_boot_config_paths(tmp_path) == ("etc/mkinitcpio.conf.d/50-tor.conf",)
+    backend.enable_tor_boot(tmp_path, tmp_path)
+    assert _contents(main, tilde, plain) == [PLAIN, TOR, TOR]
+
+
+def test_empty_preset_config_falls_back_to_default_sources(tmp_path):
+    _write(tmp_path, "etc/mkinitcpio.conf", PLAIN)
+    _write(tmp_path, "etc/mkinitcpio.conf.d/50-tor.conf", TOR)
+    _write(
+        tmp_path,
+        "etc/mkinitcpio.d/linux.preset",
+        "ALL_config=''\ndefault_config=\"\"\nPRESETS=('default' 'fallback')\n",
+    )
+
+    assert MkinitcpioBackend().tor_boot_enabled(tmp_path) is True
+
+
+def test_drop_in_name_with_a_carriage_return_is_read(tmp_path):
+    _write(tmp_path, "etc/mkinitcpio.conf", PLAIN)
+    _write(tmp_path, "etc/mkinitcpio.conf.d/50-tor\r.conf", TOR)
+
+    assert MkinitcpioBackend().tor_boot_enabled(tmp_path) is True
+
+
+@pytest.mark.parametrize("config", ["/boot/custom.conf", "/boot/firmware/custom.conf"])
+def test_preset_config_on_the_boot_partition_is_refused(tmp_path, config):
+    _write(tmp_path, "etc/mkinitcpio.conf", PLAIN)
+    custom = _write(tmp_path, config.lstrip("/"), TOR)
+    _write(tmp_path, "etc/mkinitcpio.d/linux.preset", f"PRESETS=(default)\nALL_config='{config}'\n")
+    backend = MkinitcpioBackend()
+
+    for action in (backend.tor_boot_enabled, lambda root: backend.enable_tor_boot(root, root)):
+        with pytest.raises(LimError, match="boot partition"):
+            action(tmp_path)
+    assert _contents(custom) == [TOR]
+
+
+@pytest.mark.parametrize(
+    "mutation",
+    [
+        "HOOKS+=(tor)",
+        "HOOKS[2]=tor",
+        "unset HOOKS",
+        "unset -v -- HOOKS",
+        "declare -a HOOKS=(base tor dropbear)",
+        "readonly HOOKS=(base tor dropbear)",
+        "export HOOKS",
+    ],
+)
+def test_hooks_mutation_is_refused_naming_the_line(tmp_path, mutation):
+    main = _write(tmp_path, "etc/mkinitcpio.conf", TOR)
+    dropin = _write(tmp_path, "etc/mkinitcpio.conf.d/50-tor.conf", f"{PLAIN}{mutation}\n")
+    backend = MkinitcpioBackend()
+
+    for action in (backend.tor_boot_enabled, lambda root: backend.enable_tor_boot(root, root)):
+        with pytest.raises(LimError, match=f"{dropin}:2"):
+            action(tmp_path)
+    assert _contents(main, dropin) == [TOR, f"{PLAIN}{mutation}\n"]
+
+
+def test_preset_with_a_shell_expansion_is_refused(tmp_path):
+    _write(tmp_path, "etc/mkinitcpio.conf", TOR)
+    _write(
+        tmp_path,
+        "etc/mkinitcpio.d/linux.preset",
+        'PRESETS=(default)\nALL_config="$CONFIG"\n',
+    )
+    with pytest.raises(LimError, match="shell expansion"):
+        MkinitcpioBackend().tor_boot_enabled(tmp_path)

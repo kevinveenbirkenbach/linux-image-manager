@@ -1,5 +1,4 @@
 import re
-import shlex
 from pathlib import Path
 
 from lim import catalog, config
@@ -8,29 +7,19 @@ from lim.core.errors import LimError
 from lim.image import session as image_session
 from lim.image.initramfs import keygen
 from lim.image.initramfs.base import InitramfsBackend
+from lim.image.initramfs.mkinitcpio_hooks import (
+    MKINITCPIO_CONF_PATH,
+    effective_hooks,
+    hook_names,
+)
 from lim.image.plan import ImagePlan
 
 MKINITCPIO_HOOKS_PREFIX = (
     "base udev autodetect microcode modconf kms keyboard keymap consolefont block"
 )
 MKINITCPIO_HOOKS_SUFFIX = "filesystems fsck"
-MKINITCPIO_CONF_PATH = "etc/mkinitcpio.conf"
 DROPBEAR_KEY_TYPES = ("ecdsa", "rsa")
-_ACTIVE_HOOKS = re.compile(r"^[ \t]*HOOKS=\(([^)]*)\)", re.MULTILINE)
 _DROPBEAR_TOKEN = re.compile(r"(?<!\S)([\"']?)dropbear\1(?!\S)")
-_CONTINUATION = re.compile(r"^([^#\n]*)\\\n", re.MULTILINE)
-
-
-def _last_active_hooks(text: str) -> re.Match[str] | None:
-    hooks = list(_ACTIVE_HOOKS.finditer(text))
-    return hooks[-1] if hooks else None
-
-
-def _hooks(array: re.Match[str], path: Path) -> list[str]:
-    try:
-        return shlex.split(_CONTINUATION.sub(r"\1", array.group(1)), comments=True)
-    except ValueError as exc:
-        raise LimError(f"Cannot parse the active HOOKS array in {path}: {exc}") from exc
 
 
 def _active_dropbear(hooks: str) -> re.Match[str] | None:
@@ -65,28 +54,26 @@ class MkinitcpioBackend(InitramfsBackend):
         )
 
     def tor_boot_enabled(self, root: Path) -> bool:
-        mkinitcpio_path = root / MKINITCPIO_CONF_PATH
-        fsutil.refuse_symlinks(root, mkinitcpio_path)
-        if not mkinitcpio_path.is_file():
-            return False
-        array = _last_active_hooks(mkinitcpio_path.read_text())
-        return array is not None and "tor" in _hooks(array, mkinitcpio_path)
+        _, found = effective_hooks(root)
+        return found is not None and "tor" in hook_names(found[1], found[0])
+
+    def tor_boot_config_paths(self, root: Path) -> tuple[str, ...]:
+        _, found = effective_hooks(root)
+        return () if found is None else (str(found[0].relative_to(root)),)
 
     def enable_tor_boot(self, root: Path, _boot: Path) -> None:
-        mkinitcpio_path = root / MKINITCPIO_CONF_PATH
-        fsutil.refuse_symlinks(root, mkinitcpio_path)
-        text = mkinitcpio_path.read_text()
-        array = _last_active_hooks(text)
-        if array is None:
-            raise LimError(f"No active HOOKS array in {mkinitcpio_path}.")
-        if "tor" in _hooks(array, mkinitcpio_path):
+        sources, found = effective_hooks(root)
+        if found is None:
+            raise LimError(f"No active HOOKS array in {', '.join(map(str, sources))}.")
+        path, array = found
+        if "tor" in hook_names(array, path):
             return
         dropbear = _active_dropbear(array.group(1))
         if dropbear is None:
-            raise LimError(f"The active HOOKS array in {mkinitcpio_path} has no dropbear hook.")
-        ui.info(f"Adding the tor hook to {mkinitcpio_path}...")
+            raise LimError(f"The active HOOKS array in {path} has no dropbear hook.")
+        ui.info(f"Adding the tor hook to {path}...")
         position = array.start(1) + dropbear.start()
-        mkinitcpio_path.write_text(f"{text[:position]}tor {text[position:]}")
+        path.write_text(f"{array.string[:position]}tor {array.string[position:]}")
 
     def rebuild_initramfs(self, root: Path) -> None:
         ui.info("Rebuilding mkinitcpio...")
