@@ -153,6 +153,14 @@ def _restore(
         ) from failure
 
 
+def _backup_extra(
+    options: BootUpdateOptions, backend: InitramfsBackend, root: Path
+) -> tuple[str, ...]:
+    host_keys = backend.shared_host_key_paths() if options.rotate_host_keys else ()
+    tor = backend.tor_boot_config_paths(root) if _refreshes_tor(options, backend, root) else ()
+    return (*host_keys, *tor)
+
+
 def update_image(
     options: BootUpdateOptions, session: ImageSession, backend: InitramfsBackend
 ) -> None:
@@ -168,7 +176,7 @@ def update_image(
         name, record = records.select(options.unlock_target, session.root_partition_uuid, hostname)
         selected = (name, {**record, "hostname": hostname})
     tor_packages = _tor_packages(options, backend, root)
-    extra = backend.shared_host_key_paths() if options.rotate_host_keys else ()
+    extra = _backup_extra(options, backend, root)
     backup_dir = backup.create(system.real_home(), unlock.record_name(hostname), session, extra)
     session.mount_chroot_binds()
     session.copy_resolv_conf()

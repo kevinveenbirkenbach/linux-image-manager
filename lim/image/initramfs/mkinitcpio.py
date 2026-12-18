@@ -57,6 +57,10 @@ class MkinitcpioBackend(InitramfsBackend):
         _, found = effective_hooks(root)
         return found is not None and "tor" in hook_names(found[1], found[0])
 
+    def tor_boot_config_paths(self, root: Path) -> tuple[str, ...]:
+        _, found = effective_hooks(root)
+        return () if found is None else (str(found[0].relative_to(root)),)
+
     def enable_tor_boot(self, root: Path, _boot: Path) -> None:
         sources, found = effective_hooks(root)
         if found is None:

@@ -1,5 +1,6 @@
 import re
 import shlex
+import subprocess
 from pathlib import Path
 
 from lim.core import fsutil
@@ -12,7 +13,7 @@ _ACTIVE_HOOKS = re.compile(r"^[ \t]*HOOKS=\(([^)]*)\)", re.MULTILINE)
 _CONTINUATION = re.compile(r"^([^#\n]*)\\\n", re.MULTILINE)
 _PRESET_NAMES = re.compile(r"^[ \t]*PRESETS=\(([^)]*)\)", re.MULTILINE)
 _PRESET_CONFIG = re.compile(r"^[ \t]*(\w+)_config=(.*)$", re.MULTILINE)
-_DIGITS = re.compile(r"(\d+)")
+_HOOKS_MUTATION = re.compile(r"^[ \t]*(HOOKS\+=|HOOKS\[|unset[ \t]+HOOKS\b)", re.MULTILINE)
 
 HooksMatch = tuple[Path, re.Match[str]]
 
@@ -29,15 +30,27 @@ def hook_names(array: re.Match[str], path: Path) -> list[str]:
         raise LimError(f"Cannot parse the active HOOKS array in {path}: {exc}") from exc
 
 
-def _version_key(path: Path) -> list[str | int]:
-    return [int(part) if part.isdigit() else part for part in _DIGITS.split(path.name)]
+def _version_sorted(directory: Path, names: list[str]) -> list[Path]:
+    if not names:
+        return []
+    try:
+        result = subprocess.run(
+            ["sort", "-zV"],
+            input="".join(f"{name}\0" for name in names),
+            text=True,
+            capture_output=True,
+            check=True,
+        )
+    except (OSError, subprocess.CalledProcessError) as exc:
+        raise LimError(f"Cannot version-sort {directory} with sort -zV: {exc}") from exc
+    return [directory / name for name in result.stdout.split("\0") if name]
 
 
 def _sorted_files(root: Path, directory: Path, pattern: str) -> list[Path]:
     fsutil.refuse_symlinks(root, directory)
     if not directory.is_dir():
         return []
-    return sorted(directory.glob(pattern), key=_version_key)
+    return _version_sorted(directory, [path.name for path in directory.glob(pattern)])
 
 
 def _shell_words(path: Path, value: str) -> list[str]:
@@ -68,8 +81,12 @@ def _preset_configs(root: Path, preset: Path) -> list[tuple[str, Path | None]]:
     configs = {match.group(1): match.group(2) for match in _PRESET_CONFIG.finditer(text)}
     builds = []
     for name in _shell_words(preset, names[-1].group(1)):
-        keys = [key for key in (name, "ALL") if key in configs]
-        config_path = _image_config(root, preset, configs[keys[0]]) if keys else None
+        values = [
+            configs[key]
+            for key in (name, "ALL")
+            if key in configs and any(_shell_words(preset, configs[key]))
+        ]
+        config_path = _image_config(root, preset, values[0]) if values else None
         builds.append((name, config_path))
     return builds
 
@@ -79,7 +96,15 @@ def _last_hooks_in(root: Path, sources: list[Path]) -> HooksMatch | None:
     for path in sources:
         fsutil.refuse_symlinks(root, path)
         if path.is_file():
-            array = _last_active_hooks(path.read_text())
+            text = path.read_text()
+            mutation = _HOOKS_MUTATION.search(text)
+            if mutation is not None:
+                line = text.count("\n", 0, mutation.start()) + 1
+                raise LimError(
+                    f"{path}:{line} changes HOOKS with {mutation.group(1)!r}, which lim does "
+                    "not resolve; turn it into a plain HOOKS=(...) assignment."
+                )
+            array = _last_active_hooks(text)
             if array is not None:
                 found = (path, array)
     return found

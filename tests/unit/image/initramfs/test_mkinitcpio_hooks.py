@@ -73,6 +73,42 @@ def test_presets_that_disagree_are_refused(tmp_path):
     assert _contents(main, custom) == [TOR, PLAIN]
 
 
+def test_drop_ins_follow_gnu_version_order(tmp_path):
+    main = _write(tmp_path, "etc/mkinitcpio.conf", PLAIN)
+    tilde = _write(tmp_path, "etc/mkinitcpio.conf.d/50-tor~1.conf", TOR)
+    plain = _write(tmp_path, "etc/mkinitcpio.conf.d/50-tor.conf", PLAIN)
+    backend = MkinitcpioBackend()
+
+    assert backend.tor_boot_enabled(tmp_path) is False
+    assert backend.tor_boot_config_paths(tmp_path) == ("etc/mkinitcpio.conf.d/50-tor.conf",)
+    backend.enable_tor_boot(tmp_path, tmp_path)
+    assert _contents(main, tilde, plain) == [PLAIN, TOR, TOR]
+
+
+def test_empty_preset_config_falls_back_to_default_sources(tmp_path):
+    _write(tmp_path, "etc/mkinitcpio.conf", PLAIN)
+    _write(tmp_path, "etc/mkinitcpio.conf.d/50-tor.conf", TOR)
+    _write(
+        tmp_path,
+        "etc/mkinitcpio.d/linux.preset",
+        "ALL_config=''\ndefault_config=\"\"\nPRESETS=('default' 'fallback')\n",
+    )
+
+    assert MkinitcpioBackend().tor_boot_enabled(tmp_path) is True
+
+
+@pytest.mark.parametrize("mutation", ["HOOKS+=(tor)", "HOOKS[2]=tor", "unset HOOKS"])
+def test_hooks_mutation_is_refused_naming_the_line(tmp_path, mutation):
+    main = _write(tmp_path, "etc/mkinitcpio.conf", TOR)
+    dropin = _write(tmp_path, "etc/mkinitcpio.conf.d/50-tor.conf", f"{PLAIN}{mutation}\n")
+    backend = MkinitcpioBackend()
+
+    for action in (backend.tor_boot_enabled, lambda root: backend.enable_tor_boot(root, root)):
+        with pytest.raises(LimError, match=f"{dropin}:2"):
+            action(tmp_path)
+    assert _contents(main, dropin) == [TOR, f"{PLAIN}{mutation}\n"]
+
+
 def test_preset_with_a_shell_expansion_is_refused(tmp_path):
     _write(tmp_path, "etc/mkinitcpio.conf", TOR)
     _write(
