@@ -15,6 +15,31 @@ class BootUpdateOptions:
     unlock_target: str | None
 
 
+@dataclass(frozen=True)
+class BootUpdateMode:
+    remote: str | None
+    address: str | None
+    remote_user: str | None
+    running_system: bool
+
+    def remote_requested(self) -> bool:
+        return any(value is not None for value in (self.remote, self.address, self.remote_user))
+
+
+def _add_remote_arguments(parser: argparse.ArgumentParser) -> None:
+    remote = parser.add_argument_group("remote boot-update options")
+    remote.add_argument(
+        "--remote",
+        metavar="NAME",
+        help="Saved unlock record of a running system to update over SSH instead of a disk.",
+    )
+    remote.add_argument("--address", metavar="HOST", help="Address --remote connects to.")
+    remote.add_argument(
+        "--remote-user", metavar="USER", help="SSH login of --remote; needs sudo there."
+    )
+    remote.add_argument("--running-system", action="store_true", help=argparse.SUPPRESS)
+
+
 def add_arguments(parser: argparse.ArgumentParser) -> None:
     boot = parser.add_argument_group("boot-update options")
     boot.add_argument(
@@ -50,6 +75,7 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
         metavar="NAME",
         help="Unlock record to update when boot-update cannot tell which one belongs to the disk.",
     )
+    _add_remote_arguments(parser)
 
 
 def from_args(args: argparse.Namespace) -> BootUpdateOptions:
@@ -62,4 +88,13 @@ def from_args(args: argparse.Namespace) -> BootUpdateOptions:
         rotate_host_keys=args.rotate_host_keys,
         rotate_system_host_keys=args.rotate_system_host_keys,
         unlock_target=args.unlock_target,
+    )
+
+
+def mode_from_args(args: argparse.Namespace) -> BootUpdateMode:
+    return BootUpdateMode(
+        remote=args.remote,
+        address=args.address,
+        remote_user=args.remote_user,
+        running_system=args.running_system,
     )

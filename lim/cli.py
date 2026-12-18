@@ -11,8 +11,8 @@ from lim.data import crypt, sync
 from lim.image import backup, chroot
 from lim.image import setup as image_setup
 from lim.image import wizard as image_wizard
+from lim.image.initramfs.update import entry as boot_update
 from lim.image.initramfs.update import options as boot_update_options
-from lim.image.initramfs.update import run as boot_update
 from lim.image.security import unlock as image_unlock
 from lim.storage import raid1, single_drive
 
@@ -48,9 +48,10 @@ COMMANDS: dict[str, Command] = {
         needs_root=False,
     ),
     "boot-update": Command(
-        boot_update.run_boot_update,
-        "Offline Boot Update of an Encrypted Image:\n"
-        "  - Opens the LUKS root of a plugged-in lim image and refreshes its initramfs.\n"
+        boot_update.boot_update,
+        "Boot Update of an Encrypted Image:\n"
+        "  - Opens the LUKS root of a plugged-in lim image and refreshes its initramfs,\n"
+        "    or with --remote updates a running system over SSH or Tor.\n"
         "  - Adds or refreshes Tor unlock, unlock keys; rotates onion or host keys on request.",
         needs_root=True,
     ),
@@ -169,9 +170,10 @@ def _command_arguments(
     parser: argparse.ArgumentParser, args: argparse.Namespace
 ) -> tuple[tuple, dict]:
     options = boot_update_options.from_args(args)
+    mode = boot_update_options.mode_from_args(args)
     if args.type == "boot-update":
-        return (options,), {}
-    if any(astuple(options)):
+        return (options, mode), {}
+    if any(astuple(options)) or any(astuple(mode)):
         parser.error("boot-update options need --type boot-update.")
     if args.type == "guided":
         return (), {"auto_confirm": args.auto_confirm}
@@ -195,7 +197,8 @@ def main(argv: list[str] | None = None) -> None:
     command = COMMANDS[args.type]
     arguments, keywords = _command_arguments(parser, args)
 
-    if command.needs_root:
+    remote = boot_update_options.mode_from_args(args).remote_requested()
+    if command.needs_root and not remote:
         system.ensure_root()
 
     ui.header()

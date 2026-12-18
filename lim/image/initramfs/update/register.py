@@ -1,0 +1,81 @@
+import pwd
+from dataclasses import dataclass, fields
+from pathlib import Path
+
+from lim.core import system, ui
+from lim.core.errors import LimError
+from lim.image.initramfs.base import InitramfsBackend
+from lim.image.initramfs.update import records
+from lim.image.initramfs.update.options import BootUpdateOptions
+from lim.image.security import hostkeys, unlock
+from lim.image.session import ImageSession
+
+
+@dataclass(frozen=True)
+class BootResult:
+    onion: str
+    unlock_command: str
+    host_keys: list[str]
+    system_host_keys: list[str]
+
+
+def result_of(backend: InitramfsBackend, root: Path, onion: str) -> BootResult:
+    return BootResult(
+        onion=onion,
+        unlock_command=backend.unlock_command(),
+        host_keys=backend.host_public_keys(root),
+        system_host_keys=hostkeys.system_public_keys(root),
+    )
+
+
+def result_from(data: object) -> BootResult:
+    if not isinstance(data, dict):
+        raise LimError(f"The boot update result is no JSON object: {data!r}.")
+    for field in fields(BootResult):
+        if field.name not in data:
+            raise LimError(f"The boot update result misses the key {field.name!r}.")
+    return BootResult(**{field.name: data[field.name] for field in fields(BootResult)})
+
+
+def hostname_of(root: Path) -> str:
+    path = root / "etc/hostname"
+    return path.read_text().strip() if path.is_file() else ""
+
+
+def pin_only(unlock_target: str, session: ImageSession) -> None:
+    root = session.root_mount_path
+    name, record = records.select(unlock_target, session.root_partition_uuid, hostname_of(root))
+    system_keys = hostkeys.system_public_keys(root)
+    entry = pwd.getpwnam(system.real_user())
+    with hostkeys.trust_lock(entry):
+        unlock.save_record(Path(entry.pw_dir), entry.pw_uid, entry.pw_gid, name, record)
+        unlock.pin_system(entry, name, system_keys)
+
+
+def pin_bound_system(luks_uuid: str, root: Path) -> None:
+    name = records.bound(luks_uuid)
+    if name is not None:
+        entry = pwd.getpwnam(system.real_user())
+        unlock.pin_system(entry, name, hostkeys.system_public_keys(root))
+
+
+def _identity(options: BootUpdateOptions, record: dict) -> str:
+    if options.authorized_keys and (options.replace_authorized_keys or not record.get("key")):
+        return str(options.authorized_keys[0]).removesuffix(".pub")
+    return record.get("key", "")
+
+
+def register(options: BootUpdateOptions, selected: tuple[str, dict], result: BootResult) -> None:
+    entry = pwd.getpwnam(system.real_user())
+    name, record = selected
+    target = result.onion or record.get("target", "")
+    if not target:
+        ui.warning(f"No unlock target is known for {name}; nothing to record or pin.")
+        return
+    record.update(
+        target=target,
+        key=_identity(options, record),
+        unlock_command=result.unlock_command,
+    )
+    unlock.store_and_pin(entry, name, record, result.host_keys)
+    unlock.pin_system(entry, name, result.system_host_keys)

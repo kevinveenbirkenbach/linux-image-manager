@@ -86,6 +86,12 @@ class InitramfsToolsBackend(InitramfsBackend):
     def unlock_command(self) -> str:
         return "cryptroot-unlock"
 
+    def initramfs_lister(self) -> str:
+        return "lsinitramfs"
+
+    def initramfs_images(self, root: Path, boot: Path) -> list[Path]:
+        return sorted({*(root / "boot").glob("initrd.img-*"), *boot.glob("initramfs*")})
+
     def register_encrypted_root(self, plan: ImagePlan, session: ImageSession, root: Path) -> None:
         fstab_path = root / "etc/fstab"
         fstab_line = (

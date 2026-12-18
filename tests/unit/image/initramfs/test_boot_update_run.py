@@ -184,8 +184,11 @@ class TestUpdateImage:
         monkeypatch.setattr("lim.image.session.chroot_run", regenerate)
         options = make_options(rotate_host_keys=True, rotate_system_host_keys=True)
         boot_update.update_image(options, session, backend)
-        pinned = (home / hostkeys.KNOWN_HOSTS_SUBPATH).read_text()
-        assert pinned == f"{hostkeys.host_key_alias('pi')} {HOST_KEY}\n"
+        pinned = (home / hostkeys.KNOWN_HOSTS_SUBPATH).read_text().splitlines()
+        assert pinned == [
+            f"{hostkeys.host_key_alias('pi')} {HOST_KEY}",
+            f"{hostkeys.system_host_key_alias('pi')} {HOST_KEY}",
+        ]
 
     @pytest.mark.usefixtures("fake_runner")
     def test_shared_host_key_rotation_without_the_system_flag_is_refused(

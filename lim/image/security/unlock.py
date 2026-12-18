@@ -70,6 +70,18 @@ def _pin(entry: pwd.struct_passwd, name: str, record: dict, host_keys: list[str]
     ui.info(f"Pinned the initramfs host key as {alias} in ~/{hostkeys.SSH_CONFIG_SUBPATH}.")
 
 
+def pin_system(entry: pwd.struct_passwd, name: str, system_keys: list[str]) -> None:
+    if not system_keys:
+        ui.warning(
+            f"No sshd host key found for {name}; lim --type boot-update --remote refuses it "
+            "until one is pinned."
+        )
+        return
+    alias = hostkeys.system_host_key_alias(name)
+    hostkeys.pin_known_hosts(entry, alias, system_keys)
+    ui.info(f"Pinned the running system's sshd host key as {alias}.")
+
+
 def _save_then_try_pin(
     entry: pwd.struct_passwd, name: str, record: dict, host_keys: list[str]
 ) -> None:

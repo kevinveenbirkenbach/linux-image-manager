@@ -155,9 +155,13 @@ def test_all_registered_commands_have_descriptions():
         assert callable(command.func), name
 
 
+def _receiving(seen):
+    return Command(lambda options, _mode: seen.append(options), "d", needs_root=False)
+
+
 def test_boot_update_receives_its_options(monkeypatch, tmp_path):
     seen = []
-    monkeypatch.setitem(cli.COMMANDS, "boot-update", Command(seen.append, "d", needs_root=False))
+    monkeypatch.setitem(cli.COMMANDS, "boot-update", _receiving(seen))
     key = tmp_path / "k.pub"
     cli.main(["--type", "boot-update", "--auto-confirm", "--check", "--authorized-key", str(key)])
     assert seen == [
@@ -176,7 +180,7 @@ def test_boot_update_receives_its_options(monkeypatch, tmp_path):
 
 def test_boot_update_passes_the_cutover_and_target_flags(monkeypatch):
     seen = []
-    monkeypatch.setitem(cli.COMMANDS, "boot-update", Command(seen.append, "d", needs_root=False))
+    monkeypatch.setitem(cli.COMMANDS, "boot-update", _receiving(seen))
     argv = ["--rotate-host-keys", "--rotate-system-host-keys", "--unlock-target", "pi"]
     cli.main(["--type", "boot-update", "--auto-confirm", *argv])
     assert (seen[0].rotate_system_host_keys, seen[0].unlock_target) == (True, "pi")

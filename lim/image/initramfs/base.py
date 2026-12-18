@@ -56,6 +56,12 @@ class InitramfsBackend(ABC):
     @abstractmethod
     def unlock_command(self) -> str: ...
 
+    @abstractmethod
+    def initramfs_lister(self) -> str: ...
+
+    @abstractmethod
+    def initramfs_images(self, root: Path, boot: Path) -> list[Path]: ...
+
     def shared_host_key_paths(self) -> tuple[str, ...]:
         return ()
 

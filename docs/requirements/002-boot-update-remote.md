@@ -34,12 +34,15 @@ without taking the SD card out.
    target and never offers the reboot.
 5. **Reboot is the operator's**: lim prints the unlock command for the next
    boot and asks before rebooting; it never reboots on its own.
-6. **System host key pin** (added 2026-12-18): `lim --type image` and the
-   offline `lim --type boot-update` read the running system's sshd public
-   host keys from the image and pin them as `<name>-system` next to the
-   initramfs alias. A remote boot-update of a record without that pin
-   refuses before connecting, naming the offline run that adds it; it
-   never trusts a key on first use.
+6. **System host key pin** (added 2026-12-18): the guided build
+   (`lim --type guided`), which saves the unlock record, and every offline
+   `lim --type boot-update` that finds the disk's record read the running
+   system's sshd public host keys from the image and pin them as
+   `<name>-system` next to the initramfs alias; `--unlock-target NAME`
+   alone does only that. A remote boot-update of a record without that pin
+   refuses before connecting, naming
+   `lim --type boot-update --unlock-target NAME`; it never trusts a key on
+   first use.
 
 ## Approach
 
@@ -92,10 +95,11 @@ flowchart TD
 - [ ] The SSH argv carries `StrictHostKeyChecking=yes` and
   `HostKeyAlias=<NAME>-system`, and starts with `torsocks` when HOST ends in
   `.onion`; a host key mismatch exits non-zero before any file is copied.
-- [ ] `lim --type image` and the offline `lim --type boot-update` pin the
-  image's `/etc/ssh/ssh_host_*_key.pub` as `<NAME>-system`; a remote run for
-  a record without that pin exits non-zero before connecting, naming the
-  offline `lim --type boot-update` that adds it.
+- [ ] The guided build and every offline `lim --type boot-update` that
+  finds the disk's record pin the image's `/etc/ssh/ssh_host_*_key.pub` as
+  `<NAME>-system`; `lim --type boot-update --unlock-target NAME` alone pins
+  and changes no boot file; a remote run for a record without that pin
+  exits non-zero before connecting, naming that command.
 
 ### Update
 

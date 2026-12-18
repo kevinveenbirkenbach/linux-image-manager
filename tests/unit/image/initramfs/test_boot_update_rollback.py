@@ -23,7 +23,7 @@ class TestRollback:
         ssh = session.root_mount_path / "etc/ssh"
         (ssh / "ssh_host_rsa_key").write_bytes(b"old")
         extra = backend.shared_host_key_paths()
-        backup_dir = backup.create(home, "pi", session, extra)
+        backup_dir = backup.create(backup.offline_parent(home, "pi"), session, extra)
         outside = tmp_path / "outside"
         outside.mkdir()
         shutil.rmtree(ssh)

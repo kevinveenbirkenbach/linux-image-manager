@@ -1,0 +1,74 @@
+import pytest
+
+from lim import cli
+from tests.unit.image.initramfs.remote.fakes import pinned_record, saved_record
+
+
+def _lim(argv):
+    with pytest.raises(SystemExit) as excinfo:
+        cli.main(["--type", "boot-update", "--auto-confirm", *argv])
+    return excinfo.value.code
+
+
+@pytest.fixture
+def no_root(monkeypatch):
+    monkeypatch.setattr(cli.system, "ensure_root", lambda: pytest.fail("remote run asked for root"))
+
+
+@pytest.mark.usefixtures("no_root")
+class TestRemoteOptions:
+    def test_unknown_name_exits_listing_the_saved_names(self, home, fake_ssh, capsys):
+        saved_record(home, "pi", {"target": "a.onion"})
+        saved_record(home, "nas", {"target": "b.onion"})
+        code = _lim(["--remote", "nope", "--address", "pi.lan", "--remote-user", "op"])
+        assert code == 1
+        error = capsys.readouterr().out
+        assert "'nope'" in error
+        assert "['nas', 'pi']" in error
+        assert fake_ssh.commands() == []
+
+    @pytest.mark.parametrize(
+        "case",
+        [
+            (["--remote", "pi", "--remote-user", "op"], "needs --address"),
+            (["--remote", "pi", "--address", "pi.lan"], "needs --remote-user"),
+            (["--address", "pi.lan", "--remote-user", "op"], "need --remote NAME"),
+        ],
+    )
+    def test_missing_flag_exits_naming_it(self, home, fake_ssh, capsys, case):
+        argv, named = case
+        pinned_record(home)
+        assert _lim(argv) == 1
+        assert named in capsys.readouterr().out
+        assert fake_ssh.commands() == []
+
+    @pytest.mark.parametrize(
+        "argv",
+        [
+            ["--address=-oProxyCommand=x", "--remote-user", "op"],
+            ["--address", "pi.lan", "--remote-user=-lroot"],
+        ],
+    )
+    def test_option_shaped_address_or_user_is_refused(self, home, fake_ssh, argv):
+        pinned_record(home)
+        assert _lim(["--remote", "pi", *argv]) == 1
+        assert fake_ssh.commands() == []
+
+    def test_path_like_name_is_refused(self, home, fake_ssh):
+        pinned_record(home)
+        assert _lim(["--remote", "../pi", "--address", "pi.lan", "--remote-user", "op"]) == 1
+        assert fake_ssh.commands() == []
+
+    def test_unlock_target_is_refused_with_remote(self, home, fake_ssh, capsys):
+        pinned_record(home)
+        argv = ["--remote", "pi", "--address", "pi.lan", "--remote-user", "op"]
+        assert _lim([*argv, "--add-tor-unlock", "--unlock-target", "pi"]) == 1
+        assert "--unlock-target" in capsys.readouterr().out
+        assert fake_ssh.commands() == []
+
+
+def test_remote_flags_need_the_boot_update_type(monkeypatch):
+    monkeypatch.setitem(cli.COMMANDS, "lock", cli.Command(lambda: None, "d", needs_root=False))
+    with pytest.raises(SystemExit) as excinfo:
+        cli.main(["--type", "lock", "--auto-confirm", "--remote", "pi"])
+    assert excinfo.value.code == 2

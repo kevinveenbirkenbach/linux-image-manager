@@ -1,0 +1,103 @@
+import json
+
+import pytest
+
+from lim.core.errors import LimError
+from lim.image.initramfs.update import running
+from lim.image.initramfs.update.options import BootUpdateMode
+from tests.unit.image.initramfs.boot_update_image import (
+    KEPT_ONION,
+    NEW_KEY,
+    OLD_KEY,
+    make_options,
+    new_key_file,
+)
+from tests.unit.image.initramfs.remote.fakes import (
+    FULL_LISTING,
+    SYSTEM_KEY,
+    running_root,
+)
+
+LOCAL_MODE = BootUpdateMode(remote=None, address=None, remote_user=None, running_system=True)
+
+
+@pytest.fixture
+def target(tmp_path, fake_runner):
+    backend, root = running_root(tmp_path)
+    fake_runner.outputs["lsinitramfs"] = FULL_LISTING
+    fake_runner.outputs["dropbearkey"] = "ssh-ed25519 AAAAdropbear root@pi\n"
+    return backend, root, tmp_path / "backups"
+
+
+class TestBootDir:
+    def test_firmware_folder_with_config_txt_is_the_boot_dir(self, tmp_path):
+        (tmp_path / "boot/firmware").mkdir(parents=True)
+        (tmp_path / "boot/firmware/config.txt").write_text("")
+        assert running.boot_dir(tmp_path) == tmp_path / "boot/firmware"
+
+    def test_boot_is_the_boot_dir_without_firmware_config(self, tmp_path):
+        (tmp_path / "boot/firmware").mkdir(parents=True)
+        assert running.boot_dir(tmp_path) == tmp_path / "boot"
+
+
+class TestUpdateRunningSystem:
+    def test_backup_keeps_the_state_before_the_first_write(self, target, tmp_path):
+        backend, root, backups = target
+        options = make_options(authorized_keys=(new_key_file(tmp_path),))
+        running.update_running_system(options, root, backups)
+        (stamp,) = backups.iterdir()
+        assert stamp.stat().st_mode & 0o777 == 0o700
+        saved_keys = stamp / "root/etc/dropbear/initramfs/authorized_keys"
+        assert saved_keys.read_text() == f"{OLD_KEY}\n"
+        assert (stamp / "boot/initramfs8").read_bytes() == b"old initramfs"
+        assert (stamp / "root/boot/initrd.img-6.6-v8").read_bytes() == b"old initrd"
+        live = backend.authorized_keys_path(root).read_text()
+        assert live == f"{OLD_KEY}\n{NEW_KEY}\n"
+
+    def test_steps_of_the_offline_update_run_on_the_running_root(self, target, fake_runner):
+        _backend, root, backups = target
+        result = running.update_running_system(make_options(), root, backups)
+        assert fake_runner.find("chroot", str(root), "update-initramfs", "-u")
+        assert result.onion == KEPT_ONION
+        assert result.host_keys == ["ssh-ed25519 AAAAdropbear root@pi"]
+        assert result.system_host_keys == [SYSTEM_KEY]
+
+    def test_check_writes_nothing_and_exits_non_zero_when_outdated(self, target):
+        backend, root, backups = target
+        backend.tor_files(root)[0][1].write_text("old hook\n")
+        with pytest.raises(SystemExit) as excinfo:
+            running.update_running_system(make_options(check=True), root, backups)
+        assert excinfo.value.code == 1
+        assert not backups.exists()
+
+    def test_current_check_returns_no_result(self, target):
+        _backend, root, backups = target
+        assert running.update_running_system(make_options(check=True), root, backups) is None
+        assert not backups.exists()
+
+
+class TestRunningSystemEntry:
+    def test_prints_one_json_result_as_the_last_line(self, target, monkeypatch, capsys):
+        _backend, root, backups = target
+        monkeypatch.setattr(running, "ROOT", root)
+        monkeypatch.setattr(running, "BACKUP_PARENT", backups)
+        running.run_running_system(make_options(), LOCAL_MODE)
+        lines = capsys.readouterr().out.splitlines()
+        results = [line for line in lines if line.startswith("{")]
+        assert results == [lines[-1]]
+        assert json.loads(lines[-1])["onion"] == KEPT_ONION
+
+    @pytest.mark.parametrize(
+        ("options", "mode"),
+        [
+            (make_options(add_tor_unlock=True, unlock_target="pi"), LOCAL_MODE),
+            (
+                make_options(),
+                BootUpdateMode(remote="pi", address=None, remote_user=None, running_system=True),
+            ),
+        ],
+    )
+    def test_host_side_flags_are_refused(self, monkeypatch, options, mode):
+        monkeypatch.setattr(running, "update_running_system", lambda *_a: pytest.fail("ran"))
+        with pytest.raises(LimError, match="--running-system takes no"):
+            running.run_running_system(options, mode)
