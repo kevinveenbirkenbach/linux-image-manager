@@ -1,6 +1,7 @@
 import os
 import pwd
 import stat
+import subprocess
 
 import pytest
 
@@ -8,6 +9,7 @@ from lim import cli
 from lim.core import statefile
 from lim.core.errors import LimError
 from lim.image.security import hostkeys, unlock
+from tests.unit.image.initramfs.remote.fakes import effective_ssh_config
 
 
 class TestBuildUnlockArgv:
@@ -26,13 +28,17 @@ class TestBuildUnlockArgv:
         assert "-t" not in argv
         assert "-i" not in argv
 
-    def test_host_key_is_checked_against_the_pinned_alias(self, tmp_path, monkeypatch):
+    def test_host_key_is_checked_against_the_pinned_alias_only(self, tmp_path, monkeypatch):
         monkeypatch.setenv("HOME", str(tmp_path))
-        argv = unlock.build_unlock_argv("a.onion", "", "", "boot.pi")
-        assert "HostKeyAlias=boot.pi" in argv
-        assert f"UserKnownHostsFile={tmp_path / hostkeys.KNOWN_HOSTS_SUBPATH}" in argv
-        assert "StrictHostKeyChecking=yes" in argv
-        assert not any("/dev/null" in part or part.endswith("=no") for part in argv)
+        config = effective_ssh_config(unlock.build_unlock_argv("a.onion", "", "", "boot.pi"))
+        assert config["hostkeyalias"] == "boot.pi"
+        assert config["userknownhostsfile"] == str(tmp_path / hostkeys.KNOWN_HOSTS_SUBPATH)
+        assert config["globalknownhostsfile"] == "/dev/null"
+        assert config["stricthostkeychecking"] == "true"
+
+    def test_recorded_option_shaped_command_never_reaches_ssh_options(self):
+        argv = unlock.build_unlock_argv("10.0.0.9", "", "-oProxyCommand=touch x", "boot.pi")
+        assert argv[argv.index("--") + 1 :] == ["root@10.0.0.9", "-oProxyCommand=touch x"]
 
 
 class TestRemoteUnlock:
@@ -92,6 +98,27 @@ class TestRecords:
         assert synced == [False, True]
 
 
+def test_records_whose_names_extend_each_other_keep_every_pin(tmp_path):
+    owner = pwd.struct_passwd(("op", "x", os.getuid(), os.getgid(), "", str(tmp_path), "/bin/sh"))
+    for name in ("pi", "pi-system"):
+        record = {"target": f"{name}.lan", "key": "", "luks_uuid": name}
+        keys = unlock.PinKeys([f"ssh-ed25519 BOOT{name}"], [f"ssh-ed25519 SYS{name}"])
+        unlock.store_and_pin(owner, name, record, keys)
+    lines = hostkeys.known_hosts_path(tmp_path).read_text().splitlines()
+    assert sorted(lines) == sorted(
+        [
+            *(
+                f"{hostkeys.host_key_alias(name)} ssh-ed25519 BOOT{name}"
+                for name in ("pi", "pi-system")
+            ),
+            *(
+                f"{hostkeys.system_host_key_alias(name)} ssh-ed25519 SYS{name}"
+                for name in ("pi", "pi-system")
+            ),
+        ]
+    )
+
+
 class TestOwnerIdentity:
     def test_a_root_run_writes_as_the_owner_and_restores_root(self, tmp_path, monkeypatch):
         euid, calls = [0], []
@@ -119,7 +146,7 @@ class TestOwnerIdentity:
         monkeypatch.setattr(unlock, "save_record", failing_save)
         owner = pwd.struct_passwd(("op", "x", 4242, 4343, "", str(tmp_path), "/bin/sh"))
         with pytest.raises(RuntimeError):
-            unlock.store_and_pin(owner, "pi", {"luks_uuid": "u"}, [])
+            unlock.store_and_pin(owner, "pi", {"luks_uuid": "u"}, unlock.PinKeys([], []))
         assert calls == [
             ("groups", [4343, 77]),
             ("egid", 4343),
@@ -136,3 +163,15 @@ class TestCliRegistration:
         command = cli.COMMANDS["remote-unlock"]
         assert command.func is unlock.remote_unlock
         assert command.needs_root is False
+
+
+class TestPinnedConfigBlock:
+    def test_block_lets_only_the_lim_known_hosts_decide(self, tmp_path):
+        config = tmp_path / "config"
+        config.write_text(hostkeys.config_block("boot.pi", "x.onion", "", tmp_path / "kh"))
+        printed = subprocess.run(
+            ["ssh", "-G", "-F", str(config), "boot.pi"], capture_output=True, text=True, check=True
+        ).stdout
+        effective = dict(line.split(" ", 1) for line in printed.splitlines())
+        assert effective["globalknownhostsfile"] == "/dev/null"
+        assert effective["userknownhostsfile"] == str(tmp_path / "kh")

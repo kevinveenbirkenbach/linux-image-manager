@@ -1,4 +1,4 @@
-.PHONY: install install-hooks check quality test test-unit test-e2e-root test-fuse test-tor test-qemu test-qemu-debian test-qemu-tor test-qemu-aarch64 test-qemu-boot-update test-docker test-all
+.PHONY: install install-hooks check quality test test-unit test-e2e-root test-fuse test-tor test-qemu test-qemu-debian test-qemu-tor test-qemu-aarch64 test-qemu-boot-update test-qemu-boot-update-remote test-docker test-remote-integration test-all
 
 PREFIX := $(HOME)/.local
 PYTHON := python3
@@ -6,6 +6,7 @@ QUALITY := quality
 PYTEST := $(PYTHON) -m pytest $(PYTEST_FLAGS)
 HEAVY := e2e_root or e2e_fuse or e2e_vm or e2e_net or e2e_docker
 QEMU_TEST := tests/e2e/vm/test_qemu_unlock_e2e.py
+REMOTE_INTEGRATION := tests/integration
 
 install:
 	chmod +x main.py
@@ -52,8 +53,14 @@ test-qemu-aarch64:
 test-qemu-boot-update:
 	$(PYTEST) -m e2e_vm tests/e2e/vm/test_qemu_boot_update_e2e.py -v -s
 
+test-qemu-boot-update-remote:
+	$(PYTEST) -m e2e_vm tests/e2e/vm/test_qemu_boot_update_remote_e2e.py -v -s
+
 test-docker:
-	$(PYTEST) -m e2e_docker -v
+	$(PYTEST) -m e2e_docker --ignore=$(REMOTE_INTEGRATION) -v
+
+test-remote-integration:
+	$(PYTEST) -m e2e_docker $(REMOTE_INTEGRATION) -v
 
 test-all:
 	$(PYTEST) -m "" -v -s

@@ -61,6 +61,15 @@ jobs:
       - *pytest
       - run: make test-docker PYTHON=python
 
+  remote-integration:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - *checkout
+      - *python
+      - *pytest
+      - run: make test-remote-integration PYTHON=python
+
   root-e2e:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -119,6 +128,19 @@ jobs:
       - *kvm
       - *pytest
       - run: make test-qemu-boot-update PYTHON=python
+
+  qemu-e2e-boot-update-remote:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - *checkout
+      - *python
+      - run: >-
+          bash .github/scripts/apt-install.sh qemu-system-x86 debootstrap debian-archive-keyring
+          cryptsetup tor torsocks ncat dosfstools fdisk
+      - *kvm
+      - *pytest
+      - run: make test-qemu-boot-update-remote PYTHON=python
 
   qemu-e2e-debian-aarch64:
     runs-on: ubuntu-24.04

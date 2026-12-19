@@ -7,10 +7,22 @@ from pathlib import Path
 from lim.image.initramfs import keygen
 from tests.e2e.dialog import Step
 from tests.e2e.fixtures import account
-from tests.e2e.qemu.config import QemuSpec
+from tests.e2e.qemu.config import QemuSpec, qemu_binary
 
 UPDATE_TIMEOUT = 1200
 EXPORT_MAPPER = "lim-e2e-boot-update"
+REQUIRED_TOOLS = [
+    qemu_binary("x86_64"),
+    "debootstrap",
+    "cryptsetup",
+    "tor",
+    "ncat",
+    "sfdisk",
+    "mkfs.vfat",
+    "losetup",
+    "ssh",
+    "ssh-keygen",
+]
 
 
 @contextlib.contextmanager
@@ -48,6 +60,16 @@ def _export(spec: QemuSpec, root: Path) -> QemuSpec:
     return dataclasses.replace(spec, initramfs_path=exported, onion_address=onion)
 
 
+def _exported(spec: QemuSpec, loop: str) -> QemuSpec:
+    with _root(loop, spec.passphrase, spec.work_dir / "updated-root") as root:
+        return _export(spec, root)
+
+
+def export_boot(spec: QemuSpec) -> QemuSpec:
+    with _attached(spec.image_path) as loop:
+        return _exported(spec, loop)
+
+
 def update(spec: QemuSpec, flags: list[str]) -> QemuSpec:
     with account.throwaway() as user, _attached(spec.image_path) as loop:
         steps = [
@@ -63,5 +85,4 @@ def update(spec: QemuSpec, flags: list[str]) -> QemuSpec:
         )
         if outcome.returncode != 0:
             raise AssertionError(f"lim --type boot-update failed:\n{outcome.output}")
-        with _root(loop, spec.passphrase, spec.work_dir / "updated-root") as root:
-            return _export(spec, root)
+        return _exported(spec, loop)

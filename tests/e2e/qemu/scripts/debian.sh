@@ -9,6 +9,7 @@ set -euo pipefail
 : "${ARCH:?set ARCH to x86_64 or aarch64}"
 : "${PARTITIONED:?set PARTITIONED to 1 for a boot partition before the LUKS root, else 0}"
 : "${STALE_TORRC:?set STALE_TORRC to 1 to bake an empty initramfs torrc, else 0}"
+: "${SYSTEM_SSH_USER?set SYSTEM_SSH_USER to a login for a running-system SSH onion, or empty}"
 SUITE="${DEBIAN_SUITE:-stable}"  # nocheck: clean.default-value -- optional manual override; the harness never sets it
 MIRROR="${DEBIAN_MIRROR:-http://deb.debian.org/debian}"  # nocheck: clean.default-value -- optional manual override; the harness never sets it
 DEBIAN_KEYRING=/usr/share/keyrings/debian-archive-keyring.gpg
@@ -24,6 +25,8 @@ LUKS_DEV=""
 
 # shellcheck source=tests/e2e/qemu/scripts/steps.sh
 source "$(dirname "${BASH_SOURCE[0]}")/steps.sh"
+# shellcheck source=tests/e2e/qemu/scripts/system-ssh.sh
+source "$(dirname "${BASH_SOURCE[0]}")/system-ssh.sh"
 
 case "$ARCH" in
   x86_64)  DEB_ARCH=amd64; CONSOLE=ttyS0 ;;
@@ -32,6 +35,9 @@ case "$ARCH" in
 esac
 QEMU_USER_IN_ROOTFS="$ROOTFS/usr/bin/qemu-$ARCH-static"
 PACKAGES="linux-image-$DEB_ARCH,cryptsetup,cryptsetup-initramfs,dropbear-initramfs,tor,busybox,systemd-sysv,udev,ifupdown,isc-dhcp-client"
+if [ -n "$SYSTEM_SSH_USER" ]; then
+  PACKAGES="$PACKAGES,$(system_ssh_packages)"
+fi
 
 in_chroot() {
   chroot "$ROOTFS" /usr/bin/env PATH="$DEBIAN_CHROOT_PATH" "$@"
@@ -119,6 +125,11 @@ fi
 generate_onion_keys "$ROOTFS/etc/tor/initramfs-onion" "$WORK_DIR"
 ONION_ADDRESS="$(cat "$ROOTFS/etc/tor/initramfs-onion/hostname")"
 
+if [ -n "$SYSTEM_SSH_USER" ]; then
+  install_system_login "$ROOTFS" "$SYSTEM_SSH_USER" "$SSH_PUBKEY"
+  install_system_onion "$ROOTFS" "$WORK_DIR" "${TOR_TEST_NETWORK_CONF:-}"
+fi
+
 banner "baking the boot-ok marker service + serial getty"
 write_boot_ok_service "$ROOTFS" LIM_UNLOCK_BOOT_OK
 in_chroot systemctl enable lim-boot-ok.service "serial-getty@$CONSOLE.service"
@@ -143,3 +154,6 @@ close_image_volume "$WORK_DIR/mnt" "$MAPPER_NAME" "$LOOP"
 LOOP=""
 
 write_image_env "$WORK_DIR" "$LUKS_UUID" "$MAPPER_NAME" "$ONION_ADDRESS" "$IMAGE"
+if [ -n "$SYSTEM_SSH_USER" ]; then
+  record_system_onion "$ROOTFS" "$WORK_DIR/image.env"
+fi
