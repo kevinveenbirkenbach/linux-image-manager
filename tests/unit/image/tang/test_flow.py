@@ -11,7 +11,8 @@ from lim.image.initramfs.initramfs_tools import InitramfsToolsBackend
 from lim.image.initramfs.update import run as boot_update
 from lim.image.plan import ImagePlan
 from lim.image.security import encryption
-from lim.image.security.tang import binding, flow
+from lim.image.security.tamper import settings as tamper_settings
+from lim.image.security.tang import binding, flow, hashes
 from lim.image.security.tang.options import NO_TANG, TangOptions
 from tests.unit.image.initramfs.boot_update_image import build_image, make_options
 
@@ -68,6 +69,8 @@ def bind_run(request, tmp_path, monkeypatch, tang):
 
     def run(config):
         where = _where(tmp_path)
+        (where.root / "etc").mkdir(parents=True, exist_ok=True)
+        (where.root / "etc/fstab").write_text("/dev/mmcblk0p1 /boot/firmware vfat defaults 0 2\n")
         flow.bind(InitramfsToolsBackend(), where, tang(request.getfixturevalue(config)))
         return where, installed, bound
 
@@ -88,6 +91,8 @@ class TestBind:
         assert (where.root / UNLOCK_TARGET).read_text() == "uuid-a 3 rootmap\n"
         assert (where.root / "etc/initramfs-tools/scripts/init-premount/lim-tang-unlock").is_file()
         assert (where.root / "etc/lim/tang/unlock.sh").is_file()
+        assert tamper_settings.load(where.root).package_manager == "apt"
+        assert (where.root / "etc/apt/apt.conf.d/80lim-tamper").is_file()
 
 
 class TestForgetAndRemove:
@@ -118,14 +123,20 @@ class TestForgetAndRemove:
 
 
 class TestImageFlow:
-    def _encrypt(self, monkeypatch, tmp_path, options):
+    def _encrypt(self, monkeypatch, tmp_path, options, cmdline):
         session = build_image(tmp_path, InitramfsToolsBackend())
         backend = get_backend("raspios")
         order = []
         for step in ("install_authorized_key", "register_encrypted_root"):
             monkeypatch.setattr(backend, step, lambda *_args: None)
-        for step in ("configure_initramfs", "rebuild_initramfs", "configure_bootloader"):
+        for step in ("configure_initramfs", "rebuild_initramfs"):
             monkeypatch.setattr(backend, step, partial(_record, order, step))
+
+        def configure_bootloader(*_args):
+            order.append("configure_bootloader")
+            (session.boot_mount_path / "cmdline.txt").write_text(cmdline)
+
+        monkeypatch.setattr(backend, "configure_bootloader", configure_bootloader)
         monkeypatch.setattr(flow, "bind", lambda *args: order.append(("bind", args[1].device)))
         monkeypatch.setattr(encryption, "get_backend", lambda _distribution: backend)
         monkeypatch.setattr(encryption, "install_packages", lambda *_args: None)
@@ -137,7 +148,7 @@ class TestImageFlow:
     def test_binding_rebuilds_the_initramfs_and_deletes_the_config(
         self, monkeypatch, tmp_path, tang
     ):
-        order = self._encrypt(monkeypatch, tmp_path, tang.wireguard)
+        order = self._encrypt(monkeypatch, tmp_path, tang.wireguard, "root=/dev/mapper/x\n")
         assert order == [
             "configure_initramfs",
             ("bind", "/dev/sda2"),
@@ -147,8 +158,14 @@ class TestImageFlow:
         assert not tang.wireguard.transport_config.exists()
 
     def test_without_tang_nothing_is_bound(self, monkeypatch, tmp_path):
-        order = self._encrypt(monkeypatch, tmp_path, NO_TANG)
+        order = self._encrypt(monkeypatch, tmp_path, NO_TANG, "root=/dev/mapper/x\n")
         assert order == ["configure_initramfs", "configure_bootloader"]
+        assert not (tmp_path / "root/etc/lim/boot-files.sha256").exists()
+
+    def test_the_baseline_holds_the_configured_boot_files(self, monkeypatch, tmp_path, tang):
+        self._encrypt(monkeypatch, tmp_path, tang.wireguard, "root=/dev/mapper/rootmap\n")
+        stored = hashes.read(tmp_path / "root/etc/lim/boot-files.sha256")
+        assert stored == hashes.hash_boot_dir(tmp_path / "boot")
 
     def test_tang_on_an_unencrypted_image_is_refused(self, tang):
         with pytest.raises(LimError, match="--tang-"):

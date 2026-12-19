@@ -35,6 +35,24 @@ def drop_fstab_mount(mount_point: str, path: str | Path) -> None:
     path.write_text("".join(f"{line}\n" for line in kept))
 
 
+def is_vfat_boot_entry(fields: list[str]) -> bool:
+    mount_point = fields[1]
+    return fields[2] == "vfat" and (mount_point == "/boot" or mount_point.startswith("/boot/"))
+
+
+def vfat_boot_mount_point(fstab_path: Path) -> Path:
+    lines = fstab_path.read_text().splitlines() if fstab_path.is_file() else []
+    entries = [
+        line.split()
+        for line in lines
+        if not line.lstrip().startswith("#") and len(line.split()) > len(("source", "target"))
+    ]
+    points = [fields[1] for fields in entries if is_vfat_boot_entry(fields)]
+    if len(points) != 1:
+        raise LimError(f"{fstab_path} mounts {len(points)} vfat boot partitions; expected one.")
+    return Path(points[0])
+
+
 def ensure_line_in_file(line: str, path: str | Path) -> bool:
     path = Path(path)
     content = path.read_text() if path.exists() else ""

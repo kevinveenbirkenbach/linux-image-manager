@@ -263,7 +263,9 @@ flowchart TD
   archive sha256 equals the recorded one and the package manager's own
   signature check of the archive passes (its detached `.sig` checked with
   `pacman-key --verify` for pacman, the signed `Release` and `Packages`
-  hashes for APT). A mismatching file equal to that file as shipped in such
+  hashes for APT, each `InRelease` checked with the keyrings its source's
+  `Signed-By` names, else with `trusted.gpg` and `trusted.gpg.d`). A
+  mismatching file equal to that file as shipped in such
   a package is a partial package change: lim logs it, takes over its hash
   and sends no tamper report. The initramfs, which no package ships but a
   package transaction regenerates, cannot be checked that way: while a

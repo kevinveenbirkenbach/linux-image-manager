@@ -1,9 +1,10 @@
 from pathlib import Path
 
 from lim import packages
-from lim.core import ui
+from lim.core import fsutil, ui
 from lim.image.initramfs import get_backend
 from lim.image.plan import ImagePlan
+from lim.image.security import package_hooks
 from lim.image.security.tang import flow as tang_flow
 from lim.image.security.tang.options import TangOptions
 from lim.image.session import ImageSession
@@ -14,11 +15,6 @@ _MASK_OPTION_PREFIXES = ("umask=", "fmask=", "dmask=")
 _OPTIONS_FIELD = 3
 
 
-def _is_vfat_boot_entry(fields: list[str]) -> bool:
-    mount_point = fields[1]
-    return fields[2] == "vfat" and (mount_point == "/boot" or mount_point.startswith("/boot/"))
-
-
 def restrict_boot_mount(fstab_path: Path) -> None:
     lines = fstab_path.read_text().splitlines()
     restricted = False
@@ -27,7 +23,7 @@ def restrict_boot_mount(fstab_path: Path) -> None:
         if (
             line.lstrip().startswith("#")
             or len(fields) <= _OPTIONS_FIELD
-            or not _is_vfat_boot_entry(fields)
+            or not fsutil.is_vfat_boot_entry(fields)
         ):
             continue
         options = [
@@ -71,5 +67,7 @@ def configure_encryption(
         tang_flow.bind(backend, tang_flow.target(session), tang)
         backend.rebuild_initramfs(root)
     backend.configure_bootloader(plan, session, root)
+    if tang.binds():
+        package_hooks.baseline(root, session.boot_mount_path)
     tang_flow.forget(tang)
     return onion_address

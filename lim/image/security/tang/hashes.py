@@ -2,6 +2,7 @@ import hashlib
 import os
 import re
 import tempfile
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -26,11 +27,15 @@ class Difference:
         return not (self.changed or self.added or self.removed)
 
 
+def named(relative: str, names: Iterable[str]) -> bool:
+    return any(relative == name or relative.endswith("/" + name) for name in names)
+
+
 def is_excluded(relative: str) -> bool:
-    return any(relative == name or relative.endswith("/" + name) for name in EXCLUDED)
+    return named(relative, EXCLUDED)
 
 
-def _sha256(path: Path) -> str:
+def sha256_file(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as handle:
         for chunk in iter(lambda: handle.read(CHUNK_BYTES), b""):
@@ -64,7 +69,7 @@ def _relative_files(boot_dir: Path) -> list[str]:
 
 def hash_boot_dir(boot_dir: Path) -> dict[str, str]:
     return {
-        relative: _sha256(boot_dir / relative)
+        relative: sha256_file(boot_dir / relative)
         for relative in _relative_files(boot_dir)
         if not is_excluded(relative)
     }

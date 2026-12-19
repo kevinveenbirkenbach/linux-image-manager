@@ -1,0 +1,13 @@
+[Trigger]
+Operation = Install
+Operation = Upgrade
+Operation = Remove
+Type = Package
+Target = *
+
+[Action]
+Description = Checking the boot file hashes before the transaction (lim)...
+When = PreTransaction
+Exec = /usr/bin/python3 -E -s -S /usr/lib/lim/tamper-hook.py pre
+NeedsTargets
+AbortOnFail

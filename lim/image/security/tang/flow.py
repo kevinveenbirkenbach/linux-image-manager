@@ -6,6 +6,7 @@ from lim import packages
 from lim.core import fsutil, ui
 from lim.image.initramfs import transport
 from lim.image.initramfs.base import InitramfsBackend
+from lim.image.security import package_hooks
 from lim.image.security.tang import binding
 from lim.image.security.tang import config as transport_config
 from lim.image.security.tang.options import TangOptions
@@ -57,6 +58,7 @@ def bind(backend: InitramfsBackend, where: Target, tang: TangOptions) -> None:
     names = package_names(backend, tang.transport)
     install_packages(backend.package_family(), where.root, " ".join(names))
     backend.install_tang_transport(where.root, loaded, tang.transport_config)
+    package_hooks.install(backend, where.root)
     slot = binding.bind(where.root, where.device, wanted)
     _stage_unlock_target(backend, where, slot)
 

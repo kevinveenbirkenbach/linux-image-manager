@@ -1,0 +1,68 @@
+import sys
+from collections.abc import Callable
+from pathlib import Path, PurePosixPath
+
+from lim.core.errors import LimError
+from lim.image.security.tamper import command
+from lim.image.security.tamper.records import Package
+from lim.image.security.tamper.settings import under
+from lim.image.security.tang.hashes import sha256_file
+
+PRINT_FORMAT = "%n\t%v\t%f"
+
+
+def _cache_dirs() -> tuple[Path, ...]:
+    text = command.output(["pacman-conf", "CacheDir"], b"").decode()
+    return tuple(Path(line.strip()) for line in text.splitlines() if line.strip())
+
+
+def _resolve(name: str) -> tuple[str, str, str] | None:
+    try:
+        text = command.output(["pacman", "-Sp", "--print-format", PRINT_FORMAT, name], b"")
+    except LimError as exc:
+        print(f"lim: {name} is in no sync database, so it is not recorded: {exc}", file=sys.stderr)
+        return None
+    fields = text.decode().strip().split("\t")
+    if len(fields) != len(PRINT_FORMAT.split("\t")):
+        raise LimError(f"pacman -Sp printed {text!r} for {name}; expected name, version, file.")
+    return fields[0], fields[1], fields[2]
+
+
+def _package(
+    root: Path, resolved: tuple[str, str, str], caches: tuple[Path, ...]
+) -> Package | None:
+    name, version, filename = resolved
+    for cache in caches:
+        archive = cache / filename
+        if under(root, archive).is_file():
+            return Package(name, version, str(archive), sha256_file(under(root, archive)))
+    print(f"lim: {filename} is in no pacman cache, so {name} is not recorded.", file=sys.stderr)
+    return None
+
+
+def targets(root: Path, lines: list[str]) -> tuple[Package, ...]:
+    caches = _cache_dirs()
+    resolved = (_resolve(line.strip()) for line in lines if line.strip())
+    found = (_package(root, entry, caches) for entry in resolved if entry is not None)
+    return tuple(package for package in found if package is not None)
+
+
+def _verified(root: Path, package: Package) -> bool:
+    archive = under(root, Path(package.archive))
+    if not archive.is_file() or sha256_file(archive) != package.sha256:
+        print(f"lim: {package.archive} no longer has its recorded sha256.", file=sys.stderr)
+        return False
+    signature = archive.with_name(archive.name + ".sig")
+    if not signature.is_file() or not command.succeeds(["pacman-key", "--verify", str(signature)]):
+        print(f"lim: {package.archive} fails pacman-key --verify.", file=sys.stderr)
+        return False
+    return True
+
+
+def verifier(root: Path) -> Callable[[Package], bool]:
+    return lambda package: _verified(root, package)
+
+
+def shipped(root: Path, package: Package, boot_dir: Path) -> set[tuple[str, str]]:
+    archive = under(root, Path(package.archive))
+    return command.boot_files(["bsdtar", "-cf", "-", f"@{archive}"], PurePosixPath(boot_dir))

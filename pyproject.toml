@@ -37,6 +37,7 @@ lim = [
   "configuration/tang/*",
   "configuration/tang/*/*",
   "configuration/tang/*/*/*",
+  "configuration/tamper/*/*",
   "configuration/chroot/*.sh",
 ]
 
