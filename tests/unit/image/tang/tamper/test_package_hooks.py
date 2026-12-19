@@ -1,4 +1,6 @@
+import configparser
 import io
+import stat
 import subprocess
 import sys
 from pathlib import Path
@@ -73,6 +75,29 @@ class TestInstall:
             cwd=tmp_path,
         )
         assert started.returncode == 2, started.stderr.decode()
+
+    @pytest.mark.parametrize("backend", [InitramfsToolsBackend(), MkinitcpioBackend()])
+    def test_the_boot_unit_is_enabled_and_runs_the_boot_check(self, tmp_path, backend):
+        root = _root(tmp_path, "/boot")
+        package_hooks.install(backend, root)
+        unit = root / package_hooks.UNIT_DIR / package_hooks.BOOT_UNIT
+        wanted = root / package_hooks.WANTS_DIR / package_hooks.BOOT_UNIT
+        assert stat.S_IMODE(unit.stat().st_mode) == 0o644
+        assert wanted.is_symlink()
+        assert wanted.resolve() == unit.resolve()
+        parsed = configparser.ConfigParser()
+        parsed.read_string(unit.read_text())
+        argv = parsed["Service"]["ExecStart"].split()
+        hook = root / argv[-2].lstrip("/")
+        assert stat.S_IMODE(hook.stat().st_mode) == 0o755
+        started = subprocess.run(
+            [sys.executable, *argv[1:-2], str(hook), argv[-1]],
+            capture_output=True,
+            check=False,
+            cwd=tmp_path,
+        )
+        assert started.returncode == 1, started.stderr.decode()
+        assert "boot check failed" in started.stderr.decode()
 
     def test_an_image_without_a_vfat_boot_mount_is_refused(self, tmp_path):
         root = _root(tmp_path, "/boot/firmware")

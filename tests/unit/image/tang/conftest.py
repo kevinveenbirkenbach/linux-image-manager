@@ -64,13 +64,20 @@ def local_install(monkeypatch):
     calls = []
 
     def run(cmd, **options):
-        assert cmd[:3] == ["install", "-D", "-m"]
         assert options["sudo"] is True
-        mode, source, target = cmd[3], Path(cmd[4]), Path(cmd[5])
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes(source.read_bytes())
-        target.chmod(int(mode, 8))
-        calls.append(target)
+        if cmd[:2] == ["ln", "-sfn"]:
+            link = Path(cmd[3])
+            link.unlink(missing_ok=True)
+            link.symlink_to(cmd[2])
+        elif cmd[:2] == ["install", "-d"]:
+            Path(cmd[4]).mkdir(mode=int(cmd[3], 8), parents=True, exist_ok=True)
+        else:
+            assert cmd[:3] == ["install", "-D", "-m"]
+            mode, source, target = cmd[3], Path(cmd[4]), Path(cmd[5])
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(source.read_bytes())
+            target.chmod(int(mode, 8))
+            calls.append(target)
 
     monkeypatch.setattr(runner, "run", run)
     return calls

@@ -295,7 +295,7 @@ flowchart TD
   keyslots.
   A `lim --type boot-update` without `--tang-adv` changes neither and warns,
   naming both, and `--check` reports the duplicate without changing it.
-- [ ] A unit compares the hashes after each boot and, on a mismatch, logs the
+- [x] A unit compares the hashes after each boot and, on a mismatch, logs the
   changed paths and sends a tamper report through the watcher channel of
   requirement 004.
 - [ ] lim copies the file given to `--tang-transport-config` into the

@@ -56,29 +56,50 @@ def check(state: State, pending: tuple[records.Record, ...]) -> verdict.Verdict:
     return verdict.classify(difference, state.current, shipped)
 
 
-def report(state: State, found: verdict.Verdict, source: str) -> None:
+def report(state: State, found: verdict.Verdict, payload: dict) -> None:
     for path in found.explained:
         log(f"{path} equals the file of a verified package: partial package change taken over.")
     for kind, paths in (("tamper", found.tamper), ("failed-update", found.failed_update)):
         if paths:
             log(f"{kind} report for {', '.join(paths)}.")
-            watcher.send(state.root, kind, {"source": source, "paths": list(paths)})
+            watcher.send(state.root, kind, {**payload, "paths": list(paths)})
 
 
 def take_over(state: State, hashes_now: dict[str, str]) -> None:
     hashes.write(under(state.root, hashes.HASH_FILE), hashes_now)
 
 
-def pre(root: Path, lines: list[str]) -> records.Record:
-    state = load_state(root)
-    found = check(state, records.every(root))
-    report(state, found, "pre-transaction")
-    packages = ADAPTERS[state.settings.package_manager].targets(root, lines)
-    record = records.create(root, packages, takes_over=not found.tamper)
+def take_over_explained(state: State, found: verdict.Verdict) -> None:
     if found.explained and not found.tamper:
         explained = {path: state.current[path] for path in found.explained}
         take_over(state, {**state.stored, **explained})
+
+
+def pre(root: Path, lines: list[str]) -> records.Record:
+    state = load_state(root)
+    found = check(state, records.every(root))
+    report(state, found, {"source": "pre-transaction"})
+    packages = ADAPTERS[state.settings.package_manager].targets(root, lines)
+    record = records.create(root, packages, takes_over=not found.tamper)
+    take_over_explained(state, found)
     return record
+
+
+def boot(root: Path) -> None:
+    state = load_state(root)
+    found = check(state, records.every(root))
+    try:
+        digest, problem = watcher.transport_digest(root), None
+    except LimError as exc:
+        digest, problem = None, exc
+    payload = {"source": "boot", "transport_config_sha256": digest}
+    report(state, found, payload)
+    take_over_explained(state, found)
+    if not (found.tamper or found.failed_update):
+        log("boot files match their stored hashes; confirm report.")
+        watcher.send(root, "confirm", payload)
+    if problem is not None:
+        raise problem
 
 
 def post(root: Path) -> None:
