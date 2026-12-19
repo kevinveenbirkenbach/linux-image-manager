@@ -5,10 +5,15 @@ import pwd
 import pytest
 
 from lim.core import device as device_module
-from lim.core import system
+from lim.core import runner, system
 from lim.core.device import Device
 from lim.core.errors import LimError
 from lim.image import wizard
+from lim.image.initramfs.initramfs_tools import (
+    INITRAMFS_CONF_PATH,
+    REGENERATE_HOST_KEYS_UNIT,
+    InitramfsToolsBackend,
+)
 from lim.image.initramfs.update import run as boot_update
 from lim.image.plan import ImagePlan
 from lim.image.security import hostkeys, unlock
@@ -21,7 +26,7 @@ from tests.unit.image.initramfs.boot_update_image import (
     new_key_file,
     recorded_image,
 )
-from tests.unit.image.initramfs.remote.fakes import SYSTEM_KEY
+from tests.unit.image.initramfs.remote.fakes import SYSTEM_KEY, TrustLockHolds
 
 
 def _pins(home):
@@ -43,6 +48,15 @@ class TestOfflinePin:
             f"{alias} ssh-ed25519 AAAAsystem",
             f"{alias} ssh-rsa AAAArsa",
         ]
+
+    @pytest.mark.usefixtures("fake_runner")
+    def test_record_and_system_pin_are_written_in_one_lock_hold(self, tmp_path, home, monkeypatch):
+        backend, session = recorded_image(tmp_path, home, "/k")
+        (session.root_mount_path / "etc/ssh/ssh_host_ed25519_key.pub").write_text(f"{SYSTEM_KEY}\n")
+        holds = TrustLockHolds(monkeypatch)
+        boot_update.update_image(make_options(add_tor_unlock=True), session, backend)
+        assert holds.seen["record"] is not None
+        assert holds.seen[hostkeys.system_host_key_alias("pi")] == holds.seen["record"]
 
     @pytest.mark.usefixtures("fake_runner")
     def test_image_without_sshd_keys_leaves_the_system_alias_unpinned(self, tmp_path, home):
@@ -100,6 +114,17 @@ class TestUnlockTargetAlone:
         assert record["luks_uuid"] == DISK_UUID
         assert record["target"] == KEPT_ONION
 
+    def test_without_sshd_keys_is_refused_and_pins_nothing(
+        self, tmp_path, home, monkeypatch, fake_runner
+    ):
+        _backend, image = recorded_image(tmp_path, home, "/k")
+        _plug(monkeypatch, fake_runner, image)
+        with pytest.raises(LimError, match="No sshd host key"):
+            boot_update.run_boot_update(make_options(unlock_target="pi"))
+        known_hosts = hostkeys.known_hosts_path(home)
+        assert not hostkeys.is_pinned(known_hosts, hostkeys.system_host_key_alias("pi"))
+        assert "luks_uuid" not in json.loads((unlock.records_dir(home) / "pi.json").read_text())
+
     def test_with_a_key_but_no_recording_flag_is_refused(self, tmp_path, monkeypatch):
         monkeypatch.setattr(device_module, "select_unmounted_device", lambda: pytest.fail("dev"))
         options = make_options(unlock_target="pi", authorized_keys=(new_key_file(tmp_path),))
@@ -118,16 +143,58 @@ def test_refresh_pins_the_system_alias_of_the_record_bound_by_luks_uuid(tmp_path
     assert hostkeys.system_host_key_alias("pi") not in _pins(home)
 
 
-def test_image_build_pins_the_system_alias_next_to_the_initramfs_alias(tmp_path, monkeypatch):
+def _image_root(tmp_path):
+    root = tmp_path / "root"
+    (root / "etc/ssh").mkdir(parents=True)
+    return root
+
+
+def _arch_root(tmp_path):
+    (_image_root(tmp_path) / "etc/ssh/ssh_host_ecdsa_key.pub").write_text(SYSTEM_KEY + "\n")
+
+
+def _save_built_record(tmp_path, monkeypatch, distribution):
     owner = pwd.struct_passwd(("op", "x", os.getuid(), os.getgid(), "", str(tmp_path), "/bin/sh"))
     monkeypatch.setattr(wizard.pwd, "getpwnam", lambda _name: owner)
     session = ImageSession(Device("sda"))
     session.root_mount_path = tmp_path / "root"
     session.root_partition_uuid = "uuid-a"
-    (session.root_mount_path / "etc/ssh").mkdir(parents=True)
-    (session.root_mount_path / "etc/ssh/ssh_host_ecdsa_key.pub").write_text(SYSTEM_KEY + "\n")
     answers = wizard._Answers("op", None, tmp_path / "id.pub", "pi", "pi", "", replace_record=False)
-    assert wizard._save_unlock_record(ImagePlan(distribution="arch"), answers, session, "pi", "x")
+    plan = ImagePlan(distribution=distribution)
+    return wizard._save_unlock_record(plan, answers, session, "pi", "x")
+
+
+def test_image_build_pins_the_system_alias_next_to_the_initramfs_alias(tmp_path, monkeypatch):
+    _arch_root(tmp_path)
+    assert _save_built_record(tmp_path, monkeypatch, "arch")
     pins = _pins(tmp_path)
     assert pins[hostkeys.host_key_alias("pi")] == "ssh-ed25519 AAAAsystem"
     assert pins[hostkeys.system_host_key_alias("pi")] == "ssh-ed25519 AAAAsystem"
+
+
+def test_debian_build_generates_keeps_and_pins_the_sshd_host_keys(
+    tmp_path, monkeypatch, fake_runner
+):
+    root = _image_root(tmp_path)
+    (root / INITRAMFS_CONF_PATH).parent.mkdir(parents=True)
+    (root / INITRAMFS_CONF_PATH).write_text("MODULES=most\n")
+    recorded = fake_runner.run
+
+    def run(cmd, **options):
+        if "ssh-keygen" in cmd:
+            (root / "etc/ssh/ssh_host_ed25519_key.pub").write_text(f"{SYSTEM_KEY}\n")
+        return recorded(cmd, **options)
+
+    monkeypatch.setattr(runner, "run", run)
+    InitramfsToolsBackend().configure_initramfs(ImagePlan(distribution="raspios"), root)
+    assert _save_built_record(tmp_path, monkeypatch, "raspios")
+    assert fake_runner.find("chroot", "systemctl", "mask", REGENERATE_HOST_KEYS_UNIT)
+    assert _pins(tmp_path)[hostkeys.system_host_key_alias("pi")] == "ssh-ed25519 AAAAsystem"
+
+
+def test_image_build_pins_the_system_alias_in_the_record_lock_hold(tmp_path, monkeypatch):
+    holds = TrustLockHolds(monkeypatch)
+    _arch_root(tmp_path)
+    assert _save_built_record(tmp_path, monkeypatch, "arch")
+    assert holds.seen["record"] is not None
+    assert holds.seen[hostkeys.system_host_key_alias("pi")] == holds.seen["record"]

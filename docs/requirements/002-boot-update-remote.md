@@ -15,7 +15,7 @@ without taking the SD card out.
 2. **Transport**: SSH to the running system at the address and user the
    operator names (`--address HOST --remote-user USER`), through `torsocks`
    when HOST is an `.onion`, with `StrictHostKeyChecking=yes` against the
-   running system's own sshd host keys, pinned as alias `<name>-system`.
+   running system's own sshd host keys, pinned as alias `system.<name>`.
    Rejected: copying a prepared initramfs from the host, because the
    target's kernel version and modules decide its content. Changed
    2026-12-18 after review: the saved unlock record's onion address and
@@ -38,7 +38,7 @@ without taking the SD card out.
    (`lim --type guided`), which saves the unlock record, and every offline
    `lim --type boot-update` that finds the disk's record read the running
    system's sshd public host keys from the image and pin them as
-   `<name>-system` next to the initramfs alias; `--unlock-target NAME`
+   `system.<name>` next to the initramfs alias; `--unlock-target NAME`
    alone does only that. A remote boot-update of a record without that pin
    refuses before connecting, naming
    `lim --type boot-update --unlock-target NAME`; it never trusts a key on
@@ -93,11 +93,11 @@ flowchart TD
   non-zero listing the saved names, and a missing `--address` or
   `--remote-user` exits non-zero naming the flag.
 - [ ] The SSH argv carries `StrictHostKeyChecking=yes` and
-  `HostKeyAlias=<NAME>-system`, and starts with `torsocks` when HOST ends in
+  `HostKeyAlias=system.<NAME>`, and starts with `torsocks` when HOST ends in
   `.onion`; a host key mismatch exits non-zero before any file is copied.
 - [ ] The guided build and every offline `lim --type boot-update` that
   finds the disk's record pin the image's `/etc/ssh/ssh_host_*_key.pub` as
-  `<NAME>-system`; `lim --type boot-update --unlock-target NAME` alone pins
+  `system.<NAME>`; `lim --type boot-update --unlock-target NAME` alone pins
   and changes no boot file; a remote run for a record without that pin
   exits non-zero before connecting, naming that command.
 

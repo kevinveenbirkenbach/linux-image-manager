@@ -82,6 +82,8 @@ def ssh_argv(connection: Connection, command: list[str], *, tty: bool) -> list[s
         f"HostKeyAlias={connection.alias()}",
         "-o",
         f"UserKnownHostsFile={connection.known_hosts}",
+        "-o",
+        "GlobalKnownHostsFile=/dev/null",
     ]
     if tty:
         ssh.append("-t")

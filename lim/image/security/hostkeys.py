@@ -18,7 +18,7 @@ def host_key_alias(name: str) -> str:
 
 
 def system_host_key_alias(name: str) -> str:
-    return f"{host_key_alias(name)}-system"
+    return f"system.{name}"
 
 
 def system_public_keys(root: Path) -> list[str]:
@@ -61,6 +61,7 @@ def config_block(alias: str, target: str, identity_file: str, known_hosts: Path)
         "  User root",
         f"  HostKeyAlias {alias}",
         f"  UserKnownHostsFile {known_hosts}",
+        "  GlobalKnownHostsFile /dev/null",
         "  StrictHostKeyChecking yes",
     ]
     if identity_file:

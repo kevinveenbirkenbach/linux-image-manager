@@ -1,3 +1,4 @@
+import contextlib
 import json
 import os
 import shutil
@@ -5,6 +6,7 @@ import subprocess
 from collections import defaultdict
 
 from lim.image.initramfs.initramfs_tools import InitramfsToolsBackend
+from lim.image.initramfs.update import running
 from lim.image.initramfs.update.options import BootUpdateMode
 from lim.image.security import hostkeys, unlock
 from tests.unit.image.initramfs.boot_update_image import KEPT_ONION, build_image
@@ -56,6 +58,58 @@ def running_root(tmp_path):
     return backend, root
 
 
+def rebuilds_images(monkeypatch):
+    original = InitramfsToolsBackend.rebuild_initramfs
+
+    def rebuild(self, root):
+        original(self, root)
+        for image in self.initramfs_images(root, running.boot_dir(root)):
+            fresh = image.with_name(f"{image.name}.new")
+            fresh.write_bytes(b"new initramfs")
+            fresh.replace(image)
+
+    monkeypatch.setattr(InitramfsToolsBackend, "rebuild_initramfs", rebuild)
+
+
+def effective_ssh_config(argv):
+    options = argv[argv.index("ssh") + 1 :]
+    printed = subprocess.run(
+        ["ssh", "-G", "-F", "/dev/null", *options], capture_output=True, text=True, check=True
+    ).stdout
+    return dict(line.split(" ", 1) for line in printed.splitlines())
+
+
+class TrustLockHolds:
+    def __init__(self, monkeypatch):
+        self.depth, self.holds, self.seen = 0, 0, {}
+        lock, save, pin = hostkeys.trust_lock, unlock.save_record, hostkeys.pin_known_hosts
+
+        @contextlib.contextmanager
+        def counted(owner):
+            self.holds += self.depth == 0
+            self.depth += 1
+            try:
+                with lock(owner):
+                    yield
+            finally:
+                self.depth -= 1
+
+        def saving(*args):
+            self._mark("record")
+            save(*args)
+
+        def pinning(owner, alias, public_keys):
+            self._mark(alias)
+            pin(owner, alias, public_keys)
+
+        monkeypatch.setattr(hostkeys, "trust_lock", counted)
+        monkeypatch.setattr(unlock, "save_record", saving)
+        monkeypatch.setattr(hostkeys, "pin_known_hosts", pinning)
+
+    def _mark(self, written):
+        self.seen[written] = self.holds if self.depth else None
+
+
 def result_json(onion):
     return json.dumps(
         {
@@ -74,6 +128,7 @@ class FakeSsh:
         self.codes: defaultdict[str, int] = defaultdict(int)
         self.uploads: list[bytes] = []
         self.run_result = (0, f"[INFO]: log\r\n{result_json(KEPT_ONION)}\r\n")
+        self.reboot_code = 0
 
     def capture(self, argv, data):
         self.captured.append(argv)
@@ -87,7 +142,7 @@ class FakeSsh:
     def stream(self, argv):
         self.streamed.append(argv)
         if remote_command(argv)[:2] == ["sudo", "reboot"]:
-            return 0, ""
+            return self.reboot_code, ""
         return self.run_result
 
     def commands(self):

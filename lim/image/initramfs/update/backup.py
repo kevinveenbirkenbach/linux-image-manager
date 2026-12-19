@@ -73,10 +73,14 @@ def create(parent: Path, session: ImageSession, extra: tuple[str, ...]) -> Path:
     return backup_dir
 
 
+def _prunable(child: Path, skip: set[str]) -> bool:
+    return child.name not in skip and (child.is_symlink() or not child.is_mount())
+
+
 def _prune(live: Path, saved: Path, skip: set[str]) -> None:
     if live.is_dir() and not live.is_symlink():
         for child in live.iterdir():
-            if child.name not in skip and not child.is_mount():
+            if _prunable(child, skip):
                 _prune(child, saved / child.name, set())
         if not saved.is_dir():
             live.rmdir()

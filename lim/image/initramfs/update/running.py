@@ -38,10 +38,12 @@ def _apply_and_guard(
     backend: InitramfsBackend,
     prepared: run.Prepared,
 ) -> str:
-    root = target.root_mount_path
+    root, boot = target.root_mount_path, target.boot_mount_path
+    before = guard.stamps(backend.initramfs_images(root, boot))
     onion = run.apply_steps(options, target, backend, prepared.tor_packages)
+    guard.require_rewritten(backend.initramfs_images(root, boot), before)
     tor = run.refreshes_tor(options, backend, root)
-    guard.require_unlock_entries(backend, root, target.boot_mount_path, tor=tor)
+    guard.require_unlock_entries(backend, root, boot, tor=tor)
     return onion
 
 

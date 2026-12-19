@@ -177,7 +177,13 @@ def offer_reboot(connection: Connection, record: dict) -> None:
         ui.info("Not rebooting; the new initramfs takes effect at the next boot.")
         return
     code, _ = stream(ssh_argv(connection, ["sudo", "reboot"], tty=True))
-    if code not in (0, SSH_FAILED):
+    if code == SSH_FAILED:
+        ui.warning(
+            f"SSH to {connection.address} ended with exit {SSH_FAILED}: the reboot closed the "
+            "connection, or SSH failed before sudo reboot ran. The reboot is unconfirmed; "
+            f"check that {connection.address} rebooted."
+        )
+    elif code != 0:
         raise LimError(f"sudo reboot failed on {connection.address} (exit {code}).")
 
 

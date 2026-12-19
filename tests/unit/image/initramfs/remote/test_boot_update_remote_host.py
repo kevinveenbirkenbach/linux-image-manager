@@ -140,3 +140,12 @@ def test_reboot_runs_only_on_answer_y(fake_ssh, answers, answer, reboots):
     answers(answer)
     remote.update_remote(make_options(), MODE)
     assert (["sudo", "reboot"] in fake_ssh.commands()) is reboots
+
+
+@pytest.mark.usefixtures("remote_home")
+def test_reboot_ending_in_an_ssh_failure_is_reported_unconfirmed(fake_ssh, answers, capsys):
+    answers("y")
+    fake_ssh.reboot_code = remote.SSH_FAILED
+    remote.update_remote(make_options(), MODE)
+    warnings = [line for line in capsys.readouterr().out.splitlines() if "[WARNING]" in line]
+    assert any("reboot is unconfirmed" in line for line in warnings)

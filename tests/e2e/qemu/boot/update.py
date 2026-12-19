@@ -7,10 +7,22 @@ from pathlib import Path
 from lim.image.initramfs import keygen
 from tests.e2e.dialog import Step
 from tests.e2e.fixtures import account
-from tests.e2e.qemu.config import QemuSpec
+from tests.e2e.qemu.config import QemuSpec, qemu_binary
 
 UPDATE_TIMEOUT = 1200
 EXPORT_MAPPER = "lim-e2e-boot-update"
+REQUIRED_TOOLS = [
+    qemu_binary("x86_64"),
+    "debootstrap",
+    "cryptsetup",
+    "tor",
+    "ncat",
+    "sfdisk",
+    "mkfs.vfat",
+    "losetup",
+    "ssh",
+    "ssh-keygen",
+]
 
 
 @contextlib.contextmanager

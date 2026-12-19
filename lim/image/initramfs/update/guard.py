@@ -25,6 +25,27 @@ def missing_entries(listing: str, *, tor: bool) -> list[str]:
     ]
 
 
+def _stamp(image: Path) -> tuple[int, int]:
+    status = image.stat()
+    return status.st_ino, status.st_mtime_ns
+
+
+def stamps(images: list[Path]) -> dict[Path, tuple[int, int]]:
+    return {image: _stamp(image) for image in images}
+
+
+def require_rewritten(images: list[Path], before: dict[Path, tuple[int, int]]) -> None:
+    unchanged = [
+        str(image) for image in images if image in before and before[image] == _stamp(image)
+    ]
+    if unchanged:
+        raise LimError(
+            f"The rebuild left {', '.join(unchanged)} untouched, so it holds none of this run's "
+            "changes; check that the initramfs rebuild is not disabled (for example "
+            "update_initramfs=no in /etc/initramfs-tools/update-initramfs.conf)."
+        )
+
+
 def require_unlock_entries(backend: InitramfsBackend, root: Path, boot: Path, *, tor: bool) -> None:
     images = backend.initramfs_images(root, boot)
     if not images:

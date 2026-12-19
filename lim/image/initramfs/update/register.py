@@ -78,6 +78,11 @@ def pin_only(unlock_target: str, session: ImageSession) -> None:
     root = session.root_mount_path
     name, record = records.select(unlock_target, session.root_partition_uuid, hostname_of(root))
     system_keys = hostkeys.system_public_keys(root)
+    if not system_keys:
+        raise LimError(
+            f"No sshd host key in {root / 'etc/ssh'}, so there is nothing to pin for {name}; "
+            "boot the system once so sshd creates its host keys, then run this again."
+        )
     entry = pwd.getpwnam(system.real_user())
     with hostkeys.trust_lock(entry):
         unlock.save_record(Path(entry.pw_dir), entry.pw_uid, entry.pw_gid, name, record)
@@ -109,5 +114,5 @@ def register(options: BootUpdateOptions, selected: tuple[str, dict], result: Boo
         key=_identity(options, record),
         unlock_command=result.unlock_command,
     )
-    unlock.store_and_pin(entry, name, record, result.host_keys)
-    unlock.pin_system(entry, name, result.system_host_keys)
+    keys = unlock.PinKeys(result.host_keys, result.system_host_keys)
+    unlock.store_and_pin(entry, name, record, keys)

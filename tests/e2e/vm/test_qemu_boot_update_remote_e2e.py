@@ -14,20 +14,9 @@ from tests.e2e.qemu.harness import HarnessConfig
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 LOGIN = "lim-op"
-_REQUIRED = [
-    qemu_config.qemu_binary("x86_64"),
-    "debootstrap",
-    "cryptsetup",
-    "tor",
-    "torsocks",
-    "ncat",
-    "sfdisk",
-    "mkfs.vfat",
-    "losetup",
-    "ssh",
-    "ssh-keygen",
+_MISSING = [
+    tool for tool in [*boot_update.REQUIRED_TOOLS, "torsocks"] if shutil.which(tool) is None
 ]
-_MISSING = [tool for tool in _REQUIRED if shutil.which(tool) is None]
 
 pytestmark = [
     pytest.mark.e2e_vm,

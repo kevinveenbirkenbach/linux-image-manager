@@ -3,6 +3,7 @@ import json
 import pytest
 
 from lim.core.errors import LimError
+from lim.image.initramfs.initramfs_tools import InitramfsToolsBackend
 from lim.image.initramfs.update import running
 from lim.image.initramfs.update.options import BootUpdateMode
 from tests.unit.image.initramfs.boot_update_image import (
@@ -15,6 +16,7 @@ from tests.unit.image.initramfs.boot_update_image import (
 from tests.unit.image.initramfs.remote.fakes import (
     FULL_LISTING,
     SYSTEM_KEY,
+    rebuilds_images,
     running_root,
 )
 
@@ -22,8 +24,9 @@ LOCAL_MODE = BootUpdateMode(remote=None, address=None, remote_user=None, running
 
 
 @pytest.fixture
-def target(tmp_path, fake_runner):
+def target(tmp_path, fake_runner, monkeypatch):
     backend, root = running_root(tmp_path)
+    rebuilds_images(monkeypatch)
     fake_runner.outputs["lsinitramfs"] = FULL_LISTING
     fake_runner.outputs["dropbearkey"] = "ssh-ed25519 AAAAdropbear root@pi\n"
     return backend, root, tmp_path / "backups"
@@ -61,6 +64,16 @@ class TestUpdateRunningSystem:
         assert result.onion == KEPT_ONION
         assert result.host_keys == ["ssh-ed25519 AAAAdropbear root@pi"]
         assert result.system_host_keys == [SYSTEM_KEY]
+
+    def test_skipped_rebuild_restores_the_backup_and_fails(self, target, tmp_path, monkeypatch):
+        backend, root, backups = target
+        monkeypatch.setattr(InitramfsToolsBackend, "rebuild_initramfs", lambda _self, _root: None)
+        options = make_options(
+            replace_authorized_keys=True, authorized_keys=(new_key_file(tmp_path),)
+        )
+        with pytest.raises(LimError, match="untouched"):
+            running.update_running_system(options, root, backups)
+        assert backend.authorized_keys_path(root).read_text() == f"{OLD_KEY}\n"
 
     def test_check_writes_nothing_and_exits_non_zero_when_outdated(self, target):
         backend, root, backups = target

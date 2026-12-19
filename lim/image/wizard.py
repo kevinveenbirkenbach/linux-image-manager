@@ -168,21 +168,17 @@ def _save_unlock_record(
         "hostname": hostname,
         "luks_uuid": session.root_partition_uuid,
     }
-    host_keys = backend.host_public_keys(session.root_mount_path)
-    saved = unlock.save_and_pin(
-        entry, record, host_keys, answers.pubkey, replace=answers.replace_record
-    )
-    if saved:
-        _try_pin_system(entry, hostname, session)
-    return saved
+    root = session.root_mount_path
+    keys = unlock.PinKeys(backend.host_public_keys(root), _system_keys(root))
+    return unlock.save_and_pin(entry, record, keys, answers.pubkey, replace=answers.replace_record)
 
 
-def _try_pin_system(entry: pwd.struct_passwd, hostname: str, session: ImageSession) -> None:
+def _system_keys(root: Path) -> list[str]:
     try:
-        system_keys = hostkeys.system_public_keys(session.root_mount_path)
-        unlock.pin_system(entry, unlock.record_name(hostname), system_keys)
+        return hostkeys.system_public_keys(root)
     except (OSError, LimError) as exc:
-        ui.warning(f"Could not pin the running system's sshd host key: {exc}")
+        ui.warning(f"Could not read the running system's sshd host key: {exc}")
+        return []
 
 
 def _print_summary(answers: _Answers, hostname: str, onion: str | None, *, recorded: bool) -> None:

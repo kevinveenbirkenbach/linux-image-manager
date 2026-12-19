@@ -9,7 +9,11 @@ from tests.unit.image.initramfs.boot_update_image import (
     make_options,
     new_key_file,
 )
-from tests.unit.image.initramfs.remote.fakes import FULL_LISTING, running_root
+from tests.unit.image.initramfs.remote.fakes import (
+    FULL_LISTING,
+    rebuilds_images,
+    running_root,
+)
 
 
 class TestMissingEntries:
@@ -56,6 +60,15 @@ class TestImages:
             str(root / "boot/initrd.img-6.6-v8"),
         ]
 
+    def test_retained_backup_images_are_not_checked(self, tmp_path, fake_runner):
+        backend, root = running_root(tmp_path)
+        (root / "boot/initrd.img-6.6-v8.bak").write_bytes(b"booted initrd")
+        (root / "boot/initrd.img-6.6-v8.old-dkms").write_bytes(b"dkms initrd")
+        fake_runner.outputs[".bak"] = "usr/sbin/dropbear\n"
+        fake_runner.outputs[".old-dkms"] = "usr/sbin/dropbear\n"
+        fake_runner.outputs["lsinitramfs"] = FULL_LISTING
+        guard.require_unlock_entries(backend, root, root / "boot/firmware", tor=True)
+
     def test_no_image_is_a_failure(self, tmp_path, fake_runner):
         (tmp_path / "boot").mkdir()
         with pytest.raises(LimError, match="No rebuilt initramfs"):
@@ -68,11 +81,7 @@ class TestLockOutRestore:
     @pytest.fixture
     def rebuilt(self, tmp_path, fake_runner, monkeypatch):
         _backend, root = running_root(tmp_path)
-
-        def rebuild(_self, rebuilt_root):
-            (rebuilt_root / "boot/firmware/initramfs8").write_bytes(b"new initramfs")
-
-        monkeypatch.setattr(InitramfsToolsBackend, "rebuild_initramfs", rebuild)
+        rebuilds_images(monkeypatch)
         return root
 
     @pytest.mark.parametrize("dropped", ["usr/sbin/dropbear\n", "usr/bin/tor\n"])
