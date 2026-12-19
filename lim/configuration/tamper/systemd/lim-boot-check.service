@@ -1,0 +1,11 @@
+[Unit]
+Description=Compare the boot files with their stored hashes and report to the watcher (lim)
+Wants=network-online.target
+After=local-fs.target network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -E -s -S /usr/lib/lim/tamper-hook.py boot
+
+[Install]
+WantedBy=multi-user.target

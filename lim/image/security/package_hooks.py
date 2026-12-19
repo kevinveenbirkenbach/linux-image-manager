@@ -3,7 +3,7 @@ from pathlib import Path
 
 import lim
 from lim import config
-from lim.core import fsutil, ui
+from lim.core import fsutil, runner, ui
 from lim.core.errors import LimError
 from lim.image.initramfs.base import InitramfsBackend
 from lim.image.initramfs.transport import Placement
@@ -32,6 +32,9 @@ HOOK_FILES = {
         ("pacman/post.hook", "etc/pacman.d/hooks/lim-tamper-post.hook"),
     ),
 }
+BOOT_UNIT = "lim-boot-check.service"
+UNIT_DIR = Path("etc/systemd/system")
+WANTS_DIR = UNIT_DIR / "multi-user.target.wants"
 
 
 def package_manager(backend: InitramfsBackend) -> str:
@@ -61,6 +64,17 @@ def hook_placements(root: Path, manager: str) -> tuple[Placement, ...]:
     )
 
 
+def unit_placement(root: Path) -> Placement:
+    return (HOOK_SOURCE / "systemd" / BOOT_UNIT, root / UNIT_DIR / BOOT_UNIT, "0644")
+
+
+def enable_boot_unit(root: Path) -> None:
+    wants = root / WANTS_DIR
+    fsutil.refuse_symlinks(root, wants)
+    runner.run(["install", "-d", "-m", "0755", str(wants)], sudo=True)
+    runner.run(["ln", "-sfn", f"../{BOOT_UNIT}", str(wants / BOOT_UNIT)], sudo=True)
+
+
 def install(backend: InitramfsBackend, root: Path) -> None:
     manager = package_manager(backend)
     boot_dir = fsutil.vfat_boot_mount_point(root / "etc/fstab")
@@ -73,10 +87,12 @@ def install(backend: InitramfsBackend, root: Path) -> None:
             (
                 *module_placements(root),
                 *hook_placements(root, manager),
+                unit_placement(root),
                 (settings_file, target, "0644"),
             )
         )
-    ui.info(f"Installed the {manager} boot file hash hooks for {boot_dir}.")
+    enable_boot_unit(root)
+    ui.info(f"Installed the {manager} boot file hash hooks and {BOOT_UNIT} for {boot_dir}.")
 
 
 def baseline(root: Path, boot_mount_path: Path) -> None:
