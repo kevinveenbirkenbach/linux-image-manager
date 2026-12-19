@@ -190,6 +190,12 @@ def _use_pinned_catalog(path: Path | None, sha256: str | None) -> None:
     catalog.use_catalog(path.resolve(), sha256)
 
 
+def _failure_code(args: argparse.Namespace) -> int:
+    if args.type == "boot-update" and args.check:
+        return boot_update_options.CHECK_FAILED
+    return 1
+
+
 def main(argv: list[str] | None = None) -> None:
     sys.stdout.reconfigure(line_buffering=True)
     parser = build_parser()
@@ -213,8 +219,8 @@ def main(argv: list[str] | None = None) -> None:
         command.func(*arguments, **keywords)
     except LimError as exc:
         ui.error(f"{exc} -> Leaving program.")
-        sys.exit(1)
+        sys.exit(_failure_code(args))
     except KeyboardInterrupt:
         print()
         ui.error("Execution aborted by user.")
-        sys.exit(1)
+        sys.exit(_failure_code(args))

@@ -6,6 +6,7 @@ import pytest
 
 from lim.core.errors import LimError
 from lim.image.initramfs.update import remote
+from lim.image.initramfs.update.options import CHECK_FAILED
 from lim.image.security import hostkeys, unlock
 from tests.unit.image.initramfs.boot_update_image import (
     KEPT_ONION,
@@ -109,6 +110,11 @@ class TestRemoteRun:
         assert excinfo.value.code == 1
         assert "--check" in fake_ssh.commands()[-1]
         assert hostkeys.known_hosts_path(remote_home).read_text() == before
+
+    def test_a_failed_remote_check_is_an_error_not_outdated(self, fake_ssh):
+        fake_ssh.run_result = (CHECK_FAILED, "[ERROR]: lsinitramfs is missing\n")
+        with pytest.raises(LimError, match=r"boot file check on .* failed"):
+            remote.update_remote(make_options(check=True), MODE)
 
 
 FORGED_RESULTS = [

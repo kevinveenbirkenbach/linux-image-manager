@@ -9,7 +9,7 @@ from lim.core.errors import LimError
 from lim.image import crossarch
 from lim.image.initramfs import InitramfsBackend, detect_backend, keygen
 from lim.image.initramfs.update import backup, files, records, register
-from lim.image.initramfs.update.options import BootUpdateOptions
+from lim.image.initramfs.update.options import CHECK_OUTDATED, BootUpdateOptions
 from lim.image.security import unlock
 from lim.image.session import ImageSession
 
@@ -211,7 +211,7 @@ def _check(options: BootUpdateOptions, session: ImageSession) -> None:
     session.mount_partitions_read_only()
     root = session.root_mount_path
     if not files.report(detect_backend(root), root, options):
-        raise SystemExit(1)
+        raise SystemExit(CHECK_OUTDATED)
 
 
 def run_boot_update(options: BootUpdateOptions) -> None:

@@ -12,12 +12,15 @@ from lim import config
 from lim.core import system, ui
 from lim.core.errors import LimError
 from lim.image.initramfs.update import files, register, remote_target, run
-from lim.image.initramfs.update.options import BootUpdateMode, BootUpdateOptions
+from lim.image.initramfs.update.options import (
+    CHECK_OUTDATED,
+    BootUpdateMode,
+    BootUpdateOptions,
+)
 from lim.image.initramfs.update.remote_target import Connection, ssh_argv
 
 SSH_FAILED = 255
 COMMAND_NOT_FOUND = 127
-CHECK_OUTDATED = 1
 CHUNK_SIZE = 4096
 TEMP_DIR = re.compile(r"/[A-Za-z0-9._/-]+")
 MAIN_SCRIPT = config.REPOSITORY_PATH / "main.py"
@@ -134,6 +137,8 @@ def _run_update(
         raise _ssh_failure(connection, "")
     if options.check and code == CHECK_OUTDATED:
         raise SystemExit(CHECK_OUTDATED)
+    if options.check and code != 0:
+        raise LimError(f"The boot file check on {connection.address} failed (exit {code}).")
     if code != 0:
         raise LimError(
             f"The boot update on {connection.address} failed (exit {code}); once it had "

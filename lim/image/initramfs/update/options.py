@@ -2,6 +2,9 @@ import argparse
 from dataclasses import dataclass
 from pathlib import Path
 
+CHECK_OUTDATED = 1
+CHECK_FAILED = 2
+
 
 @dataclass(frozen=True)
 class BootUpdateOptions:

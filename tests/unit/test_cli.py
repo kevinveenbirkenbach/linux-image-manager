@@ -68,6 +68,17 @@ def test_lim_error_exits_with_code_1(monkeypatch):
     assert excinfo.value.code == 1
 
 
+@pytest.mark.parametrize(("flags", "code"), [([], 1), (["--check"], 2)])
+def test_a_failed_boot_update_check_exits_apart_from_outdated(monkeypatch, flags, code):
+    def failing(*_arguments):
+        raise LimError("lsinitramfs is missing")
+
+    monkeypatch.setitem(cli.COMMANDS, "boot-update", Command(failing, "d", needs_root=False))
+    with pytest.raises(SystemExit) as excinfo:
+        cli.main(["--type", "boot-update", "--auto-confirm", *flags])
+    assert excinfo.value.code == code
+
+
 @pytest.fixture
 def empty_catalog(monkeypatch, tmp_path):
     path = tmp_path / "catalog.yml"

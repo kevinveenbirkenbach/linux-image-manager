@@ -5,7 +5,11 @@ from pathlib import Path
 from lim.core.errors import LimError
 from lim.image.initramfs import InitramfsBackend, detect_backend
 from lim.image.initramfs.update import files, guard, register, run
-from lim.image.initramfs.update.options import BootUpdateMode, BootUpdateOptions
+from lim.image.initramfs.update.options import (
+    CHECK_OUTDATED,
+    BootUpdateMode,
+    BootUpdateOptions,
+)
 
 ROOT = Path("/")
 BACKUP_PARENT = Path("/var/backups/lim/boot")
@@ -55,7 +59,7 @@ def update_running_system(
     current = files.report(backend, root, options)
     if options.check:
         if not current:
-            raise SystemExit(1)
+            raise SystemExit(CHECK_OUTDATED)
         return None
     run.refuse_unsafe(options, backend, root)
     prepared = run.prepare(options, target, backend, backup_parent)
