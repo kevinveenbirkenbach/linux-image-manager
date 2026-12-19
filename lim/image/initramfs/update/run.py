@@ -7,7 +7,7 @@ from lim.core import fsutil, system, ui
 from lim.core.errors import LimError
 from lim.image import crossarch
 from lim.image.initramfs import InitramfsBackend, detect_backend, keygen
-from lim.image.initramfs.update import backup, files, records
+from lim.image.initramfs.update import backup, boot_files, files, records
 from lim.image.initramfs.update.options import BootUpdateOptions
 from lim.image.security import unlock
 from lim.image.security.tang import binding
@@ -27,7 +27,7 @@ def _validate(options: BootUpdateOptions) -> None:
     if options.unlock_target is not None and not _registers(options):
         raise LimError(
             "--unlock-target needs a run that records the unlock target: --add-tor-unlock, "
-            "--rotate-onion, --rotate-host-keys or --replace-authorized-keys."
+            "--rotate-onion, --rotate-host-keys, --replace-authorized-keys or --accept-boot-file."
         )
 
 
@@ -120,6 +120,7 @@ def _registers(options: BootUpdateOptions) -> bool:
         or options.rotate_onion
         or options.rotate_host_keys
         or options.replace_authorized_keys
+        or bool(options.accept_boot_files)
     )
 
 
@@ -180,7 +181,10 @@ def update_image(
     if _registers(options):
         name, record = records.select(options.unlock_target, session.root_partition_uuid, hostname)
         selected = (name, {**record, "hostname": hostname})
+    tor = _refreshes_tor(options, backend, root)
+    boot_files.refuse_unrecorded(options.accept_boot_files, selected, tor=tor)
     tang_flow.preflight(session.root_partition_path, tang)
+    refresh = boot_files.check(root, session.boot_mount_path, options.accept_boot_files)
     tor_packages = _tor_packages(options, backend, root)
     extra = _backup_extra(options, backend, root)
     backup_dir = backup.create(system.real_home(), unlock.record_name(hostname), session, extra)
@@ -201,10 +205,12 @@ def update_image(
     backup.restore_resolver(backup_dir, session)
     tang_flow.forget(tang)
     try:
-        _register(options, backend, session, onion, selected)
+        boot_files.take_over(root, session.boot_mount_path, refresh)
+        _register(options, backend, session, onion, boot_files.note(selected, refresh))
     except (OSError, LimError) as exc:
         raise LimError(
-            f"Boot side updated, but saving the unlock record or host key pin failed ({exc}); "
+            f"Boot side updated, but saving the boot file hashes, the unlock record or host key "
+            f"pin failed ({exc}); "
             f"the previous state is kept in {backup_dir}."
         ) from exc
     ui.success(f"Boot side updated; the previous state is kept in {backup_dir}.")

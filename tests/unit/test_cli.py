@@ -179,6 +179,7 @@ def test_boot_update_receives_its_options(monkeypatch, tmp_path):
                 rotate_host_keys=False,
                 rotate_system_host_keys=False,
                 unlock_target=None,
+                accept_boot_files=(),
             ),
             NO_TANG,
         )
@@ -199,6 +200,24 @@ def test_boot_update_and_image_receive_the_tang_options(monkeypatch):
     seen = _recording(monkeypatch, "image")
     cli.main(["--type", "image", "--auto-confirm"])
     assert seen == [(NO_TANG,)]
+
+
+def test_accept_boot_file_is_repeatable(monkeypatch):
+    seen = _recording(monkeypatch, "boot-update")
+    argv = ["--accept-boot-file", "/boot/config.txt", "--accept-boot-file", "/boot/cmdline.txt"]
+    cli.main(["--type", "boot-update", "--auto-confirm", *argv])
+    assert [str(path) for path in seen[0][0].accept_boot_files] == [argv[1], argv[3]]
+
+
+@pytest.mark.parametrize("name", sorted(set(cli.COMMANDS) - {"boot-update"}))
+def test_accept_boot_file_is_refused_by_every_other_type(monkeypatch, name):
+    argv = ["--auto-confirm", "--accept-boot-file", "/boot/config.txt"]
+    accepted = _recording(monkeypatch, "boot-update")
+    cli.main(["--type", "boot-update", *argv])
+    seen = _recording(monkeypatch, name)
+    with pytest.raises(SystemExit) as excinfo:
+        cli.main(["--type", name, *argv])
+    assert (len(accepted), excinfo.value.code, seen) == (1, 2, [])
 
 
 def test_boot_update_flags_need_the_boot_update_type(monkeypatch):

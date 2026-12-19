@@ -26,6 +26,7 @@ def make_options(**flags):
         "rotate_host_keys": False,
         "rotate_system_host_keys": False,
         "unlock_target": None,
+        "accept_boot_files": (),
     }
     return BootUpdateOptions(**{**values, **flags})
 
