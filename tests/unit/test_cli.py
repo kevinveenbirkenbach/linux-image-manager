@@ -8,7 +8,8 @@ from lim import catalog, cli
 from lim.cli import Command
 from lim.core import system
 from lim.core.errors import LimError
-from lim.image.initramfs.update.options import BootUpdateOptions
+from lim.image.initramfs.update import running
+from lim.image.initramfs.update.options import CHECK_FAILED, BootUpdateOptions
 
 
 @pytest.fixture(autouse=True)
@@ -77,6 +78,19 @@ def test_a_failed_boot_update_check_exits_apart_from_outdated(monkeypatch, flags
     with pytest.raises(SystemExit) as excinfo:
         cli.main(["--type", "boot-update", "--auto-confirm", *flags])
     assert excinfo.value.code == code
+
+
+def test_a_binary_key_file_fails_the_check_instead_of_reporting_outdated(monkeypatch, tmp_path):
+    (tmp_path / "etc").mkdir()
+    (tmp_path / "etc/mkinitcpio.conf").write_text("HOOKS=(base dropbear)\n")
+    monkeypatch.setattr(running, "ROOT", tmp_path)
+    monkeypatch.setattr(system, "ensure_root", lambda: None)
+    key = tmp_path / "id.pub"
+    key.write_bytes(b"\xff\xfe\x00")
+    argv = ["--type", "boot-update", "--auto-confirm", "--running-system", "--check"]
+    with pytest.raises(SystemExit) as excinfo:
+        cli.main([*argv, "--authorized-key", str(key)])
+    assert excinfo.value.code == CHECK_FAILED
 
 
 @pytest.fixture

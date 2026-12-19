@@ -35,7 +35,10 @@ def _read(root: Path, path: Path) -> bytes | None:
 
 
 def public_key(path: Path) -> str:
-    text = path.read_text()
+    try:
+        text = path.read_text()
+    except (OSError, UnicodeDecodeError) as exc:
+        raise LimError(f"Authorized key {path} is no readable text file: {exc}") from exc
     if "PRIVATE KEY" in text:
         raise LimError(f"{path} holds a private key; pass its .pub file.")
     return text

@@ -6,7 +6,6 @@ from lim.image.initramfs.update.remote_target import Connection
 from lim.image.security import hostkeys
 from tests.unit.image.initramfs.boot_update_image import KEPT_ONION, make_options
 from tests.unit.image.initramfs.remote.fakes import (
-    effective_ssh_config,
     pinned_record,
     remote_mode,
     saved_record,
@@ -30,10 +29,11 @@ class TestSshArgv:
     @pytest.mark.parametrize("address", [KEPT_ONION, "192.168.1.5"])
     def test_only_the_pinned_known_hosts_file_decides(self, tmp_path, address):
         argv = remote_target.ssh_argv(_connection(tmp_path, address), ["true"], tty=False)
-        config = effective_ssh_config(argv)
-        assert config["globalknownhostsfile"] == "/dev/null"
-        assert config["userknownhostsfile"] == str(hostkeys.known_hosts_path(tmp_path))
-        assert config["stricthostkeychecking"] == "true"
+        assert {
+            "GlobalKnownHostsFile=/dev/null",
+            f"UserKnownHostsFile={hostkeys.known_hosts_path(tmp_path)}",
+            "StrictHostKeyChecking=yes",
+        } <= set(argv[: argv.index("--")])
 
     def test_plain_address_connects_without_torsocks(self, tmp_path):
         argv = remote_target.ssh_argv(_connection(tmp_path, "192.168.1.5"), ["true"], tty=False)

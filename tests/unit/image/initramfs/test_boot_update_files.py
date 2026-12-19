@@ -1,3 +1,5 @@
+import re
+
 import pytest
 
 from lim.core.errors import LimError
@@ -105,6 +107,14 @@ class TestAuthorizedKeys:
         with pytest.raises(LimError, match="private key"):
             files.write_authorized_keys(backend, tmp_path, _options(private))
         assert not backend.authorized_keys_path(tmp_path).exists()
+
+    @pytest.mark.parametrize(("data", "mode"), [(b"\xff\xfe\x00", 0o600), (b"ssh-ed25519 A", 0)])
+    def test_binary_or_unreadable_key_file_is_refused_naming_it(self, tmp_path, data, mode):
+        path = tmp_path / "id.pub"
+        path.write_bytes(data)
+        path.chmod(mode)
+        with pytest.raises(LimError, match=re.escape(str(path))):
+            files.public_key(path)
 
 
 class TestCheck:

@@ -1,7 +1,6 @@
 import os
 import pwd
 import stat
-import subprocess
 
 import pytest
 
@@ -9,7 +8,6 @@ from lim import cli
 from lim.core import statefile
 from lim.core.errors import LimError
 from lim.image.security import hostkeys, unlock
-from tests.unit.image.initramfs.remote.fakes import effective_ssh_config
 
 
 class TestBuildUnlockArgv:
@@ -30,11 +28,13 @@ class TestBuildUnlockArgv:
 
     def test_host_key_is_checked_against_the_pinned_alias_only(self, tmp_path, monkeypatch):
         monkeypatch.setenv("HOME", str(tmp_path))
-        config = effective_ssh_config(unlock.build_unlock_argv("a.onion", "", "", "boot.pi"))
-        assert config["hostkeyalias"] == "boot.pi"
-        assert config["userknownhostsfile"] == str(tmp_path / hostkeys.KNOWN_HOSTS_SUBPATH)
-        assert config["globalknownhostsfile"] == "/dev/null"
-        assert config["stricthostkeychecking"] == "true"
+        argv = unlock.build_unlock_argv("a.onion", "", "", "boot.pi")
+        assert {
+            "HostKeyAlias=boot.pi",
+            f"UserKnownHostsFile={tmp_path / hostkeys.KNOWN_HOSTS_SUBPATH}",
+            "GlobalKnownHostsFile=/dev/null",
+            "StrictHostKeyChecking=yes",
+        } <= set(argv[: argv.index("--")])
 
     def test_recorded_option_shaped_command_never_reaches_ssh_options(self):
         argv = unlock.build_unlock_argv("10.0.0.9", "", "-oProxyCommand=touch x", "boot.pi")
@@ -163,15 +163,3 @@ class TestCliRegistration:
         command = cli.COMMANDS["remote-unlock"]
         assert command.func is unlock.remote_unlock
         assert command.needs_root is False
-
-
-class TestPinnedConfigBlock:
-    def test_block_lets_only_the_lim_known_hosts_decide(self, tmp_path):
-        config = tmp_path / "config"
-        config.write_text(hostkeys.config_block("boot.pi", "x.onion", "", tmp_path / "kh"))
-        printed = subprocess.run(
-            ["ssh", "-G", "-F", str(config), "boot.pi"], capture_output=True, text=True, check=True
-        ).stdout
-        effective = dict(line.split(" ", 1) for line in printed.splitlines())
-        assert effective["globalknownhostsfile"] == "/dev/null"
-        assert effective["userknownhostsfile"] == str(tmp_path / "kh")

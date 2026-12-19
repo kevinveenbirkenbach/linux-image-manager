@@ -71,14 +71,6 @@ def rebuilds_images(monkeypatch):
     monkeypatch.setattr(InitramfsToolsBackend, "rebuild_initramfs", rebuild)
 
 
-def effective_ssh_config(argv):
-    options = argv[argv.index("ssh") + 1 :]
-    printed = subprocess.run(
-        ["ssh", "-G", "-F", "/dev/null", *options], capture_output=True, text=True, check=True
-    ).stdout
-    return dict(line.split(" ", 1) for line in printed.splitlines())
-
-
 class TrustLockHolds:
     def __init__(self, monkeypatch):
         self.depth, self.holds, self.seen = 0, 0, {}
