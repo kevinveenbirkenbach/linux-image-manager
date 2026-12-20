@@ -2,6 +2,7 @@ import json
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
+from lim.core import runner
 from lim.core.errors import LimError
 from lim.image.initramfs import InitramfsBackend, detect_backend
 from lim.image.initramfs.update import files, guard, register, run
@@ -13,6 +14,7 @@ from lim.image.initramfs.update.options import (
 
 ROOT = Path("/")
 BACKUP_PARENT = Path("/var/backups/lim/boot")
+SSHD_UNITS = ("ssh.service", "sshd.service")
 
 
 @dataclass(frozen=True)
@@ -36,11 +38,22 @@ def _refuse_flags(options: BootUpdateOptions, mode: BootUpdateMode) -> None:
         raise LimError("--running-system takes no --unlock-target; the host records the result.")
 
 
+def sshd_unit() -> str:
+    for unit in SSHD_UNITS:
+        if runner.succeeds(["systemctl", "cat", "--", unit]):
+            return unit
+    raise LimError(
+        f"Neither {' nor '.join(SSHD_UNITS)} exists here, so sshd cannot be restarted to serve "
+        "the rotated host keys; nothing was changed."
+    )
+
+
 def _apply_and_guard(
     options: BootUpdateOptions,
     target: RunningSystem,
     backend: InitramfsBackend,
     prepared: run.Prepared,
+    sshd: str | None,
 ) -> str:
     root, boot = target.root_mount_path, target.boot_mount_path
     before = guard.stamps(backend.initramfs_images(root, boot))
@@ -48,7 +61,19 @@ def _apply_and_guard(
     guard.require_rewritten(backend.initramfs_images(root, boot), before)
     tor = run.refreshes_tor(options, backend, root)
     guard.require_unlock_entries(backend, root, boot, tor=tor)
+    if sshd is not None:
+        runner.run(
+            ["systemctl", "restart", sshd],
+            error_msg=f"Restarting {sshd} to serve the rotated host keys failed.",
+        )
     return onion
+
+
+def _check(options: BootUpdateOptions, backend: InitramfsBackend, root: Path) -> None:
+    current = files.report(backend, root, options)
+    print(register.check_marker(current=current), flush=True)
+    if not current:
+        raise SystemExit(CHECK_OUTDATED)
 
 
 def update_running_system(
@@ -56,15 +81,15 @@ def update_running_system(
 ) -> register.BootResult | None:
     target = RunningSystem(root, boot_dir(root))
     backend = detect_backend(root)
-    current = files.report(backend, root, options)
     if options.check:
-        if not current:
-            raise SystemExit(CHECK_OUTDATED)
+        _check(options, backend, root)
         return None
+    files.report(backend, root, options)
     run.refuse_unsafe(options, backend, root)
+    sshd = sshd_unit() if options.rotate_system_host_keys else None
     prepared = run.prepare(options, target, backend, backup_parent)
     onion = run.with_rollback(
-        prepared, target, lambda: _apply_and_guard(options, target, backend, prepared)
+        prepared, target, lambda: _apply_and_guard(options, target, backend, prepared, sshd)
     )
     return register.result_of(backend, root, onion)
 

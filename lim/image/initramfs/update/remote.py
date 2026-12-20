@@ -113,15 +113,37 @@ def forward_flags(options: BootUpdateOptions, directory: str) -> list[str]:
     return flags
 
 
-def parse_result(output: str) -> register.BootResult:
+def _last_json(output: str) -> object:
     lines = [line.strip() for line in output.splitlines() if line.strip()]
     if not lines:
         raise LimError("The boot update on the running system printed no result.")
     try:
-        data = json.loads(lines[-1])
+        return json.loads(lines[-1])
     except ValueError as exc:
         raise LimError(f"The boot update's last line is no JSON result: {lines[-1]!r}.") from exc
-    return register.result_from(data)
+
+
+def parse_result(output: str) -> register.BootResult:
+    return register.result_from(_last_json(output))
+
+
+def _check_outcome(connection: Connection, code: int, output: str) -> None:
+    if code not in (0, CHECK_OUTDATED):
+        raise LimError(f"The boot file check on {connection.address} failed (exit {code}).")
+    try:
+        current = register.check_current_from(_last_json(output))
+    except LimError as exc:
+        raise LimError(
+            f"The boot file check on {connection.address} failed (exit {code}): no completion "
+            f"result arrived, so the command stopped there before it finished. {exc}"
+        ) from exc
+    if current != (code == 0):
+        raise LimError(
+            f"The boot file check on {connection.address} failed: exit {code} contradicts "
+            f"its completion result {register.CHECK_STATES[current]!r}."
+        )
+    if not current:
+        raise SystemExit(CHECK_OUTDATED)
 
 
 def _run_update(
@@ -135,16 +157,15 @@ def _run_update(
     code, output = stream(ssh_argv(connection, command, tty=True))
     if code == SSH_FAILED:
         raise _ssh_failure(connection, "")
-    if options.check and code == CHECK_OUTDATED:
-        raise SystemExit(CHECK_OUTDATED)
-    if options.check and code != 0:
-        raise LimError(f"The boot file check on {connection.address} failed (exit {code}).")
+    if options.check:
+        _check_outcome(connection, code, output)
+        return None
     if code != 0:
         raise LimError(
             f"The boot update on {connection.address} failed (exit {code}); once it had "
             "written, it restored its backup there. No reboot is offered."
         )
-    return None if options.check else parse_result(output)
+    return parse_result(output)
 
 
 def _make_dir(connection: Connection) -> str:

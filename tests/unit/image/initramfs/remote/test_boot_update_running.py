@@ -1,10 +1,11 @@
+import contextlib
 import json
 
 import pytest
 
 from lim.core.errors import LimError
 from lim.image.initramfs.initramfs_tools import InitramfsToolsBackend
-from lim.image.initramfs.update import running
+from lim.image.initramfs.update import register, running
 from lim.image.initramfs.update.options import BootUpdateMode
 from tests.unit.image.initramfs.boot_update_image import (
     KEPT_ONION,
@@ -87,6 +88,62 @@ class TestUpdateRunningSystem:
         _backend, root, backups = target
         assert running.update_running_system(make_options(check=True), root, backups) is None
         assert not backups.exists()
+
+
+ROTATE_BOTH = {"rotate_host_keys": True, "rotate_system_host_keys": True}
+
+
+def _restarts(fake_runner):
+    return [
+        command for command in fake_runner.commands() if command[:2] == ["systemctl", "restart"]
+    ]
+
+
+class TestSshdRestart:
+    @pytest.mark.parametrize("unit", running.SSHD_UNITS)
+    def test_rotation_restarts_the_found_sshd_unit_after_the_rebuild(
+        self, target, fake_runner, unit
+    ):
+        _backend, root, backups = target
+        fake_runner.success_by_fragment[f"systemctl cat -- {unit}"] = True
+        running.update_running_system(make_options(**ROTATE_BOTH), root, backups)
+        assert _restarts(fake_runner) == [["systemctl", "restart", unit]]
+        commands = fake_runner.commands()
+        rebuild = commands.index(fake_runner.find("update-initramfs", "-u")[-1])
+        assert commands.index(["systemctl", "restart", unit]) > rebuild
+
+    def test_no_system_key_rotation_restarts_nothing(self, target, fake_runner):
+        _backend, root, backups = target
+        fake_runner.success_by_fragment["systemctl cat"] = True
+        running.update_running_system(make_options(rotate_host_keys=True), root, backups)
+        assert _restarts(fake_runner) == []
+
+    def test_missing_sshd_unit_fails_naming_both_before_any_write(self, target, fake_runner):
+        _backend, root, backups = target
+        with pytest.raises(LimError, match=r"ssh\.service nor sshd\.service"):
+            running.update_running_system(make_options(**ROTATE_BOTH), root, backups)
+        assert not backups.exists()
+        assert fake_runner.find("update-initramfs") == []
+
+
+@pytest.fixture
+def running_target(target, monkeypatch):
+    _backend, root, backups = target
+    monkeypatch.setattr(running, "ROOT", root)
+    monkeypatch.setattr(running, "BACKUP_PARENT", backups)
+    return target
+
+
+class TestCheckMarker:
+    @pytest.mark.parametrize(("hook", "current"), [("old hook\n", False), (None, True)])
+    def test_check_ends_with_its_completion_marker(self, running_target, capsys, hook, current):
+        backend, root, _backups = running_target
+        if hook is not None:
+            backend.tor_files(root)[0][1].write_text(hook)
+        with contextlib.suppress(SystemExit):
+            running.run_running_system(make_options(check=True), LOCAL_MODE)
+        last = capsys.readouterr().out.splitlines()[-1]
+        assert register.check_current_from(json.loads(last)) is current
 
 
 class TestRunningSystemEntry:

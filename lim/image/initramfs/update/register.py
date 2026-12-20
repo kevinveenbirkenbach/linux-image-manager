@@ -1,3 +1,4 @@
+import json
 import pwd
 from dataclasses import dataclass, fields
 from pathlib import Path
@@ -12,6 +13,7 @@ from lim.image.security import hostkeys, unlock
 from lim.image.session import ImageSession
 
 UNLOCK_COMMANDS = ("", "cryptroot-unlock")
+CHECK_STATES = {True: "current", False: "outdated"}
 
 
 @dataclass(frozen=True)
@@ -67,6 +69,20 @@ def result_from(data: object) -> BootResult:
         host_keys=_keys("host_keys", data["host_keys"]),
         system_host_keys=_keys("system_host_keys", data["system_host_keys"]),
     )
+
+
+def check_marker(*, current: bool) -> str:
+    return json.dumps({"check": CHECK_STATES[current]})
+
+
+def check_current_from(data: object) -> bool:
+    if (
+        not isinstance(data, dict)
+        or set(data) != {"check"}
+        or data["check"] not in CHECK_STATES.values()
+    ):
+        raise LimError(f"The boot file check result is no completion marker: {data!r}.")
+    return data["check"] == CHECK_STATES[True]
 
 
 def hostname_of(root: Path) -> str:

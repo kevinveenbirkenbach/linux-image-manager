@@ -5,7 +5,7 @@ import tarfile
 import pytest
 
 from lim.core.errors import LimError
-from lim.image.initramfs.update import remote
+from lim.image.initramfs.update import register, remote
 from lim.image.initramfs.update.options import CHECK_FAILED
 from lim.image.security import hostkeys, unlock
 from tests.unit.image.initramfs.boot_update_image import (
@@ -23,6 +23,8 @@ from tests.unit.image.initramfs.remote.fakes import (
 )
 
 MODE = remote_mode("pi", KEPT_ONION, "op")
+OUTDATED_MARKER = register.check_marker(current=False)
+CURRENT_MARKER = register.check_marker(current=True)
 
 
 def _key(tmp_path, text):
@@ -104,15 +106,40 @@ class TestRemoteRun:
 
     def test_outdated_check_exits_non_zero_and_records_nothing(self, remote_home, fake_ssh):
         before = hostkeys.known_hosts_path(remote_home).read_text()
-        fake_ssh.run_result = (remote.CHECK_OUTDATED, "changed /etc/initramfs-tools/hooks/tor\n")
+        fake_ssh.run_result = (
+            remote.CHECK_OUTDATED,
+            f"changed /etc/initramfs-tools/hooks/tor\r\n{OUTDATED_MARKER}\r\n",
+        )
         with pytest.raises(SystemExit) as excinfo:
             remote.update_remote(make_options(check=True), MODE)
         assert excinfo.value.code == 1
         assert "--check" in fake_ssh.commands()[-1]
         assert hostkeys.known_hosts_path(remote_home).read_text() == before
 
+    def test_current_check_with_its_marker_succeeds(self, fake_ssh, capsys):
+        fake_ssh.run_result = (0, f"unchanged\n{CURRENT_MARKER}\n")
+        remote.update_remote(make_options(check=True), MODE)
+        assert "is current" in capsys.readouterr().out
+
     def test_a_failed_remote_check_is_an_error_not_outdated(self, fake_ssh):
         fake_ssh.run_result = (CHECK_FAILED, "[ERROR]: lsinitramfs is missing\n")
+        with pytest.raises(LimError, match=r"boot file check on .* failed"):
+            remote.update_remote(make_options(check=True), MODE)
+
+    @pytest.mark.parametrize(
+        ("code", "output"),
+        [
+            (remote.CHECK_OUTDATED, "sudo: 3 incorrect password attempts\n"),
+            (remote.CHECK_OUTDATED, "Traceback (most recent call last):\nOSError: boom\n"),
+            (remote.CHECK_OUTDATED, f"{OUTDATED_MARKER}\nTraceback\n"),
+            (remote.CHECK_OUTDATED, f"{CURRENT_MARKER}\n"),
+            (remote.CHECK_OUTDATED, ""),
+            (0, "unchanged\n"),
+            (0, f"{OUTDATED_MARKER}\n"),
+        ],
+    )
+    def test_check_exit_without_its_completion_marker_is_a_failure(self, fake_ssh, code, output):
+        fake_ssh.run_result = (code, output)
         with pytest.raises(LimError, match=r"boot file check on .* failed"):
             remote.update_remote(make_options(check=True), MODE)
 
