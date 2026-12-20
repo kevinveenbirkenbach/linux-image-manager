@@ -18,6 +18,7 @@ from tests.unit.image.initramfs.remote.fakes import (
     NEW_SYSTEM_KEY,
     TEMP_DIR,
     pinned_record,
+    remote_command,
     remote_mode,
     result_json,
 )
@@ -91,6 +92,22 @@ class TestRemoteRun:
         assert f"{hostkeys.host_key_alias('pi')} {INITRAMFS_KEY}" in pinned
         system_key = " ".join(NEW_SYSTEM_KEY.split()[:2])
         assert f"{hostkeys.system_host_key_alias('pi')} {system_key}" in pinned
+
+    def test_temp_dir_is_removed_after_the_new_system_key_is_pinned(
+        self, remote_home, fake_ssh, answers, monkeypatch
+    ):
+        answers("n")
+        known_hosts = hostkeys.known_hosts_path(remote_home)
+        pins_seen = []
+
+        def capturing(argv, data):
+            pins_seen.append(known_hosts.read_text())
+            return fake_ssh.capture(argv, data)
+
+        monkeypatch.setattr(remote, "capture", capturing)
+        remote.update_remote(make_options(), MODE)
+        assert remote_command(fake_ssh.captured[-1]) == ["rm", "-rf", "--", TEMP_DIR]
+        assert " ".join(NEW_SYSTEM_KEY.split()[:2]) in pins_seen[-1]
 
     def test_failed_target_run_removes_the_temp_dir_and_offers_no_reboot(self, fake_ssh):
         fake_ssh.run_result = (1, "lock-out check failed\n")

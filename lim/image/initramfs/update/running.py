@@ -63,6 +63,13 @@ def _apply_and_guard(
     guard.require_unlock_entries(backend, root, boot, tor=tor)
     if sshd is not None:
         runner.run(
+            ["sshd", "-t"],
+            error_msg=(
+                "sshd -t rejects the sshd configuration with the rotated host keys, so "
+                f"{sshd} was not restarted and keeps serving the old keys."
+            ),
+        )
+        runner.run(
             ["systemctl", "restart", sshd],
             error_msg=f"Restarting {sshd} to serve the rotated host keys failed.",
         )

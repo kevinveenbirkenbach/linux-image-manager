@@ -184,14 +184,17 @@ def _remove_dir(connection: Connection, directory: str) -> None:
 
 def _session(
     connection: Connection, options: BootUpdateOptions, archive: bytes
-) -> register.BootResult | None:
+) -> tuple[register.BootResult | None, str]:
     _require_python(connection)
     directory = _make_dir(connection)
+    result = None
     try:
         _remote(connection, ["tar", "-x", "-C", directory], archive)
-        return _run_update(connection, directory, options)
+        result = _run_update(connection, directory, options)
     finally:
-        _remove_dir(connection, directory)
+        if result is None:
+            _remove_dir(connection, directory)
+    return result, directory
 
 
 def offer_reboot(connection: Connection, record: dict) -> None:
@@ -221,7 +224,7 @@ def update_remote(options: BootUpdateOptions, mode: BootUpdateMode) -> None:
         raise LimError(f"--remote ships {MAIN_SCRIPT}; run lim from its repository checkout.")
     home = Path(pwd.getpwnam(system.real_user()).pw_dir)
     connection, record = remote_target.connect(mode, home)
-    result = _session(connection, options, package_archive(options.authorized_keys))
+    result, directory = _session(connection, options, package_archive(options.authorized_keys))
     if result is None:
         ui.success(f"The boot side of {connection.name} is current.")
         return
@@ -232,4 +235,6 @@ def update_remote(options: BootUpdateOptions, mode: BootUpdateMode) -> None:
             f"The boot side of {connection.name} is updated, but saving the unlock record or "
             f"host key pin failed ({exc})."
         ) from exc
+    finally:
+        _remove_dir(connection, directory)
     offer_reboot(connection, record)

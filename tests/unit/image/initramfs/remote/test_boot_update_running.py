@@ -112,6 +112,23 @@ class TestSshdRestart:
         rebuild = commands.index(fake_runner.find("update-initramfs", "-u")[-1])
         assert commands.index(["systemctl", "restart", unit]) > rebuild
 
+    def test_sshd_config_is_tested_right_before_the_restart(self, target, fake_runner):
+        _backend, root, backups = target
+        fake_runner.success_by_fragment["systemctl cat -- ssh.service"] = True
+        running.update_running_system(make_options(**ROTATE_BOTH), root, backups)
+        commands = fake_runner.commands()
+        restart = commands.index(["systemctl", "restart", "ssh.service"])
+        assert commands[restart - 1] == ["sshd", "-t"]
+
+    def test_rejected_sshd_config_keeps_sshd_running_and_restores(self, target, fake_runner):
+        _backend, root, backups = target
+        fake_runner.success_by_fragment["systemctl cat -- ssh.service"] = True
+        fake_runner.failures.add("sshd -t")
+        with pytest.raises(LimError, match="sshd -t rejects"):
+            running.update_running_system(make_options(**ROTATE_BOTH), root, backups)
+        assert _restarts(fake_runner) == []
+        assert (root / "etc/ssh/ssh_host_ed25519_key.pub").read_text().strip() == SYSTEM_KEY
+
     def test_no_system_key_rotation_restarts_nothing(self, target, fake_runner):
         _backend, root, backups = target
         fake_runner.success_by_fragment["systemctl cat"] = True
