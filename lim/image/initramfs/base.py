@@ -76,6 +76,12 @@ class InitramfsBackend(ABC):
             self.install_files((*self.tang_hook_files(root), *data))
         self.enable_tang_transport(root)
 
+    @abstractmethod
+    def initramfs_lister(self) -> str: ...
+
+    @abstractmethod
+    def initramfs_images(self, root: Path, boot: Path) -> list[Path]: ...
+
     def shared_host_key_paths(self) -> tuple[str, ...]:
         return ()
 

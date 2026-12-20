@@ -138,7 +138,8 @@ flowchart TD
 
 - [x] `lim --type boot-update --check` prints one line per differing file (hook,
   premount, bottom, torrc, authorized_keys) with `changed`, `missing` or
-  `current`, exits 0 when all are current and 1 otherwise.
+  `current`, exits 0 when all are current, 1 when one is not and 2 when the
+  check itself fails, so a failed check never reads as outdated.
 - [x] After `--check` the sha256 of every file on the boot and root
   partitions is unchanged.
 

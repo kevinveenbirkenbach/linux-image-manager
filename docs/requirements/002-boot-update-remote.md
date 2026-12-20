@@ -12,10 +12,20 @@ without taking the SD card out.
 1. **Depends on 001**: the remote update applies the same steps, flags and
    defaults as the offline `lim --type boot-update` (identity kept, `--check`,
    backup, idempotence, the four scope items); only the transport differs.
-2. **Transport**: SSH to the running system, through `torsocks` when the
-   saved target is an `.onion`, with `StrictHostKeyChecking=yes` against the
-   alias lim pinned. Rejected: copying a prepared initramfs from the host,
-   because the target's kernel version and modules decide its content.
+2. **Transport**: SSH to the running system at the address and user the
+   operator names (`--address HOST --remote-user USER`), through `torsocks`
+   when HOST is an `.onion`, with `StrictHostKeyChecking=yes` against the
+   running system's own sshd host keys, pinned as alias `system.<name>`.
+   Rejected: copying a prepared initramfs from the host, because the
+   target's kernel version and modules decide its content. Changed
+   2026-12-18 after review: the saved unlock record's onion address and
+   pinned alias belong to the initramfs only (its tor serves that onion,
+   and on Debian its dropbear host keys differ from sshd's), so after boot
+   nothing answers there with that key. Rejected then: a second onion
+   service on the running system, because every Pi would keep a permanent
+   onion SSH endpoint; and the same onion in both phases, because it loads
+   the unlock onion key into a long-running daemon and one address would
+   serve two SSH servers.
 3. **Rebuild on the target**: lim copies its unlock files to the target and
    runs `update-initramfs -u` or `mkinitcpio -P` there with sudo.
 4. **Lock-out guard**: before the reboot prompt lim checks on the target that
@@ -24,6 +34,15 @@ without taking the SD card out.
    target and never offers the reboot.
 5. **Reboot is the operator's**: lim prints the unlock command for the next
    boot and asks before rebooting; it never reboots on its own.
+6. **System host key pin** (added 2026-12-18): the guided build
+   (`lim --type guided`), which saves the unlock record, and every offline
+   `lim --type boot-update` that finds the disk's record read the running
+   system's sshd public host keys from the image and pin them as
+   `system.<name>` next to the initramfs alias; `--unlock-target NAME`
+   alone does only that. A remote boot-update of a record without that pin
+   refuses before connecting, naming
+   `lim --type boot-update --unlock-target NAME`; it never trusts a key on
+   first use.
 
 ## Approach
 
@@ -69,12 +88,18 @@ flowchart TD
 
 ### Connection
 
-- [ ] `lim --type boot-update --remote NAME` reads
-  `~/.config/lim/unlocks/NAME.json`; an unknown NAME exits non-zero listing the
-  saved names.
-- [ ] For an `.onion` target the SSH argv starts with `torsocks` and carries
-  `StrictHostKeyChecking=yes` and the record's `HostKeyAlias`; a host key
-  mismatch exits non-zero before any file is copied.
+- [ ] `lim --type boot-update --remote NAME --address HOST --remote-user
+  USER` reads `~/.config/lim/unlocks/NAME.json`; an unknown NAME exits
+  non-zero listing the saved names, and a missing `--address` or
+  `--remote-user` exits non-zero naming the flag.
+- [ ] The SSH argv carries `StrictHostKeyChecking=yes` and
+  `HostKeyAlias=system.<NAME>`, and starts with `torsocks` when HOST ends in
+  `.onion`; a host key mismatch exits non-zero before any file is copied.
+- [ ] The guided build and every offline `lim --type boot-update` that
+  finds the disk's record pin the image's `/etc/ssh/ssh_host_*_key.pub` as
+  `system.<NAME>`; `lim --type boot-update --unlock-target NAME` alone pins
+  and changes no boot file; a remote run for a record without that pin
+  exits non-zero before connecting, naming that command.
 
 ### Update
 

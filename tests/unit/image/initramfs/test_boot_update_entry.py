@@ -1,3 +1,5 @@
+from dataclasses import replace
+
 import pytest
 
 from lim.core import device as device_module
@@ -35,12 +37,21 @@ class TestRunBootUpdate:
 
     @pytest.mark.parametrize(
         "flags",
-        [{"rotate_system_host_keys": True}, {"unlock_target": "pi"}],
+        [{"rotate_system_host_keys": True}],
     )
     def test_dependent_flag_alone_is_refused_before_any_device(self, monkeypatch, flags):
         monkeypatch.setattr(device_module, "select_unmounted_device", lambda: pytest.fail("device"))
         with pytest.raises(LimError, match="needs"):
             boot_update.run_boot_update(make_options(**flags), NO_TANG)
+
+    @pytest.mark.parametrize(
+        "tang",
+        [replace(NO_TANG, remove=True), replace(NO_TANG, url="http://10.20.0.200")],
+    )
+    def test_tang_options_are_refused_on_a_pins_only_run(self, monkeypatch, tang):
+        monkeypatch.setattr(device_module, "select_unmounted_device", lambda: pytest.fail("device"))
+        with pytest.raises(LimError, match="the Tang options need a recording flag"):
+            boot_update.run_boot_update(make_options(unlock_target="pi"), tang)
 
     def test_non_luks_root_is_refused_before_decrypting(self, monkeypatch, fake_runner):
         _plugged_device(monkeypatch, lambda _self: None)

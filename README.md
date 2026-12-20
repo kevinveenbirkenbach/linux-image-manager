@@ -146,6 +146,8 @@ Typing the LUKS passphrase into that shell resumes the boot. Tor is an
 additional path, useful behind NAT/CGNAT where no port forwarding is possible.
 For a direct unlock, run `lim --type remote-unlock`, pick the saved device and type its
 IP: ssh then checks the host key pinned at build time and refuses any other.
+The image's sshd host keys are generated at build time and kept at first boot,
+so one image file flashed to two cards shares those keys; build one image per device.
 
 **Security note:** the onion private key is stored in the initramfs on the
 unencrypted boot partition. Anyone with physical access to the SD card can

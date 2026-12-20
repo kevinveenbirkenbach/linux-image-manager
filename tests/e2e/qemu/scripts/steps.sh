@@ -45,6 +45,7 @@ Description=Signal a successful LUKS-unlock boot to the serial console
 After=multi-user.target
 [Service]
 Type=oneshot
+ExecStartPre=/bin/dmesg --console-level emerg
 ExecStart=/bin/sh -c 'echo $marker > /dev/console'
 [Install]
 WantedBy=multi-user.target

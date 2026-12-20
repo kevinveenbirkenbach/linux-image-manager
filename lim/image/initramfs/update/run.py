@@ -1,5 +1,5 @@
-import pwd
 import shutil
+from collections.abc import Callable
 from pathlib import Path
 
 from lim.core import device as device_module
@@ -7,16 +7,16 @@ from lim.core import fsutil, system, ui
 from lim.core.errors import LimError
 from lim.image import crossarch
 from lim.image.initramfs import InitramfsBackend, detect_backend, keygen
-from lim.image.initramfs.update import backup, boot_files, files, records
-from lim.image.initramfs.update.options import BootUpdateOptions
+from lim.image.initramfs.update import backup, files, records, register
+from lim.image.initramfs.update.options import CHECK_OUTDATED, BootUpdateOptions
 from lim.image.security import unlock
-from lim.image.security.tang import binding
+from lim.image.security.tang import binding, boot_files
 from lim.image.security.tang import flow as tang_flow
 from lim.image.security.tang.options import TangOptions
 from lim.image.session import ImageSession
 
 
-def _validate(options: BootUpdateOptions) -> None:
+def validate(options: BootUpdateOptions) -> None:
     if options.replace_authorized_keys and not options.authorized_keys:
         raise LimError("--replace-authorized-keys needs at least one --authorized-key.")
     for path in options.authorized_keys:
@@ -24,19 +24,20 @@ def _validate(options: BootUpdateOptions) -> None:
             raise LimError(f"Authorized key {path} does not exist.")
     if options.rotate_system_host_keys and not options.rotate_host_keys:
         raise LimError("--rotate-system-host-keys needs --rotate-host-keys.")
-    if options.unlock_target is not None and not _registers(options):
+    if _pins_only(options) and options.authorized_keys:
         raise LimError(
-            "--unlock-target needs a run that records the unlock target: --add-tor-unlock, "
-            "--rotate-onion, --rotate-host-keys, --replace-authorized-keys or --accept-boot-file."
+            "--unlock-target alone only pins the system host keys; with --authorized-key it "
+            "needs --replace-authorized-keys or another recording flag (--add-tor-unlock, "
+            "--rotate-onion, --rotate-host-keys or --accept-boot-file)."
         )
 
 
-def _refreshes_tor(options: BootUpdateOptions, backend: InitramfsBackend, root: Path) -> bool:
+def refreshes_tor(options: BootUpdateOptions, backend: InitramfsBackend, root: Path) -> bool:
     return options.add_tor_unlock or files.tor_enabled(backend, root)
 
 
 def _tor_packages(options: BootUpdateOptions, backend: InitramfsBackend, root: Path) -> list[str]:
-    if not _refreshes_tor(options, backend, root) or backend.tor_files_installed(root):
+    if not refreshes_tor(options, backend, root) or backend.tor_files_installed(root):
         return []
     return backend.missing_tor_packages(backend.package_family(), root)
 
@@ -60,7 +61,7 @@ def _refresh_tor(
 def _refuse_lost_onion(options: BootUpdateOptions, backend: InitramfsBackend, root: Path) -> None:
     if (
         options.rotate_onion
-        or not _refreshes_tor(options, backend, root)
+        or not refreshes_tor(options, backend, root)
         or (options.add_tor_unlock and not backend.tor_files_installed(root))
     ):
         return
@@ -87,31 +88,32 @@ def _refuse_shared_host_keys(options: BootUpdateOptions, backend: InitramfsBacke
     )
 
 
-def _apply(
+def refuse_unsafe(options: BootUpdateOptions, backend: InitramfsBackend, root: Path) -> None:
+    if options.rotate_onion and not refreshes_tor(options, backend, root):
+        raise LimError("--rotate-onion needs Tor unlock; add it with --add-tor-unlock.")
+    _refuse_lost_onion(options, backend, root)
+    _refuse_shared_host_keys(options, backend)
+
+
+def apply_steps(
     options: BootUpdateOptions,
     session: ImageSession,
     backend: InitramfsBackend,
     tor_packages: list[str],
-    tang: TangOptions,
+    before_rebuild: Callable[[], None],
 ) -> str:
     root = session.root_mount_path
     onion = ""
     if options.authorized_keys:
         files.write_authorized_keys(backend, root, options)
-    if _refreshes_tor(options, backend, root):
+    if refreshes_tor(options, backend, root):
         onion = _refresh_tor(options, backend, root, tor_packages)
         backend.enable_tor_boot(root, session.boot_mount_path)
     if options.rotate_host_keys:
         backend.rotate_host_keys(root)
-    tang_flow.apply(backend, tang_flow.target(session), tang)
+    before_rebuild()
     backend.rebuild_initramfs(root)
     return onion
-
-
-def _identity(options: BootUpdateOptions, record: dict) -> str:
-    if options.authorized_keys and (options.replace_authorized_keys or not record.get("key")):
-        return str(options.authorized_keys[0]).removesuffix(".pub")
-    return record.get("key", "")
 
 
 def _registers(options: BootUpdateOptions) -> bool:
@@ -124,96 +126,81 @@ def _registers(options: BootUpdateOptions) -> bool:
     )
 
 
-def _register(
-    options: BootUpdateOptions,
-    backend: InitramfsBackend,
-    session: ImageSession,
-    onion: str,
-    selected: tuple[str, dict] | None,
-) -> None:
-    if selected is None:
-        return
-    entry = pwd.getpwnam(system.real_user())
-    name, record = selected
-    target = onion or record.get("target", "")
-    if not target:
-        ui.warning(f"No unlock target is known for {name}; nothing to record or pin.")
-        return
-    record.update(
-        target=target,
-        key=_identity(options, record),
-        unlock_command=backend.unlock_command(),
-    )
-    unlock.store_and_pin(entry, name, record, backend.host_public_keys(session.root_mount_path))
-
-
-def _restore(
-    backup_dir: Path, session: ImageSession, extra: tuple[str, ...], failure: BaseException
-) -> None:
-    try:
-        backup.restore(backup_dir, session, extra)
-    except (OSError, LimError) as exc:
-        raise LimError(
-            f"Boot update failed ({failure!r}) and restoring the backup failed too ({exc}); "
-            f"restore {backup_dir} by hand."
-        ) from failure
-
-
 def _backup_extra(
     options: BootUpdateOptions, backend: InitramfsBackend, root: Path
 ) -> tuple[str, ...]:
     host_keys = backend.shared_host_key_paths() if options.rotate_host_keys else ()
-    tor = backend.tor_boot_config_paths(root) if _refreshes_tor(options, backend, root) else ()
+    tor = backend.tor_boot_config_paths(root) if refreshes_tor(options, backend, root) else ()
     return (*host_keys, *tor)
+
+
+def prepare(
+    options: BootUpdateOptions, session: ImageSession, backend: InitramfsBackend, parent: Path
+) -> backup.Prepared:
+    root = session.root_mount_path
+    tor_packages = _tor_packages(options, backend, root)
+    extra = _backup_extra(options, backend, root)
+    return backup.Prepared(backup.create(parent, session, extra), extra, tor_packages)
+
+
+def _pins_only(options: BootUpdateOptions) -> bool:
+    return options.unlock_target is not None and not _registers(options)
+
+
+def _record(
+    options: BootUpdateOptions,
+    session: ImageSession,
+    backend: InitramfsBackend,
+    onion: str,
+    selected: tuple[str, dict] | None,
+) -> None:
+    root = session.root_mount_path
+    if selected is not None:
+        register.register(options, selected, register.result_of(backend, root, onion))
+    else:
+        register.pin_bound_system(session.root_partition_uuid, root)
 
 
 def update_image(
     options: BootUpdateOptions, session: ImageSession, backend: InitramfsBackend, tang: TangOptions
 ) -> None:
     root = session.root_mount_path
-    if options.rotate_onion and not _refreshes_tor(options, backend, root):
-        raise LimError("--rotate-onion needs Tor unlock; add it with --add-tor-unlock.")
-    _refuse_lost_onion(options, backend, root)
-    _refuse_shared_host_keys(options, backend)
-    hostname_path = root / "etc/hostname"
-    hostname = hostname_path.read_text().strip() if hostname_path.is_file() else ""
+    refuse_unsafe(options, backend, root)
+    hostname = register.hostname_of(root)
     selected = None
     if _registers(options):
         name, record = records.select(options.unlock_target, session.root_partition_uuid, hostname)
         selected = (name, {**record, "hostname": hostname})
-    tor = _refreshes_tor(options, backend, root)
+    tor = refreshes_tor(options, backend, root)
     boot_files.refuse_unrecorded(options.accept_boot_files, selected, tor=tor)
     tang_flow.preflight(session.root_partition_path, tang)
     refresh = boot_files.check(root, session.boot_mount_path, options.accept_boot_files)
-    tor_packages = _tor_packages(options, backend, root)
-    extra = _backup_extra(options, backend, root)
-    backup_dir = backup.create(system.real_home(), unlock.record_name(hostname), session, extra)
+    parent = backup.offline_parent(system.real_home(), unlock.record_name(hostname))
+    prepared = prepare(options, session, backend, parent)
     session.mount_chroot_binds()
     session.copy_resolv_conf()
-    try:
-        onion = _apply(options, session, backend, tor_packages, tang)
-    except BaseException as exc:
-        if tor_packages:
-            ui.warning(
-                f"The rollback removes no packages: {' '.join(tor_packages)} may stay "
-                "installed in the image."
-            )
-        _restore(backup_dir, session, extra, exc)
-        if not isinstance(exc, Exception):
-            raise
-        raise LimError(f"Boot update failed ({exc}); restored the backup {backup_dir}.") from exc
-    backup.restore_resolver(backup_dir, session)
+    onion = backup.with_rollback(
+        prepared,
+        session,
+        lambda: apply_steps(
+            options,
+            session,
+            backend,
+            prepared.tor_packages,
+            lambda: tang_flow.apply(backend, tang_flow.target(session), tang),
+        ),
+    )
+    backup.restore_resolver(prepared.backup_dir, session)
     tang_flow.forget(tang)
     try:
         boot_files.take_over(root, session.boot_mount_path, refresh)
-        _register(options, backend, session, onion, boot_files.note(selected, refresh))
+        _record(options, session, backend, onion, boot_files.note(selected, refresh))
     except (OSError, LimError) as exc:
         raise LimError(
             f"Boot side updated, but saving the boot file hashes, the unlock record or host key "
-            f"pin failed ({exc}); "
-            f"the previous state is kept in {backup_dir}."
+            f"pin failed ({exc}); the previous state is kept in {prepared.backup_dir}."
         ) from exc
-    ui.success(f"Boot side updated; the previous state is kept in {backup_dir}.")
+    ui.success(f"Boot side updated; the previous state is kept in {prepared.backup_dir}.")
 
 
 def _check(options: BootUpdateOptions, session: ImageSession) -> None:
@@ -222,11 +209,16 @@ def _check(options: BootUpdateOptions, session: ImageSession) -> None:
     root = session.root_mount_path
     current = files.report(detect_backend(root), root, options)
     if binding.report_duplicates(session.root_partition_path) or not current:
-        raise SystemExit(1)
+        raise SystemExit(CHECK_OUTDATED)
 
 
 def run_boot_update(options: BootUpdateOptions, tang: TangOptions) -> None:
-    _validate(options)
+    validate(options)
+    if _pins_only(options) and (tang.binds() or tang.remove):
+        raise LimError(
+            "--unlock-target alone only pins the system host keys and changes no boot file; "
+            "the Tang options need a recording flag or a run without --unlock-target."
+        )
     if not system.is_root():
         raise LimError("This script must be executed as root!")
     device = device_module.select_unmounted_device()
@@ -238,6 +230,11 @@ def run_boot_update(options: BootUpdateOptions, tang: TangOptions) -> None:
             raise LimError(f"{device.path} is not a lim-encrypted image: its root is no LUKS.")
         if options.check:
             _check(options, session)
+            return
+        if _pins_only(options):
+            session.decrypt_root_read_only()
+            session.mount_partitions_read_only()
+            register.pin_only(options.unlock_target, session)
             return
         session.decrypt_root()
         session.mount_partitions()

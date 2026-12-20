@@ -34,8 +34,11 @@ def _read(root: Path, path: Path) -> bytes | None:
     return path.read_bytes() if path.is_file() else None
 
 
-def _public_key(path: Path) -> str:
-    text = path.read_text()
+def public_key(path: Path) -> str:
+    try:
+        text = path.read_text()
+    except (OSError, UnicodeDecodeError) as exc:
+        raise LimError(f"Authorized key {path} is no readable text file: {exc}") from exc
     if "PRIVATE KEY" in text:
         raise LimError(f"{path} holds a private key; pass its .pub file.")
     return text
@@ -47,7 +50,7 @@ def authorized_keys_content(
     existing = _read(root, backend.authorized_keys_path(root))
     if not options.authorized_keys:
         return existing
-    new_keys = [_public_key(path) for path in options.authorized_keys]
+    new_keys = [public_key(path) for path in options.authorized_keys]
     merged = merged_keys(
         (existing or b"").decode(), new_keys, replace=options.replace_authorized_keys
     )

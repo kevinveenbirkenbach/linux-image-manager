@@ -17,7 +17,9 @@ def _documented_options():
     return [
         action
         for action in parser._actions
-        if action.option_strings and not isinstance(action, argparse._HelpAction)
+        if action.option_strings
+        and action.help != argparse.SUPPRESS
+        and not isinstance(action, argparse._HelpAction)
     ]
 
 

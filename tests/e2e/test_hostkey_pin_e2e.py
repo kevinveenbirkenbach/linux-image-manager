@@ -1,11 +1,14 @@
 import os
 import pwd
+import subprocess
 
 import pytest
 
 from lim.core import runner
 from lim.core.device import Device
 from lim.image import wizard
+from lim.image.initramfs.update import remote_target
+from lim.image.initramfs.update.remote_target import Connection
 from lim.image.plan import ImagePlan
 from lim.image.security import hostkeys, unlock
 from lim.image.session import ImageSession
@@ -96,3 +99,42 @@ def test_generated_ssh_config_block_pins_the_key(tmp_path, operator):
         result = ssh_harness.deliver(argv, operator["env"])
         assert result.returncode != 0
         assert impostor.passphrase_received() is None
+
+
+def _effective_config(*arguments):
+    printed = subprocess.run(
+        [ssh_harness.SSH, "-G", *arguments], capture_output=True, text=True, check=True
+    ).stdout
+    return dict(line.split(" ", 1) for line in printed.splitlines())
+
+
+def _options_of(argv):
+    return argv[argv.index("ssh") + 1 : argv.index("--")]
+
+
+def test_unlock_checks_the_host_key_against_the_pinned_alias_only(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    argv = unlock.build_unlock_argv("a.onion", "", "", "boot.pi")
+    config = _effective_config("-F", "/dev/null", *_options_of(argv), "a.onion")
+    assert config["hostkeyalias"] == "boot.pi"
+    assert config["userknownhostsfile"] == str(tmp_path / hostkeys.KNOWN_HOSTS_SUBPATH)
+    assert config["globalknownhostsfile"] == "/dev/null"
+    assert config["stricthostkeychecking"] == "true"
+
+
+@pytest.mark.parametrize("address", ["abc.onion", "192.168.1.5"])
+def test_boot_update_ssh_trusts_only_the_pinned_known_hosts_file(tmp_path, address):
+    known_hosts = hostkeys.known_hosts_path(tmp_path)
+    argv = remote_target.ssh_argv(Connection("pi", address, "op", known_hosts), [], tty=False)
+    config = _effective_config("-F", "/dev/null", *_options_of(argv), address)
+    assert config["globalknownhostsfile"] == "/dev/null"
+    assert config["userknownhostsfile"] == str(known_hosts)
+    assert config["stricthostkeychecking"] == "true"
+
+
+def test_config_block_lets_only_the_lim_known_hosts_decide(tmp_path):
+    config = tmp_path / "config"
+    config.write_text(hostkeys.config_block("boot.pi", "x.onion", "", tmp_path / "kh"))
+    effective = _effective_config("-F", str(config), "boot.pi")
+    assert effective["globalknownhostsfile"] == "/dev/null"
+    assert effective["userknownhostsfile"] == str(tmp_path / "kh")

@@ -2,6 +2,7 @@ import contextlib
 import subprocess
 import threading
 import time
+from collections.abc import Iterator
 from pathlib import Path
 
 from tests.e2e.qemu import config
@@ -173,7 +174,8 @@ def _await_boot_ok(spec: QemuSpec, qemu: subprocess.Popen, budget: BootBudget) -
     )
 
 
-def boot_and_unlock(spec: QemuSpec, budget: BootBudget) -> None:
+@contextlib.contextmanager
+def running(spec: QemuSpec, budget: BootBudget) -> Iterator[subprocess.Popen]:
     spec.serial_log.unlink(missing_ok=True)
     print(f"\n========== booting in QEMU ({spec.arch}, accel={spec.accel}) ==========")
     print(f"Unlock target: {_unlock_target(spec)}  (budget {budget.unlock_timeout}s)")
@@ -186,8 +188,14 @@ def boot_and_unlock(spec: QemuSpec, budget: BootBudget) -> None:
         )
         try:
             _await_boot_ok(spec, qemu, budget)
+            yield qemu
         finally:
             _stop_qemu(qemu)
+
+
+def boot_and_unlock(spec: QemuSpec, budget: BootBudget) -> None:
+    with running(spec, budget):
+        pass
 
 
 def parse_env_file(path: Path) -> dict[str, str]:
