@@ -229,7 +229,7 @@ def update_remote(options: BootUpdateOptions, mode: BootUpdateMode) -> None:
         ui.success(f"The boot side of {connection.name} is current.")
         return
     try:
-        register.register(options, (connection.name, record), result)
+        recorded = register.register(options, (connection.name, record), result)
     except (OSError, LimError) as exc:
         raise LimError(
             f"The boot side of {connection.name} is updated, but saving the unlock record or "
@@ -237,4 +237,9 @@ def update_remote(options: BootUpdateOptions, mode: BootUpdateMode) -> None:
         ) from exc
     finally:
         _remove_dir(connection, directory)
+    if not recorded:
+        raise LimError(
+            f"The boot side of {connection.name} is updated, but no unlock target is known, so "
+            "nothing was recorded or pinned; not offering a reboot."
+        )
     offer_reboot(connection, record)

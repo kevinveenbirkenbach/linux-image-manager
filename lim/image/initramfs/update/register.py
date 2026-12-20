@@ -118,13 +118,13 @@ def _identity(options: BootUpdateOptions, record: dict) -> str:
     return record.get("key", "")
 
 
-def register(options: BootUpdateOptions, selected: tuple[str, dict], result: BootResult) -> None:
+def register(options: BootUpdateOptions, selected: tuple[str, dict], result: BootResult) -> bool:
     entry = pwd.getpwnam(system.real_user())
     name, record = selected
     target = result.onion or record.get("target", "")
     if not target:
         ui.warning(f"No unlock target is known for {name}; nothing to record or pin.")
-        return
+        return False
     record.update(
         target=target,
         key=_identity(options, record),
@@ -132,3 +132,4 @@ def register(options: BootUpdateOptions, selected: tuple[str, dict], result: Boo
     )
     keys = unlock.PinKeys(result.host_keys, result.system_host_keys)
     unlock.store_and_pin(entry, name, record, keys)
+    return True

@@ -17,6 +17,10 @@ BACKUP_PARENT = Path("/var/backups/lim/boot")
 SSHD_UNITS = ("ssh.service", "sshd.service")
 
 
+class SshdRestartError(LimError):
+    pass
+
+
 @dataclass(frozen=True)
 class RunningSystem:
     root_mount_path: Path
@@ -69,11 +73,22 @@ def _apply_and_guard(
                 f"{sshd} was not restarted and keeps serving the old keys."
             ),
         )
-        runner.run(
-            ["systemctl", "restart", sshd],
-            error_msg=f"Restarting {sshd} to serve the rotated host keys failed.",
-        )
+        try:
+            runner.run(
+                ["systemctl", "restart", sshd],
+                error_msg=f"Restarting {sshd} to serve the rotated host keys failed.",
+            )
+        except LimError as exc:
+            raise SshdRestartError(str(exc)) from exc
     return onion
+
+
+def _restart_restored(sshd: str, failure: LimError) -> None:
+    if runner.succeeds(["systemctl", "restart", sshd]):
+        state = f"{sshd} serves the restored host keys again"
+    else:
+        state = f"{sshd} failed to start with the restored host keys too; start it on the console"
+    raise LimError(f"{failure} {state}.") from failure
 
 
 def _check(options: BootUpdateOptions, backend: InitramfsBackend, root: Path) -> None:
@@ -95,9 +110,14 @@ def update_running_system(
     run.refuse_unsafe(options, backend, root)
     sshd = sshd_unit() if options.rotate_system_host_keys else None
     prepared = run.prepare(options, target, backend, backup_parent)
-    onion = run.with_rollback(
-        prepared, target, lambda: _apply_and_guard(options, target, backend, prepared, sshd)
-    )
+    try:
+        onion = run.with_rollback(
+            prepared, target, lambda: _apply_and_guard(options, target, backend, prepared, sshd)
+        )
+    except LimError as exc:
+        if sshd is not None and isinstance(exc.__cause__, SshdRestartError):
+            _restart_restored(sshd, exc)
+        raise
     return register.result_of(backend, root, onion)
 
 

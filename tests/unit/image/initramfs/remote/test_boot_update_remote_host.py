@@ -109,6 +109,15 @@ class TestRemoteRun:
         assert remote_command(fake_ssh.captured[-1]) == ["rm", "-rf", "--", TEMP_DIR]
         assert " ".join(NEW_SYSTEM_KEY.split()[:2]) in pins_seen[-1]
 
+    def test_unrecorded_result_removes_the_temp_dir_and_offers_no_reboot(
+        self, fake_ssh, monkeypatch
+    ):
+        monkeypatch.setattr(register, "register", lambda *_args: False)
+        with pytest.raises(LimError, match="not offering a reboot"):
+            remote.update_remote(make_options(), MODE)
+        assert remote_command(fake_ssh.captured[-1]) == ["rm", "-rf", "--", TEMP_DIR]
+        assert ["sudo", "reboot"] not in fake_ssh.commands()
+
     def test_failed_target_run_removes_the_temp_dir_and_offers_no_reboot(self, fake_ssh):
         fake_ssh.run_result = (1, "lock-out check failed\n")
         with pytest.raises(LimError, match="No reboot is offered"):

@@ -68,10 +68,16 @@ class TestSystemPinRefusal:
             remote.update_remote(make_options(), remote_mode("pi", "pi.lan", "op"))
         assert fake_ssh.commands() == []
 
-    def test_record_without_disk_binding_is_refused_before_connecting(self, home, fake_ssh):
+    @pytest.mark.parametrize(
+        ("record", "missing"),
+        [({"target": KEPT_ONION}, "luks_uuid"), ({"luks_uuid": "disk-a"}, "target")],
+    )
+    def test_record_without_disk_binding_or_target_is_refused_before_connecting(
+        self, home, fake_ssh, record, missing
+    ):
         pinned_record(home)
-        saved_record(home, "pi", {"target": KEPT_ONION})
-        with pytest.raises(LimError, match="luks_uuid"):
+        saved_record(home, "pi", record)
+        with pytest.raises(LimError, match=f"lacks the key '{missing}'"):
             remote.update_remote(make_options(), remote_mode("pi", "pi.lan", "op"))
         assert fake_ssh.commands() == []
 

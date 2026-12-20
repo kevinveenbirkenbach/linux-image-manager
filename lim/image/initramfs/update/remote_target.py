@@ -58,11 +58,12 @@ def refuse_unpinned(connection: Connection, record: dict) -> None:
             "never trusts a key on first use. Plug its disk in and run "
             f"{offline_pin_run(connection.name)} once to pin it."
         )
-    if not record.get("luks_uuid"):
-        raise LimError(
-            f"The unlock record {connection.name} lacks the key 'luks_uuid'. Plug its disk in "
-            f"and run {offline_pin_run(connection.name)} once to bind it."
-        )
+    for key in ("luks_uuid", "target"):
+        if not record.get(key):
+            raise LimError(
+                f"The unlock record {connection.name} lacks the key {key!r}. Plug its disk in "
+                f"and run {offline_pin_run(connection.name)} once to bind it."
+            )
 
 
 def connect(mode: BootUpdateMode, home: Path) -> tuple[Connection, dict]:

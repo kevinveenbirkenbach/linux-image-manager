@@ -127,7 +127,22 @@ class TestSshdRestart:
         with pytest.raises(LimError, match="sshd -t rejects"):
             running.update_running_system(make_options(**ROTATE_BOTH), root, backups)
         assert _restarts(fake_runner) == []
-        assert (root / "etc/ssh/ssh_host_ed25519_key.pub").read_text().strip() == SYSTEM_KEY
+        assert (root / "boot/initrd.img-6.6-v8").read_bytes() == b"old initrd"
+
+    @pytest.mark.parametrize(
+        ("serves", "state"), [(True, "serves the restored"), (False, "start it on the console")]
+    )
+    def test_failed_restart_restores_and_restarts_sshd_again(
+        self, target, fake_runner, serves, state
+    ):
+        _backend, root, backups = target
+        fake_runner.success_by_fragment["systemctl cat -- ssh.service"] = True
+        fake_runner.success_by_fragment["systemctl restart"] = serves
+        fake_runner.failures.add("systemctl restart")
+        with pytest.raises(LimError, match=state):
+            running.update_running_system(make_options(**ROTATE_BOTH), root, backups)
+        assert (root / "boot/initrd.img-6.6-v8").read_bytes() == b"old initrd"
+        assert len(_restarts(fake_runner)) == 2
 
     def test_no_system_key_rotation_restarts_nothing(self, target, fake_runner):
         _backend, root, backups = target
