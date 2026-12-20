@@ -25,7 +25,8 @@ def _resolve(name: str) -> tuple[str, str, str] | None:
     rows = [line.split("\t") for line in text.decode().splitlines()]
     own = [row for row in rows if len(row) == len(PRINT_FORMAT.split("\t")) and row[0] == name]
     if len(own) != 1:
-        raise LimError(f"pacman -Sddp printed {text!r} for {name}; expected one line naming it.")
+        print(f"lim: no sync package is named {name}, so it is not recorded.", file=sys.stderr)
+        return None
     return own[0][0], own[0][1], own[0][2]
 
 

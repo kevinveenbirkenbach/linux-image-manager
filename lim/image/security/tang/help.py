@@ -31,5 +31,7 @@ Tamper check, what it cannot detect:
   host; every other --type refuses it, and a path outside the boot partition
   is refused before any write. Every other
   mismatch still raises its report and stops the refresh. grubenv and
-  loader/random-seed, which the system rewrites by design, are not checked.
+  loader/random-seed, which the system rewrites by design, are not checked,
+  and the hash of cmdline.txt ignores the Raspberry Pi OS firstboot token
+  init=/usr/lib/raspberrypi-sys-mods/firstboot, which the first boot removes.
 """

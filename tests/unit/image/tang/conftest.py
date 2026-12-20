@@ -16,7 +16,7 @@ WG_TEXT = (
     "[Peer]\n"
     "PublicKey = BBBB\n"
     "Endpoint = vpn.example.org:51820\n"
-    "AllowedIPs = 10.8.0.1/32, 192.168.7.0/24  # tang and lan\n"
+    "AllowedIPs = 10.8.0.1/32, 10.20.0.0/24  # tang and its site\n"
 )
 ONION = "abcdefghijklmnop.onion"
 ADV = {"keys": [{"kty": "EC", "alg": "ES512", "x": "sig"}, {"kty": "EC", "alg": "ECMR", "x": "x"}]}

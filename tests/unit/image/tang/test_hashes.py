@@ -46,6 +46,16 @@ def test_config_and_cmdline_stay_checked(boot):
     assert "cmdline.txt" in result
 
 
+def test_firstboot_removing_its_init_token_leaves_cmdline_equal(boot):
+    firstboot = b"root=/dev/mapper/root init=/usr/lib/raspberrypi-sys-mods/firstboot\n"
+    (boot / "cmdline.txt").write_bytes(firstboot)
+    before = hashes.hash_boot_dir(boot)
+    (boot / "cmdline.txt").write_bytes(b"root=/dev/mapper/root\n")
+    assert hashes.compare(before, hashes.hash_boot_dir(boot)).empty()
+    (boot / "cmdline.txt").write_bytes(b"root=/dev/mapper/root init=/bin/sh\n")
+    assert hashes.compare(before, hashes.hash_boot_dir(boot)).changed == ("cmdline.txt",)
+
+
 def test_grubenv_and_random_seed_changes_leave_the_map_equal(boot):
     before = hashes.hash_boot_dir(boot)
     (boot / "grub" / "grubenv").write_bytes(b"saved_entry=9")

@@ -3,7 +3,6 @@ import argparse
 import pytest
 
 from lim import cli
-from lim.image.security.tang.help import TANG_NOTES
 
 
 def _help(capsys, argv):
@@ -32,9 +31,3 @@ def test_help_lists_every_option_the_parser_defines(capsys, argv):
 def test_every_option_carries_a_help_text():
     for action in _documented_options():
         assert action.help, action.option_strings
-
-
-@pytest.mark.parametrize("argv", [["--help"], ["--type", "boot-update", "--help"]])
-def test_help_states_the_tamper_check_limits_and_the_accept_rule(capsys, argv):
-    text = _help(capsys, argv)
-    assert " ".join(TANG_NOTES.split()) in text

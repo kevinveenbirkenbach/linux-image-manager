@@ -53,8 +53,8 @@ def _url_host(flag: str, url: str, expectation: str) -> str:
     return host
 
 
-def allowed_networks(wg_quick_text: str) -> list:
-    networks = []
+def _peer_values(wg_quick_text: str, wanted: str) -> list[str]:
+    values = []
     in_peer = False
     for raw in wg_quick_text.splitlines():
         line = raw.split("#", 1)[0].strip()
@@ -62,14 +62,44 @@ def allowed_networks(wg_quick_text: str) -> list:
             in_peer = line.lower() == "[peer]"
             continue
         key, separator, value = line.partition("=")
-        if in_peer and separator and key.strip().lower() == "allowedips":
-            networks += [
-                ipaddress.ip_network(item.strip(), strict=False) for item in value.split(",")
-            ]
-    return networks
+        if in_peer and separator and key.strip().lower() == wanted:
+            values += [item.strip() for item in value.split(",")]
+    return values
 
 
-def _check_wireguard_host(url: str, host: str, wg_quick_text: str) -> None:
+def allowed_networks(wg_quick_text: str) -> list:
+    return [
+        ipaddress.ip_network(item, strict=False)
+        for item in _peer_values(wg_quick_text, "allowedips")
+    ]
+
+
+def _endpoint_addresses(wg_quick_text: str) -> list:
+    addresses = []
+    for endpoint in _peer_values(wg_quick_text, "endpoint"):
+        host = endpoint.rpartition(":")[0].strip("[]")
+        try:
+            addresses.append(ipaddress.ip_address(host))
+        except ValueError:
+            continue
+    return addresses
+
+
+def _check_routes_stay_off_the_uplink(networks: list, kept: list) -> None:
+    for network in networks:
+        covered = [str(address) for address in kept if address in network]
+        if network.prefixlen == 0:
+            covered = ["default route"]
+        if covered:
+            raise LimError(
+                f"WireGuard AllowedIPs {network} would route the initramfs uplink {covered} "
+                "into the tunnel; list only the Tang-side networks."
+            )
+
+
+def _check_wireguard_host(
+    url: str, host: str, wg_quick_text: str, relay: ipaddress.IPv4Address | ipaddress.IPv6Address
+) -> None:
     try:
         address = ipaddress.ip_address(host)
         networks = allowed_networks(wg_quick_text)
@@ -83,12 +113,13 @@ def _check_wireguard_host(url: str, host: str, wg_quick_text: str) -> None:
             f"--tang-url {url}: host {host} is outside the WireGuard AllowedIPs "
             f"{[str(network) for network in networks]}."
         )
+    _check_routes_stay_off_the_uplink(networks, [*_endpoint_addresses(wg_quick_text), relay])
 
 
 def _check_direct_url(options: TangOptions, config: transport_config.TransportConfig) -> None:
     host = _url_host("--tang-url", options.url, f"the {config.transport} Tang target is required")
     if config.transport == "wireguard":
-        _check_wireguard_host(options.url, host, config.section["config"])
+        _check_wireguard_host(options.url, host, config.section["config"], config.relay_address)
         return
     onion = config.section["onion"].lower()
     if host.lower() != onion:

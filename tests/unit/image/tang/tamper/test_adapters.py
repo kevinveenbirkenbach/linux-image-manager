@@ -127,6 +127,11 @@ class TestPacman:
         found = pacman.targets(tmp_path, ["linux"])
         assert found == (Package("linux", "6.6-1", cached.archive, cached.sha256),)
 
+    def test_a_replaced_name_resolving_to_its_successor_is_skipped(self, tmp_path, commands):
+        commands["pacman-conf"] = b"/var/cache/pacman/pkg/\n"
+        commands["pacman"] = b"linux-rpi\t6.6-1\tlinux-rpi-6.6-1-aarch64.pkg.tar.zst\n"
+        assert pacman.targets(tmp_path, ["linux-raspberrypi4"]) == ()
+
     @pytest.mark.parametrize(("signature", "good"), [(True, True), (True, False), (False, True)])
     def test_the_detached_signature_must_verify(self, tmp_path, monkeypatch, signature, good):
         package = _archive(tmp_path, "/var/cache/pacman/pkg/linux.pkg.tar.zst", b"k")

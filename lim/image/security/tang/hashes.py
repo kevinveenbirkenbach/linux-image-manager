@@ -11,6 +11,8 @@ from lim.core.errors import LimError
 HASH_FILE = Path("/etc/lim/boot-files.sha256")
 CHUNK_BYTES = 1 << 20
 LINE_PATTERN = re.compile(r"^([0-9a-f]{64})  (.+)$")
+CMDLINE = "cmdline.txt"
+FIRSTBOOT_TOKEN = b" init=/usr/lib/raspberrypi-sys-mods/firstboot"
 EXCLUDED = {
     "grubenv": "GRUB rewrites its environment block at every boot (saved entry, boot counter).",
     "loader/random-seed": "systemd-boot refreshes the random seed at every boot.",
@@ -67,9 +69,16 @@ def _relative_files(boot_dir: Path) -> list[str]:
     return sorted(found)
 
 
+def _hash_boot_file(boot_dir: Path, relative: str) -> str:
+    if not named(relative, (CMDLINE,)):
+        return sha256_file(boot_dir / relative)
+    text = (boot_dir / relative).read_bytes().replace(FIRSTBOOT_TOKEN, b"")
+    return hashlib.sha256(text).hexdigest()
+
+
 def hash_boot_dir(boot_dir: Path) -> dict[str, str]:
     return {
-        relative: sha256_file(boot_dir / relative)
+        relative: _hash_boot_file(boot_dir, relative)
         for relative in _relative_files(boot_dir)
         if not is_excluded(relative)
     }
