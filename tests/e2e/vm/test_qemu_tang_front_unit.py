@@ -17,8 +17,11 @@ def _exchange(path: Path, request: bytes) -> bytes:
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
         client.settimeout(WAIT_SECONDS)
         client.connect(str(path))
-        client.sendall(request)
-        client.shutdown(socket.SHUT_WR)
+        try:
+            client.sendall(request)
+            client.shutdown(socket.SHUT_WR)
+        except BrokenPipeError:
+            return b""
         received = b""
         with contextlib.suppress(ConnectionResetError):
             while chunk := client.recv(server.READ_CHUNK):
