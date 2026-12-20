@@ -73,7 +73,7 @@ class PublicTorClient:
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )
-        _wait_for_bootstrap(self._log, self._process)
+        wait_for_bootstrap(self._log, self._process)
 
     def stop(self) -> None:
         if self._process is None:
@@ -125,7 +125,7 @@ class ChutneyNetwork:
         self._run("stop")
 
 
-def _wait_for_bootstrap(log_path: Path, process: subprocess.Popen) -> None:
+def wait_for_bootstrap(log_path: Path, process: subprocess.Popen) -> None:
     deadline = time.monotonic() + BOOTSTRAP_TIMEOUT
     while time.monotonic() < deadline:
         if process.poll() is not None:
