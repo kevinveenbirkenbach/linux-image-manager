@@ -7,7 +7,7 @@ build() {
         add_file "$staging/unlock-target" /etc/lim/tang-unlock-target
     fi
     for binary in bash clevis clevis-decrypt clevis-decrypt-tang clevis-decrypt-sss \
-        clevis-luks-pass jose curl cryptsetup timeout killall; do
+        clevis-luks-pass jose curl cryptsetup timeout killall grep; do
         add_binary "$binary"
     done
     add_file /usr/bin/clevis-luks-common-functions

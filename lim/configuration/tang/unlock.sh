@@ -3,6 +3,7 @@ LIM_DIR=/etc/lim
 LIM_RUN=/run/lim
 LIM_MAPPER_DIR=/dev/mapper
 LIM_PASSFIFO=/lib/cryptsetup/passfifo
+LIM_DONE_MARKER=/.done
 
 lim_tang_retry_seconds() {
     sed -n -E 's/.*"retry_seconds"[[:space:]]*:[[:space:]]*([0-9]+).*/\1/p' "$1" | head -n 1
@@ -51,6 +52,7 @@ lim_tang_deliver_open() {
     lim_key=$(lim_tang_pass) || return 1
     printf '%s' "$lim_key" | cryptsetup open --key-file - "$(lim_tang_device)" \
         "$(lim_tang_target_field 3)" || return 1
+    : > "$LIM_DONE_MARKER"
     killall cryptsetup 2> /dev/null
     return 0
 }

@@ -8,6 +8,7 @@ import pytest
 from lim.image.initramfs import transport
 
 RUNNERS = Path(__file__).parent / "fixtures" / "run"
+FAKE_TOOLS = Path(__file__).parent / "fixtures" / "bin"
 LIBRARY = transport.TANG_SOURCE_DIR / "unlock.sh"
 NEVER = 99
 
@@ -86,6 +87,18 @@ class TestStagedConfig:
         os.kill(pid, 0)
         _call(lim_dir, run_dir, "lim_tang_unlock_stop")
         assert not (run_dir / "tang-unlock.pid").exists()
+
+    def test_an_open_by_tang_ends_the_encryptssh_prompt(self, tmp_path, lim_dir, wireguard_config):
+        (lim_dir / "transport-config").write_text(json.dumps(wireguard_config))
+        done = tmp_path / ".done"
+        subprocess.run(
+            ["sh", str(RUNNERS / "deliver_open.sh"), str(LIBRARY), str(lim_dir), str(done)],
+            check=True,
+            capture_output=True,
+            timeout=30,
+            env={**os.environ, "PATH": f"{FAKE_TOOLS}{os.pathsep}{os.environ['PATH']}"},
+        )
+        assert done.is_file()
 
     def test_without_a_binding_no_retry_starts(self, tmp_path):
         run_dir = tmp_path / "run"

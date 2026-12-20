@@ -19,6 +19,7 @@ if [ -f "${STAGING}/unlock-target" ]; then
     cp "${STAGING}/unlock-target" "${DESTDIR}/etc/lim/tang-unlock-target"
 fi
 copy_exec /usr/bin/sha256sum /usr/bin
+copy_exec /usr/bin/clevis-luks-pass /usr/bin
 
 if [ -f "${STAGING}/wg0.conf" ]; then
     manual_add_modules wireguard
