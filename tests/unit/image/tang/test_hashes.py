@@ -56,6 +56,13 @@ def test_firstboot_removing_its_init_token_leaves_cmdline_equal(boot):
     assert hashes.compare(before, hashes.hash_boot_dir(boot)).changed == ("cmdline.txt",)
 
 
+def test_the_firstboot_token_splitting_an_argument_changes_cmdline(boot):
+    before = hashes.hash_boot_dir(boot)
+    split = b"root=/dev/mapper/ro init=/usr/lib/raspberrypi-sys-mods/firstbootot\n"
+    (boot / "cmdline.txt").write_bytes(split)
+    assert hashes.compare(before, hashes.hash_boot_dir(boot)).changed == ("cmdline.txt",)
+
+
 def test_grubenv_and_random_seed_changes_leave_the_map_equal(boot):
     before = hashes.hash_boot_dir(boot)
     (boot / "grub" / "grubenv").write_bytes(b"saved_entry=9")

@@ -12,7 +12,7 @@ HASH_FILE = Path("/etc/lim/boot-files.sha256")
 CHUNK_BYTES = 1 << 20
 LINE_PATTERN = re.compile(r"^([0-9a-f]{64})  (.+)$")
 CMDLINE = "cmdline.txt"
-FIRSTBOOT_TOKEN = b" init=/usr/lib/raspberrypi-sys-mods/firstboot"
+FIRSTBOOT_ARGUMENT = re.compile(rb" init=/usr/lib/raspberrypi-sys-mods/firstboot(?=\s|$)")
 EXCLUDED = {
     "grubenv": "GRUB rewrites its environment block at every boot (saved entry, boot counter).",
     "loader/random-seed": "systemd-boot refreshes the random seed at every boot.",
@@ -72,7 +72,7 @@ def _relative_files(boot_dir: Path) -> list[str]:
 def _hash_boot_file(boot_dir: Path, relative: str) -> str:
     if not named(relative, (CMDLINE,)):
         return sha256_file(boot_dir / relative)
-    text = (boot_dir / relative).read_bytes().replace(FIRSTBOOT_TOKEN, b"")
+    text = FIRSTBOOT_ARGUMENT.sub(b"", (boot_dir / relative).read_bytes())
     return hashlib.sha256(text).hexdigest()
 
 
