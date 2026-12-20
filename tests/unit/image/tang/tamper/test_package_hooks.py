@@ -64,6 +64,17 @@ class TestInstall:
         }
         assert all((root / argv[-2].lstrip("/")).is_file() for argv in when.values())
 
+    def test_pacman_runs_the_check_before_and_the_take_over_after_mkinitcpio(self, tmp_path):
+        root = _root(tmp_path, "/boot")
+        package_hooks.install(MkinitcpioBackend(), root)
+        own = {
+            path.read_text().split("When = ", 1)[1].split()[0]: path.name
+            for path in (root / "etc/pacman.d/hooks").iterdir()
+        }
+        order = sorted([*own.values(), "60-mkinitcpio-remove.hook", "90-mkinitcpio-install.hook"])
+        assert order[0] == own["PreTransaction"]
+        assert order[-1] == own["PostTransaction"]
+
     def test_the_shipped_modules_import_without_the_installed_lim(self, tmp_path):
         root = _root(tmp_path, "/boot/firmware")
         package_hooks.install(InitramfsToolsBackend(), root)

@@ -28,8 +28,8 @@ PACKAGE_MANAGERS = {"raspios": "apt", "arch": "pacman"}
 HOOK_FILES = {
     "apt": (("apt/80lim-tamper", "etc/apt/apt.conf.d/80lim-tamper"),),
     "pacman": (
-        ("pacman/pre.hook", "etc/pacman.d/hooks/lim-tamper-pre.hook"),
-        ("pacman/post.hook", "etc/pacman.d/hooks/lim-tamper-post.hook"),
+        ("pacman/pre.hook", "etc/pacman.d/hooks/00-lim-tamper-pre.hook"),
+        ("pacman/post.hook", "etc/pacman.d/hooks/99-lim-tamper-post.hook"),
     ),
 }
 BOOT_UNIT = "lim-boot-check.service"

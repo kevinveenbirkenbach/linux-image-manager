@@ -27,6 +27,16 @@ def test_finish_deletes_only_the_own_record_and_current(tmp_path):
     assert records.current_name(tmp_path) is None
 
 
+def test_a_record_that_cannot_be_synced_leaves_nothing_behind(tmp_path, monkeypatch):
+    def fail(_fd):
+        raise OSError("disk gone")
+
+    monkeypatch.setattr(records.os, "fsync", fail)
+    with pytest.raises(OSError, match="disk gone"):
+        records.create(tmp_path, (KERNEL,), takes_over=True)
+    assert list(records.pending_dir(tmp_path).iterdir()) == []
+
+
 def test_delete_removes_a_left_behind_record(tmp_path):
     left = records.create(tmp_path, (KERNEL,), takes_over=True)
     records.delete(tmp_path, left.name)

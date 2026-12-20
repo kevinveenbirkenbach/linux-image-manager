@@ -18,14 +18,15 @@ def _cache_dirs() -> tuple[Path, ...]:
 
 def _resolve(name: str) -> tuple[str, str, str] | None:
     try:
-        text = command.output(["pacman", "-Sp", "--print-format", PRINT_FORMAT, name], b"")
+        text = command.output(["pacman", "-Sddp", "--print-format", PRINT_FORMAT, name], b"")
     except LimError as exc:
         print(f"lim: {name} is in no sync database, so it is not recorded: {exc}", file=sys.stderr)
         return None
-    fields = text.decode().strip().split("\t")
-    if len(fields) != len(PRINT_FORMAT.split("\t")):
-        raise LimError(f"pacman -Sp printed {text!r} for {name}; expected name, version, file.")
-    return fields[0], fields[1], fields[2]
+    rows = [line.split("\t") for line in text.decode().splitlines()]
+    own = [row for row in rows if len(row) == len(PRINT_FORMAT.split("\t")) and row[0] == name]
+    if len(own) != 1:
+        raise LimError(f"pacman -Sddp printed {text!r} for {name}; expected one line naming it.")
+    return own[0][0], own[0][1], own[0][2]
 
 
 def _package(

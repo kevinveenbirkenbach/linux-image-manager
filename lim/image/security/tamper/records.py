@@ -1,6 +1,7 @@
 import json
 import os
 import re
+import secrets
 import tempfile
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -46,6 +47,8 @@ def _write_atomic(path: Path, text: str) -> None:
     try:
         with os.fdopen(handle, "w", encoding="utf-8") as stream:
             stream.write(text)
+            stream.flush()
+            os.fsync(stream.fileno())
         Path(temporary).replace(path)
     except BaseException:
         Path(temporary).unlink(missing_ok=True)
@@ -55,15 +58,13 @@ def _write_atomic(path: Path, text: str) -> None:
 def create(root: Path, packages: tuple[Package, ...], *, takes_over: bool) -> Record:
     directory = pending_dir(root)
     directory.mkdir(parents=True, exist_ok=True, mode=0o700)
-    handle, path = tempfile.mkstemp(dir=directory, prefix="transaction-", suffix=".json")
+    name = f"transaction-{secrets.token_hex(8)}.json"
     data = {
         "version": VERSION,
         "takes_over": takes_over,
         "packages": [asdict(package) for package in packages],
     }
-    with os.fdopen(handle, "w", encoding="utf-8") as stream:
-        json.dump(data, stream, indent=2)
-    name = Path(path).name
+    _write_atomic(directory / name, json.dumps(data, indent=2))
     _write_atomic(directory / CURRENT, name + "\n")
     return Record(name, takes_over, packages)
 

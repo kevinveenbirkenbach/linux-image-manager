@@ -117,6 +117,16 @@ class TestPacman:
         found = pacman.targets(tmp_path, ["linux", "aur-thing", "uncached"])
         assert found == (Package("linux", "6.6-1", cached.archive, cached.sha256),)
 
+    def test_a_target_resolves_to_its_own_line_among_dependencies(self, tmp_path, commands):
+        cached = _archive(tmp_path, "/var/cache/pacman/pkg/linux-6.6-1-aarch64.pkg.tar.zst", b"k")
+        commands["pacman-conf"] = b"/var/cache/pacman/pkg/\n"
+        commands["pacman"] = (
+            b"kmod\t33-1\tkmod-33-1-aarch64.pkg.tar.zst\n"
+            b"linux\t6.6-1\tlinux-6.6-1-aarch64.pkg.tar.zst\n"
+        )
+        found = pacman.targets(tmp_path, ["linux"])
+        assert found == (Package("linux", "6.6-1", cached.archive, cached.sha256),)
+
     @pytest.mark.parametrize(("signature", "good"), [(True, True), (True, False), (False, True)])
     def test_the_detached_signature_must_verify(self, tmp_path, monkeypatch, signature, good):
         package = _archive(tmp_path, "/var/cache/pacman/pkg/linux.pkg.tar.zst", b"k")
