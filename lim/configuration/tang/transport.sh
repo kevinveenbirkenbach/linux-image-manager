@@ -4,14 +4,17 @@ LIM_RUN=/run/lim
 LIM_WG_INTERFACE=wg-lim
 LIM_TOR_WAIT_SECONDS=120
 
+lim_wg_values() {
+    sed -n -E "s/#.*//; /^[[:space:]]*$1[[:space:]]*=/!d; s/^[^=]*=//; s/,/ /g; p" \
+        "$LIM_DIR/wg0.conf"
+}
+
 lim_wg_address_lines() {
-    sed -n -E 's/#.*//; s/^[[:space:]]*Address[[:space:]]*=[[:space:]]*(.*)$/\1/p' \
-        "$LIM_DIR/wg0.conf" | tr ',' ' '
+    lim_wg_values Address
 }
 
 lim_wg_allowed_ips() {
-    sed -n -E 's/#.*//; s/^[[:space:]]*AllowedIPs[[:space:]]*=[[:space:]]*(.*)$/\1/p' \
-        "$LIM_DIR/wg0.conf" | tr ',' ' '
+    lim_wg_values AllowedIPs
 }
 
 lim_wg_strip_config() {
@@ -31,7 +34,7 @@ lim_wg_up() {
     done
     ip link set "$LIM_WG_INTERFACE" up || return 1
     for network in $(lim_wg_allowed_ips); do
-        ip route add "$network" dev "$LIM_WG_INTERFACE" || return 1
+        ip route replace "$network" dev "$LIM_WG_INTERFACE" || return 1
     done
 }
 

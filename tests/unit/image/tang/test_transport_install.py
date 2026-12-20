@@ -1,5 +1,6 @@
 import hashlib
 import re
+import shutil
 import stat
 import subprocess
 from pathlib import Path
@@ -17,6 +18,7 @@ CLEVIS_PHASE = "local-top"
 STAGING = "etc/lim/tang"
 HOOKS_LINE = "HOOKS=(base udev netconf {extra}encryptssh filesystems)\n"
 DIGEST_RUNNER = Path(__file__).parent / "fixtures" / "run" / "digest.sh"
+WG_VALUES_RUNNER = Path(__file__).parent / "fixtures" / "run" / "wg_values.sh"
 
 
 def _mode(path):
@@ -75,6 +77,25 @@ class TestTransportConfigCopy:
 
 
 class TestWireguard:
+    def test_address_and_allowed_ips_split_with_sed_alone(self, tmp_path):
+        lim_dir, tools = tmp_path / "etc", tmp_path / "bin"
+        lim_dir.mkdir()
+        tools.mkdir()
+        (tools / "sed").symlink_to(shutil.which("sed"))
+        (lim_dir / "wg0.conf").write_text(
+            "[Interface]\nAddress = 10.8.0.2/24,fd00::2/64 # tunnel\n"
+            "[Peer]\n  AllowedIPs=10.8.0.0/24, 192.0.2.7/32\n"
+        )
+        library = transport.TANG_SOURCE_DIR / "transport.sh"
+        result = subprocess.run(
+            [shutil.which("sh"), str(WG_VALUES_RUNNER), str(library), str(lim_dir)],
+            check=True,
+            capture_output=True,
+            text=True,
+            env={"PATH": str(tools)},
+        )
+        assert result.stdout.split() == ["10.8.0.2/24", "fd00::2/64", "10.8.0.0/24", "192.0.2.7/32"]
+
     def test_interface_config_is_staged_privately(
         self, tmp_path, backend, wireguard_config, install
     ):

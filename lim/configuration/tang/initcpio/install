@@ -15,6 +15,7 @@ build() {
 
     if [[ -f $staging/tor-client-torrc ]]; then
         add_binary tor
+        add_binary date
         add_binary /usr/lib/libnss_dns.so.2
         add_binary /usr/lib/libnss_files.so.2
         add_file "$staging/tor-client-torrc" /etc/lim/tor-client-torrc

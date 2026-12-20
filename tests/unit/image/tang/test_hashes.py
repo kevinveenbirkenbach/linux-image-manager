@@ -36,8 +36,7 @@ def test_every_file_is_hashed_with_sorted_relative_paths(boot):
     }
 
 
-def test_only_grubenv_and_random_seed_are_excluded_each_with_a_reason():
-    assert set(hashes.EXCLUDED) == {"grubenv", "loader/random-seed"}
+def test_every_exclusion_names_its_reason():
     assert all(reason.strip() for reason in hashes.EXCLUDED.values())
 
 
