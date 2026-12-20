@@ -43,6 +43,12 @@ def _bound_record(records: dict[str, dict], luks_uuid: str) -> tuple[str, dict] 
     return None
 
 
+def bound(luks_uuid: str) -> str | None:
+    records, _ = _saved_records()
+    names = [name for name, record in records.items() if record.get("luks_uuid") == luks_uuid]
+    return names[0] if len(names) == 1 else None
+
+
 def select(unlock_target: str | None, luks_uuid: str, hostname: str) -> tuple[str, dict]:
     records, unreadable = _saved_records()
     candidates = [

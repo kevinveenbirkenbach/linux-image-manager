@@ -12,8 +12,10 @@ from lim.image.session import ImageSession, chroot_run
 _NTP_SERVER_IP = "162.159.200.123"
 _DROPBEAR_KEY_DIRS = ("etc/dropbear/initramfs", "etc/dropbear-initramfs")
 _DROPBEAR_KEY_KINDS = ("ed25519", "ecdsa", "rsa")
+_RETAINED_SUFFIXES = (".bak", ".dpkg-bak", ".dpkg-old", ".old-dkms")
 INITRAMFS_CONF_PATH = "etc/initramfs-tools/initramfs.conf"
 INITRAMFS_UMASK_LINE = "UMASK=0077"
+REGENERATE_HOST_KEYS_UNIT = "regenerate_ssh_host_keys.service"
 
 
 class InitramfsToolsBackend(InitramfsBackend):
@@ -86,6 +88,13 @@ class InitramfsToolsBackend(InitramfsBackend):
     def unlock_command(self) -> str:
         return "cryptroot-unlock"
 
+    def initramfs_lister(self) -> str:
+        return "lsinitramfs"
+
+    def initramfs_images(self, root: Path, boot: Path) -> list[Path]:
+        found = {*(root / "boot").glob("initrd.img-*"), *boot.glob("initramfs*")}
+        return sorted(path for path in found if not path.name.endswith(_RETAINED_SUFFIXES))
+
     def register_encrypted_root(self, plan: ImagePlan, session: ImageSession, root: Path) -> None:
         fstab_path = root / "etc/fstab"
         fstab_line = (
@@ -105,6 +114,9 @@ class InitramfsToolsBackend(InitramfsBackend):
 
     def configure_initramfs(self, _plan: ImagePlan, root: Path) -> None:
         fsutil.ensure_line_in_file(INITRAMFS_UMASK_LINE, root / INITRAMFS_CONF_PATH)
+        ui.info("Generating the sshd host keys and keeping them at first boot...")
+        chroot_run(root, ["ssh-keygen", "-A"])
+        chroot_run(root, ["systemctl", "mask", REGENERATE_HOST_KEYS_UNIT])
         ui.info("Regenerating the Debian initramfs (update-initramfs)...")
         try:
             chroot_run(root, ["update-initramfs", "-c", "-k", "all"])

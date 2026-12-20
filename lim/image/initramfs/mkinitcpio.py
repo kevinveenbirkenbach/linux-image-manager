@@ -107,6 +107,12 @@ class MkinitcpioBackend(InitramfsBackend):
     def unlock_command(self) -> str:
         return ""
 
+    def initramfs_lister(self) -> str:
+        return "lsinitcpio"
+
+    def initramfs_images(self, _root: Path, boot: Path) -> list[Path]:
+        return sorted(boot.glob("initramfs-*.img"))
+
     def register_encrypted_root(
         self, plan: ImagePlan, session: image_session.ImageSession, root: Path
     ) -> None:

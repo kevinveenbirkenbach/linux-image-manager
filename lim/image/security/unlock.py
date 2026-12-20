@@ -3,6 +3,7 @@ import os
 import pwd
 import re
 import shlex
+from dataclasses import dataclass
 from pathlib import Path
 
 from lim.core import runner, statefile, ui
@@ -11,6 +12,12 @@ from lim.image.security import hostkeys
 
 RECORDS_SUBPATH = ".config/lim/unlocks"
 HOSTNAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._-]{0,252}")
+
+
+@dataclass(frozen=True)
+class PinKeys:
+    initramfs: list[str]
+    system: list[str]
 
 
 def records_dir(home: Path | None = None) -> Path:
@@ -31,13 +38,15 @@ def build_unlock_argv(target: str, key: str, unlock_command: str, alias: str) ->
         "-o",
         f"UserKnownHostsFile={hostkeys.known_hosts_path(Path.home())}",
         "-o",
+        "GlobalKnownHostsFile=/dev/null",
+        "-o",
         "StrictHostKeyChecking=yes",
     ]
     if key:
         ssh += ["-i", str(Path(key).expanduser())]
     if unlock_command:
         ssh += ["-t"]
-    ssh += [f"root@{target}"]
+    ssh += ["--", f"root@{target}"]
     if unlock_command:
         ssh += [unlock_command]
     if target.endswith(".onion"):
@@ -70,18 +79,32 @@ def _pin(entry: pwd.struct_passwd, name: str, record: dict, host_keys: list[str]
     ui.info(f"Pinned the initramfs host key as {alias} in ~/{hostkeys.SSH_CONFIG_SUBPATH}.")
 
 
-def _save_then_try_pin(
-    entry: pwd.struct_passwd, name: str, record: dict, host_keys: list[str]
-) -> None:
+def pin_system(entry: pwd.struct_passwd, name: str, system_keys: list[str]) -> None:
+    if not system_keys:
+        ui.warning(
+            f"No sshd host key found for {name}; lim --type boot-update --remote refuses it "
+            "until one is pinned."
+        )
+        return
+    alias = hostkeys.system_host_key_alias(name)
+    hostkeys.pin_known_hosts(entry, alias, system_keys)
+    ui.info(f"Pinned the running system's sshd host key as {alias}.")
+
+
+def _save_then_try_pin(entry: pwd.struct_passwd, name: str, record: dict, keys: PinKeys) -> None:
     _save(entry, name, record)
     try:
-        _pin(entry, name, record, host_keys)
+        _pin(entry, name, record, keys.initramfs)
     except OSError as exc:
         ui.warning(f"Could not pin the initramfs host key: {exc}")
+    try:
+        pin_system(entry, name, keys.system)
+    except OSError as exc:
+        ui.warning(f"Could not pin the running system's sshd host key: {exc}")
 
 
 def save_and_pin(
-    entry: pwd.struct_passwd, record: dict, host_keys: list[str], pubkey: Path, *, replace: bool
+    entry: pwd.struct_passwd, record: dict, keys: PinKeys, pubkey: Path, *, replace: bool
 ) -> bool:
     name = record_name(record["hostname"])
     try:
@@ -94,7 +117,7 @@ def save_and_pin(
                     "device its own hostname to record it."
                 )
                 return False
-            _save_then_try_pin(entry, name, record, host_keys)
+            _save_then_try_pin(entry, name, record, keys)
     except OSError as exc:
         ui.warning(
             f"Could not save unlock record: {exc}; nothing pinned. Plug the disk in and run "
@@ -105,11 +128,12 @@ def save_and_pin(
     return True
 
 
-def store_and_pin(entry: pwd.struct_passwd, name: str, record: dict, host_keys: list[str]) -> None:
+def store_and_pin(entry: pwd.struct_passwd, name: str, record: dict, keys: PinKeys) -> None:
     with hostkeys.trust_lock(entry):
         disk_record(records_dir(Path(entry.pw_dir)) / f"{name}.json", record["luks_uuid"])
         _save(entry, name, record)
-        _pin(entry, name, record, host_keys)
+        _pin(entry, name, record, keys.initramfs)
+        pin_system(entry, name, keys.system)
 
 
 def read_record(path: Path) -> dict | None:

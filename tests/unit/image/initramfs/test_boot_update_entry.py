@@ -34,7 +34,7 @@ class TestRunBootUpdate:
 
     @pytest.mark.parametrize(
         "flags",
-        [{"rotate_system_host_keys": True}, {"unlock_target": "pi"}],
+        [{"rotate_system_host_keys": True}],
     )
     def test_dependent_flag_alone_is_refused_before_any_device(self, monkeypatch, flags):
         monkeypatch.setattr(device_module, "select_unmounted_device", lambda: pytest.fail("device"))

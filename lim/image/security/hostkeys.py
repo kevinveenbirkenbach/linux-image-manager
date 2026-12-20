@@ -5,15 +5,28 @@ import re
 from collections.abc import Iterator
 from pathlib import Path
 
-from lim.core import statefile
+from lim.core import fsutil, statefile
 
 KNOWN_HOSTS_SUBPATH = ".config/lim/known_hosts"
 SSH_CONFIG_SUBPATH = ".ssh/config"
 LOCK_SUBPATH = ".config/lim/trust.lock"
+SYSTEM_HOST_KEY_GLOB = "etc/ssh/ssh_host_*_key.pub"
 
 
 def host_key_alias(name: str) -> str:
     return f"boot.{name}"
+
+
+def system_host_key_alias(name: str) -> str:
+    return f"system.{name}"
+
+
+def system_public_keys(root: Path) -> list[str]:
+    fsutil.refuse_symlinks(root, root / "etc/ssh")
+    paths = sorted(root.glob(SYSTEM_HOST_KEY_GLOB))
+    for path in paths:
+        fsutil.refuse_symlinks(root, path)
+    return [path.read_text().strip() for path in paths if path.is_file()]
 
 
 def known_hosts_path(home: Path) -> Path:
@@ -48,6 +61,7 @@ def config_block(alias: str, target: str, identity_file: str, known_hosts: Path)
         "  User root",
         f"  HostKeyAlias {alias}",
         f"  UserKnownHostsFile {known_hosts}",
+        "  GlobalKnownHostsFile /dev/null",
         "  StrictHostKeyChecking yes",
     ]
     if identity_file:
@@ -71,6 +85,13 @@ def _write_owned(path: Path, text: str, owner: pwd.struct_passwd) -> None:
         os.chown(entry, owner.pw_uid, owner.pw_gid)
 
 
+def pin_known_hosts(owner: pwd.struct_passwd, alias: str, public_keys: list[str]) -> None:
+    known_hosts = known_hosts_path(Path(owner.pw_dir))
+    with trust_lock(owner):
+        current = known_hosts.read_text() if known_hosts.is_file() else ""
+        _write_owned(known_hosts, replace_known_hosts(current, alias, public_keys), owner)
+
+
 def pin(
     owner: pwd.struct_passwd, name: str, target: str, identity_file: str, public_keys: list[str]
 ) -> str:
@@ -80,8 +101,7 @@ def pin(
     ssh_config = home / SSH_CONFIG_SUBPATH
     block = config_block(alias, target, identity_file, known_hosts)
     with trust_lock(owner):
-        current = known_hosts.read_text() if known_hosts.is_file() else ""
-        _write_owned(known_hosts, replace_known_hosts(current, alias, public_keys), owner)
+        pin_known_hosts(owner, alias, public_keys)
         current = ssh_config.read_text() if ssh_config.is_file() else ""
         _write_owned(ssh_config, replace_config_block(current, alias, block), owner)
     return alias

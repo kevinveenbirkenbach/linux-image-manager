@@ -37,6 +37,7 @@ class HarnessConfig:
     builder: str = "host"
     partitioned: bool = False
     stale_torrc: bool = False
+    system_ssh_user: str = ""
 
 
 class _NullNet:
@@ -130,6 +131,7 @@ def _build_image(cfg: HarnessConfig, ssh_key: Path, test_network_conf: Path | No
         "SSH_PUBKEY": f"{ssh_key}.pub",
         "PARTITIONED": str(int(cfg.partitioned)),
         "STALE_TORRC": str(int(cfg.stale_torrc)),
+        "SYSTEM_SSH_USER": cfg.system_ssh_user,
     }
     if test_network_conf is not None:
         build_env["TOR_TEST_NETWORK_CONF"] = str(test_network_conf)

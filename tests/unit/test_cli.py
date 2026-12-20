@@ -8,7 +8,8 @@ from lim import catalog, cli
 from lim.cli import Command
 from lim.core import system
 from lim.core.errors import LimError
-from lim.image.initramfs.update.options import BootUpdateOptions
+from lim.image.initramfs.update import running
+from lim.image.initramfs.update.options import CHECK_FAILED, BootUpdateOptions
 
 
 @pytest.fixture(autouse=True)
@@ -66,6 +67,30 @@ def test_lim_error_exits_with_code_1(monkeypatch):
     with pytest.raises(SystemExit) as excinfo:
         cli.main(["--type", "lock", "--auto-confirm"])
     assert excinfo.value.code == 1
+
+
+@pytest.mark.parametrize(("flags", "code"), [([], 1), (["--check"], 2)])
+def test_a_failed_boot_update_check_exits_apart_from_outdated(monkeypatch, flags, code):
+    def failing(*_arguments):
+        raise LimError("lsinitramfs is missing")
+
+    monkeypatch.setitem(cli.COMMANDS, "boot-update", Command(failing, "d", needs_root=False))
+    with pytest.raises(SystemExit) as excinfo:
+        cli.main(["--type", "boot-update", "--auto-confirm", *flags])
+    assert excinfo.value.code == code
+
+
+def test_a_binary_key_file_fails_the_check_instead_of_reporting_outdated(monkeypatch, tmp_path):
+    (tmp_path / "etc").mkdir()
+    (tmp_path / "etc/mkinitcpio.conf").write_text("HOOKS=(base dropbear)\n")
+    monkeypatch.setattr(running, "ROOT", tmp_path)
+    monkeypatch.setattr(system, "ensure_root", lambda: None)
+    key = tmp_path / "id.pub"
+    key.write_bytes(b"\xff\xfe\x00")
+    argv = ["--type", "boot-update", "--auto-confirm", "--running-system", "--check"]
+    with pytest.raises(SystemExit) as excinfo:
+        cli.main([*argv, "--authorized-key", str(key)])
+    assert excinfo.value.code == CHECK_FAILED
 
 
 @pytest.fixture
@@ -155,9 +180,13 @@ def test_all_registered_commands_have_descriptions():
         assert callable(command.func), name
 
 
+def _receiving(seen):
+    return Command(lambda options, _mode: seen.append(options), "d", needs_root=False)
+
+
 def test_boot_update_receives_its_options(monkeypatch, tmp_path):
     seen = []
-    monkeypatch.setitem(cli.COMMANDS, "boot-update", Command(seen.append, "d", needs_root=False))
+    monkeypatch.setitem(cli.COMMANDS, "boot-update", _receiving(seen))
     key = tmp_path / "k.pub"
     cli.main(["--type", "boot-update", "--auto-confirm", "--check", "--authorized-key", str(key)])
     assert seen == [
@@ -176,7 +205,7 @@ def test_boot_update_receives_its_options(monkeypatch, tmp_path):
 
 def test_boot_update_passes_the_cutover_and_target_flags(monkeypatch):
     seen = []
-    monkeypatch.setitem(cli.COMMANDS, "boot-update", Command(seen.append, "d", needs_root=False))
+    monkeypatch.setitem(cli.COMMANDS, "boot-update", _receiving(seen))
     argv = ["--rotate-host-keys", "--rotate-system-host-keys", "--unlock-target", "pi"]
     cli.main(["--type", "boot-update", "--auto-confirm", *argv])
     assert (seen[0].rotate_system_host_keys, seen[0].unlock_target) == (True, "pi")

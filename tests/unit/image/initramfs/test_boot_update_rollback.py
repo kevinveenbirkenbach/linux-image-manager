@@ -23,7 +23,7 @@ class TestRollback:
         ssh = session.root_mount_path / "etc/ssh"
         (ssh / "ssh_host_rsa_key").write_bytes(b"old")
         extra = backend.shared_host_key_paths()
-        backup_dir = backup.create(home, "pi", session, extra)
+        backup_dir = backup.create(backup.offline_parent(home, "pi"), session, extra)
         outside = tmp_path / "outside"
         outside.mkdir()
         shutil.rmtree(ssh)
@@ -137,11 +137,15 @@ class TestRollback:
         assert digest(keys) == original
 
     @pytest.mark.usefixtures("home")
-    def test_failed_rebuild_restores_a_tree_with_symlinks(self, tmp_path, fake_runner):
+    @pytest.mark.parametrize("links_look_mounted", [False, True])
+    def test_failed_rebuild_restores_a_tree_with_symlinks(
+        self, tmp_path, fake_runner, monkeypatch, links_look_mounted
+    ):
         backend = InitramfsToolsBackend()
         session = build_image(tmp_path, backend)
         link = session.root_mount_path / "etc/initramfs-tools/modules.link"
         link.symlink_to("modules")
+        monkeypatch.setattr(Path, "is_mount", lambda path: links_look_mounted and path.is_symlink())
         fake_runner.failures.add("update-initramfs")
         with pytest.raises(LimError, match="restored the backup"):
             boot_update.update_image(make_options(), session, backend)

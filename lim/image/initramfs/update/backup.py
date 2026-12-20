@@ -23,7 +23,7 @@ FIRMWARE_MOUNT = "firmware"
 
 
 def _root_paths(session: ImageSession, extra: tuple[str, ...]) -> tuple[str, ...]:
-    if session.boot_bind_target() == f"{session.root_mount_path}/boot":
+    if Path(session.boot_bind_target()) == session.root_mount_path / "boot":
         return (*ROOT_PATHS, *extra)
     return ("boot", *ROOT_PATHS, *extra)
 
@@ -57,10 +57,14 @@ def _copy(source: Path, target: Path, skip: set[str]) -> None:
         shutil.copy2(source, target, follow_symlinks=False)
 
 
-def create(home: Path, name: str, session: ImageSession, extra: tuple[str, ...]) -> Path:
+def offline_parent(home: Path, name: str) -> Path:
+    return home / BACKUPS_SUBPATH / name
+
+
+def create(parent: Path, session: ImageSession, extra: tuple[str, ...]) -> Path:
     _refuse_linked_parents(session, extra)
     stamp = datetime.now().astimezone().strftime("%Y%m%dT%H%M%S.%f")
-    backup_dir = home / BACKUPS_SUBPATH / name / stamp
+    backup_dir = parent / stamp
     backup_dir.mkdir(mode=0o700, parents=True)
     backup_dir.chmod(0o700)
     for live, saved, skip in _pairs(backup_dir, session, extra):
@@ -69,12 +73,15 @@ def create(home: Path, name: str, session: ImageSession, extra: tuple[str, ...])
     return backup_dir
 
 
-def _prune(live: Path, saved: Path, *, top: bool) -> None:
+def _prunable(child: Path, skip: set[str]) -> bool:
+    return child.name not in skip and (child.is_symlink() or not child.is_mount())
+
+
+def _prune(live: Path, saved: Path, skip: set[str]) -> None:
     if live.is_dir() and not live.is_symlink():
-        if not top and live.is_mount():
-            return
         for child in live.iterdir():
-            _prune(child, saved / child.name, top=False)
+            if _prunable(child, skip):
+                _prune(child, saved / child.name, set())
         if not saved.is_dir():
             live.rmdir()
     elif live.is_symlink() or saved.is_symlink() or not saved.exists():
@@ -93,5 +100,5 @@ def restore(backup_dir: Path, session: ImageSession, extra: tuple[str, ...]) -> 
     _refuse_linked_parents(session, extra)
     for live, saved, skip in _pairs(backup_dir, session, extra):
         if live.exists() or live.is_symlink():
-            _prune(live, saved, top=True)
+            _prune(live, saved, skip)
         _copy(saved, live, skip)
