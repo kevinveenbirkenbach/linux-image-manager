@@ -1,4 +1,5 @@
 import hashlib
+import os
 import re
 import shutil
 import stat
@@ -19,6 +20,8 @@ STAGING = "etc/lim/tang"
 HOOKS_LINE = "HOOKS=(base udev netconf {extra}encryptssh filesystems)\n"
 DIGEST_RUNNER = Path(__file__).parent / "fixtures" / "run" / "digest.sh"
 WG_VALUES_RUNNER = Path(__file__).parent / "fixtures" / "run" / "wg_values.sh"
+WG_UP_RUNNER = Path(__file__).parent / "fixtures" / "run" / "tunnel_up.sh"
+FAKE_TOOLS = Path(__file__).parent / "fixtures" / "bin"
 
 
 def _mode(path):
@@ -95,6 +98,25 @@ class TestWireguard:
             env={"PATH": str(tools)},
         )
         assert result.stdout.split() == ["10.8.0.2/24", "fd00::2/64", "10.8.0.0/24", "192.0.2.7/32"]
+
+    def test_an_allowed_network_equal_to_the_address_prefix_comes_up(self, tmp_path):
+        lim_dir, routes = tmp_path / "etc", tmp_path / "routes"
+        lim_dir.mkdir()
+        (lim_dir / "wg0.conf").write_text(
+            "[Interface]\nAddress = 10.8.0.2/24\n[Peer]\nAllowedIPs = 10.8.0.0/24\n"
+        )
+        library = transport.TANG_SOURCE_DIR / "transport.sh"
+        subprocess.run(
+            [shutil.which("sh"), str(WG_UP_RUNNER), str(library), str(lim_dir), str(tmp_path)],
+            check=True,
+            capture_output=True,
+            env={
+                **os.environ,
+                "PATH": f"{FAKE_TOOLS}:{os.environ['PATH']}",
+                "FAKE_IP_ROUTES": str(routes),
+            },
+        )
+        assert routes.read_text().split() == ["10.8.0.0/24"]
 
     def test_interface_config_is_staged_privately(
         self, tmp_path, backend, wireguard_config, install

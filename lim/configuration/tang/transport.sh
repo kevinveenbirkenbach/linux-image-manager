@@ -30,7 +30,7 @@ lim_wg_up() {
     wg setconf "$LIM_WG_INTERFACE" "$LIM_RUN/wg-stripped.conf" || return 1
     rm -f "$LIM_RUN/wg-stripped.conf"
     for address in $(lim_wg_address_lines); do
-        ip address add "$address" dev "$LIM_WG_INTERFACE" || return 1
+        ip address add "$address" dev "$LIM_WG_INTERFACE" noprefixroute || return 1
     done
     ip link set "$LIM_WG_INTERFACE" up || return 1
     for network in $(lim_wg_allowed_ips); do
