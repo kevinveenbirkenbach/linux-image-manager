@@ -48,11 +48,12 @@ def _export(spec: QemuSpec, root: Path) -> QemuSpec:
     return dataclasses.replace(spec, initramfs_path=exported, onion_address=onion)
 
 
-def update(spec: QemuSpec, flags: list[str]) -> QemuSpec:
+def update(spec: QemuSpec, flags: list[str], later_steps: list[Step]) -> QemuSpec:
     with account.throwaway() as user, _attached(spec.image_path) as loop:
         steps = [
             Step("name of the device", loop.removeprefix("/dev/")),
             Step("luksOpen", spec.passphrase),
+            *later_steps,
         ]
         outcome = account.run_lim_as(
             user,

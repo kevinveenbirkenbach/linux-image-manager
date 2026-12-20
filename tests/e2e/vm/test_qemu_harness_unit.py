@@ -184,7 +184,7 @@ class TestBootUpdateAccount:
     def test_lim_runs_as_a_throwaway_account_removed_although_the_step_fails(self, monkeypatch):
         run = FailingAccountRun(monkeypatch, "/dev/loop9", RuntimeError("boot-update step failed"))
         with pytest.raises(RuntimeError, match="boot-update step failed"):
-            boot_update.update(_spec(), ["--rotate-onion"])
+            boot_update.update(_spec(), ["--rotate-onion"], [])
         run.assert_ran_as_a_removed_throwaway()
 
 

@@ -52,12 +52,12 @@ def _qemu_stderr_tail(spec: QemuSpec) -> str:
     return "\nqemu stderr:\n  " + "\n  ".join(tail)
 
 
-def _ssh_log_path(spec: QemuSpec) -> Path:
+def ssh_log_path(spec: QemuSpec) -> Path:
     return spec.work_dir / "ssh-delivery.log"
 
 
 def _ssh_log_tail(spec: QemuSpec) -> str:
-    path = _ssh_log_path(spec)
+    path = ssh_log_path(spec)
     if not path.is_file() or not path.read_text(errors="replace").strip():
         return ""
     tail = path.read_text(errors="replace").splitlines()[-_SSH_LOG_TAIL_LINES:]
@@ -77,7 +77,7 @@ def _client_tor_tail(spec: QemuSpec) -> str:
 
 
 def _deliver_holding_session_open(spec: QemuSpec, attempt_timeout: int) -> None:
-    log_file = _ssh_log_path(spec).open("a")
+    log_file = ssh_log_path(spec).open("a")
     log_file.write("--- delivery attempt ---\n")
     log_file.flush()
     proc = subprocess.Popen(
