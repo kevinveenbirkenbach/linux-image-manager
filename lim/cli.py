@@ -16,6 +16,7 @@ from lim.image.initramfs.update import run as boot_update
 from lim.image.security import unlock as image_unlock
 from lim.image.security.tang import options as tang_options
 from lim.image.security.tang import validate as tang_validate
+from lim.image.security.tang.help import TANG_NOTES
 from lim.storage import raid1, single_drive
 
 
@@ -138,7 +139,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="lim",
         description="Linux Image Manager: manages Linux images and encrypted storage.",
-        epilog="\n".join(epilog_lines),
+        epilog="\n".join(epilog_lines) + "\n\n" + TANG_NOTES,
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument(

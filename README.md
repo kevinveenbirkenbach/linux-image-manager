@@ -159,6 +159,46 @@ inside the image, so it runs the image's own `update-initramfs` or
 machine, with `/dev`, `/sys` and `/proc` bound in. Only update images you
 built and control: a tampered image gets root on the machine that updates it.
 
+## Tang Unlock and Tamper Check 🔐
+
+`lim --type image` and `lim --type boot-update` bind the encrypted root to a
+Tang server through Clevis with `--tang-url`, `--tang-transport`
+(`wireguard` or `tor`), `--tang-transport-config`, `--tang-adv` and
+`--tang-relay-url`. The binding gets its own LUKS keyslot, so your passphrase
+keyslot and `lim --type remote-unlock` keep working.
+`--remove-tang-unlock` (boot-update only) removes it. The transport config is
+private: lim refuses a file that group or others can read and deletes it after
+a successful bind. Protection of a stolen device rests on the release window of
+the watcher, not on the transport keys, which sit unencrypted in the initramfs.
+
+**Tamper check.** The image records the sha256 of every boot file in the
+encrypted root. After each unlock a unit compares them and reports a mismatch
+through the watcher channel. A package manager hook and every `lim boot-update`
+refresh the record, so a regular kernel or firmware update raises no report.
+
+What it cannot detect:
+
+- The check runs after the unlock. A modified initramfs runs before it, with the
+  unlocked root, and can disable the unit or its report, so the check catches
+  only tampering that does not also target it.
+- Firmware and bootloader stages run before the unlock and are never verified
+  at that time.
+- An attacker who controls the running system can rewrite the record.
+- While a failed package transaction's record is left behind, a changed
+  initramfs raises only a failed-update report until `lim boot-update` rebuilds
+  it.
+- There is no TPM.
+
+**Hand edits.** A hand edit of a boot file such as `config.txt` or `cmdline.txt`
+raises a tamper report on purpose, because a tampered kernel command line such
+as `init=/bin/sh` must not go unseen. Only the files the system rewrites by
+design, `grubenv` and `loader/random-seed`, are not checked. Accept an edit
+with `lim --type boot-update --accept-boot-file PATH` (repeatable): it takes
+over the hash of exactly the named files, prints each path with its old and new
+sha256 and records them in the unlock record. It runs only offline, with the
+device unlocked on the maintenance host. Every other `--type` refuses it, and a
+path outside the boot partition is refused before any write. Every other mismatch still raises its report and stops the refresh.
+
 ## Development & Tests 🧪
 
 The unit suite mocks all external commands, so it runs safely on any machine. The end-to-end tests run the real `lim` and are grouped by pytest markers, so local runs stay fast and CI runs everything on every pull request and every push to master:
