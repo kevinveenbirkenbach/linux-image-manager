@@ -85,9 +85,15 @@ def _fail(_root):
 class TestTwoPhaseRemove:
     def test_a_failed_rebuild_keeps_the_slot_and_the_unlock_target(self, removing, monkeypatch):
         image, target = removing
-        monkeypatch.setattr(image.backend, "rebuild_initramfs", _fail)
-        with pytest.raises(LimError, match="restored the backup"):
+        failure = OSError("rebuild failed")
+
+        def fail(_root):
+            raise failure
+
+        monkeypatch.setattr(image.backend, "rebuild_initramfs", fail)
+        with pytest.raises(LimError) as excinfo:
             image.update()
+        assert excinfo.value.__cause__ is failure
         assert image.unbound() == []
         assert sorted(image.luks.slots) == [0, 1]
         assert target.read_text() == "disk-a 1 rootmap\n"
@@ -132,13 +138,6 @@ class TestTwoPhaseBind:
         with pytest.raises(LimError, match="old keyslot stays"):
             image.update()
         assert sorted(image.luks.slots) == [0, 1, 2]
-
-    def test_a_failed_commit_still_finishes_the_update(self, image, monkeypatch):
-        monkeypatch.setattr(image.backend, "rebuild_initramfs", lambda _root: None)
-        image.luks.failing.add("unbind")
-        image.update()
-        assert sorted(image.luks.slots) == [0, 1, 2]
-        assert not image.options.transport_config.exists()
 
 
 @pytest.fixture
@@ -187,6 +186,18 @@ class TestTorEditBeforeTangInstall:
         monkeypatch.setattr(image.backend, "install_tor_packages", foreign)
         _tor_and_tang(image)
         assert [found for found, _ in seen] == [(name,)]
+
+
+class TestFailedKeyslotRemoval:
+    def test_the_boot_side_is_recorded_and_the_run_fails_naming_the_slot(self, tor_tang, home):
+        image, _ = tor_tang
+        image.luks.failing.add("unbind")
+        with pytest.raises(LimError, match=r"keyslot\(s\) 1 of "):
+            _tor_and_tang(image)
+        record = unlock.read_record(unlock.records_dir(home) / "pi.json")
+        assert record["unlock_command"] == image.backend.unlock_command()
+        assert sorted(image.luks.slots) == [0, 1, 2]
+        assert not image.options.transport_config.exists()
 
 
 @pytest.fixture

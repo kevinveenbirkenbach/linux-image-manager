@@ -10,7 +10,7 @@ from lim.core.errors import LimError
 from lim.image.initramfs import transport
 from lim.image.initramfs.base import InitramfsBackend
 from lim.image.security import package_hooks
-from lim.image.security.tang import binding
+from lim.image.security.tang import binding, clevis
 from lim.image.security.tang import config as transport_config
 from lim.image.security.tang.options import TangOptions
 from lim.image.session import ImageSession
@@ -70,7 +70,8 @@ class ParkedTarget:
         self.parked.unlink(missing_ok=True)
 
     def abort(self) -> None:
-        self.parked.replace(self.path)
+        if self.parked.exists():
+            self.parked.replace(self.path)
 
 
 def stage(
@@ -145,18 +146,28 @@ class Change:
 
     def guarded(self, step: Callable[[], str]) -> str:
         try:
-            result = step()
+            return step()
         except BaseException as exc:
             self._abort(exc)
             raise
+
+    def commit(self) -> None:
         try:
             _commit(self.staged)
         except (LimError, OSError) as exc:
-            ui.warning(
-                f"Removing the replaced Clevis keyslot(s) failed ({exc}); clevis luks list "
-                "shows the keyslots that stay bound."
-            )
-        return result
+            device = self.where.device
+            stale = [
+                found
+                for item in self.staged
+                if isinstance(item, binding.Pending)
+                for found in item.stale
+            ]
+            raise LimError(
+                f"Boot side updated, but removing the old Clevis keyslot(s) "
+                f"{clevis.slot_names(stale)} of {device} failed ({exc}); clevis luks list -d "
+                f"{device} shows which still unlock it; remove each with clevis luks unbind -d "
+                f"{device} -s <slot>."
+            ) from exc
 
 
 def forget(tang: TangOptions) -> None:

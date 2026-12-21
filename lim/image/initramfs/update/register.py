@@ -133,3 +133,17 @@ def register(options: BootUpdateOptions, selected: tuple[str, dict], result: Boo
     keys = unlock.PinKeys(result.host_keys, result.system_host_keys)
     unlock.store_and_pin(entry, name, record, keys)
     return True
+
+
+def record_result(
+    options: BootUpdateOptions,
+    session: ImageSession,
+    backend: InitramfsBackend,
+    onion: str,
+    selected: tuple[str, dict] | None,
+) -> None:
+    root = session.root_mount_path
+    if selected is not None:
+        register(options, selected, result_of(backend, root, onion))
+    else:
+        pin_bound_system(session.root_partition_uuid, root)

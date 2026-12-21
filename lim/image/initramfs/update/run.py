@@ -147,20 +147,6 @@ def _pins_only(options: BootUpdateOptions) -> bool:
     return options.unlock_target is not None and not _registers(options)
 
 
-def _record(
-    options: BootUpdateOptions,
-    session: ImageSession,
-    backend: InitramfsBackend,
-    onion: str,
-    selected: tuple[str, dict] | None,
-) -> None:
-    root = session.root_mount_path
-    if selected is not None:
-        register.register(options, selected, register.result_of(backend, root, onion))
-    else:
-        register.pin_bound_system(session.root_partition_uuid, root)
-
-
 def update_image(
     options: BootUpdateOptions, session: ImageSession, backend: InitramfsBackend, tang: TangOptions
 ) -> None:
@@ -191,16 +177,21 @@ def update_image(
         return apply_steps(options, session, backend, prepared.tor_packages, rebuild)
 
     onion = change.guarded(lambda: backup.with_rollback(prepared, session, steps))
-    backup.restore_resolver(prepared.backup_dir, session)
-    tang_flow.forget(tang)
     try:
-        boot_files.take_over(root, session.boot_mount_path, refresh)
-        _record(options, session, backend, onion, boot_files.note(selected, refresh))
-    except (OSError, LimError) as exc:
-        raise LimError(
-            f"Boot side updated, but saving the boot file hashes, the unlock record or host key "
-            f"pin failed ({exc}); the previous state is kept in {prepared.backup_dir}."
-        ) from exc
+        change.commit()
+    finally:
+        backup.restore_resolver(prepared.backup_dir, session)
+        tang_flow.forget(tang)
+        try:
+            boot_files.take_over(root, session.boot_mount_path, refresh)
+            note = boot_files.note(selected, refresh)
+            register.record_result(options, session, backend, onion, note)
+        except (OSError, LimError) as exc:
+            raise LimError(
+                f"Boot side updated, but saving the boot file hashes, the unlock record or "
+                f"host key pin failed ({exc}); the previous state is kept in "
+                f"{prepared.backup_dir}."
+            ) from exc
     ui.success(f"Boot side updated; the previous state is kept in {prepared.backup_dir}.")
 
 
