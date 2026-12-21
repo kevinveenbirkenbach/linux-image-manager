@@ -93,9 +93,9 @@ def _commit(staged: list[Undoable]) -> None:
         item.commit()
 
 
-def _commit_one(item: Undoable) -> LimError | OSError | None:
+def attempt(step: Callable[[], None]) -> LimError | OSError | None:
     try:
-        item.commit()
+        step()
     except (LimError, OSError) as exc:
         return exc
     return None
@@ -170,7 +170,7 @@ class Change:
             raise
 
     def _settle(self) -> None:
-        failed = [(item, exc) for item in self.staged if (exc := _commit_one(item)) is not None]
+        failed = [(item, exc) for item in self.staged if (exc := attempt(item.commit)) is not None]
         if failed:
             notes = " Also, ".join(_failure(item, exc, self.where.device) for item, exc in failed)
             raise LimError(f"Boot side updated, but {notes}") from failed[0][1]

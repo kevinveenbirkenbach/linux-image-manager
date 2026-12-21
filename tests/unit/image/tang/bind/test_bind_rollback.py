@@ -227,6 +227,7 @@ class TestFailedKeyslotRemoval:
         assert str(error) in str(excinfo.value)
         assert isinstance(excinfo.value.__cause__, LimError)
         assert "keyslot(s) 1 of " in str(excinfo.value.__cause__)
+        assert not image.options.transport_config.exists()
 
 
 @pytest.fixture

@@ -150,16 +150,16 @@ def _pins_only(options: BootUpdateOptions) -> bool:
 def _finish(
     prepared: backup.Prepared, session: ImageSession, tang: TangOptions, record: Callable[[], None]
 ) -> None:
-    backup.restore_resolver(prepared.backup_dir, session)
     tang_flow.forget(tang)
-    try:
-        record()
-    except (OSError, LimError) as exc:
+    steps = (record, lambda: backup.restore_resolver(prepared.backup_dir, session))
+    failed = [exc for step in steps if (exc := tang_flow.attempt(step)) is not None]
+    if failed:
         raise LimError(
             f"Boot side updated, but saving the boot file hashes, the unlock record or "
-            f"host key pin failed ({exc}); the previous state is kept in "
+            f"host key pin failed, or restoring resolv.conf failed "
+            f"({'; '.join(map(str, failed))}); the previous state is kept in "
             f"{prepared.backup_dir}."
-        ) from exc
+        ) from failed[0]
 
 
 def update_image(
