@@ -84,12 +84,13 @@ def install(backend: InitramfsBackend, root: Path) -> None:
         settings_file.write_text(tamper_settings.render(settings), encoding="utf-8")
         target = tamper_settings.under(root, tamper_settings.SETTINGS_FILE)
         backend.install_files(
+            root,
             (
                 *module_placements(root),
                 *hook_placements(root, manager),
                 unit_placement(root),
                 (settings_file, target, "0644"),
-            )
+            ),
         )
     enable_boot_unit(root)
     ui.info(f"Installed the {manager} boot file hash hooks and {BOOT_UNIT} for {boot_dir}.")

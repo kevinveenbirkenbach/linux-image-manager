@@ -52,7 +52,7 @@ def _stage_unlock_target(backend: InitramfsBackend, where: Target, slot: int) ->
     with tempfile.TemporaryDirectory() as scratch:
         source = Path(scratch) / transport.UNLOCK_TARGET
         source.write_text(f"{where.luks_uuid} {slot} {where.mapper_name}\n", encoding="utf-8")
-        backend.install_files(((source, _target_path(where), "0644"),))
+        backend.install_files(where.root, ((source, _target_path(where), "0644"),))
 
 
 class Undoable(Protocol):
