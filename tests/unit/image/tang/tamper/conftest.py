@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 
+from lim.core.errors import LimError
 from lim.image.security.tamper import command, records, transaction
 from lim.image.security.tamper import settings as tamper_settings
 from lim.image.security.tamper.records import Package
@@ -109,3 +110,19 @@ def watcher(system, monkeypatch):
 
     monkeypatch.setattr(command, "output", output)
     return sent
+
+
+@pytest.fixture(params=["missing", "unreachable"])
+def lost_watcher(request, system, monkeypatch):
+    if request.param == "missing":
+        return SENDER.name
+    sender = tamper_settings.under(system.root, SENDER)
+    sender.parent.mkdir(parents=True, exist_ok=True)
+    sender.touch(mode=0o755)
+    detail = "watcher host unreachable"
+
+    def output(argv, _stdin):
+        raise LimError(f"{argv[0]} exited with 1: {detail}")
+
+    monkeypatch.setattr(command, "output", output)
+    return detail
