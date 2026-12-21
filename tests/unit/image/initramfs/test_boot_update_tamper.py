@@ -10,12 +10,11 @@ from lim.image.initramfs.update import run as boot_update
 from lim.image.security import unlock
 from lim.image.security.tamper import records, transaction
 from lim.image.security.tamper import settings as tamper_settings
-from lim.image.security.tamper.records import Package
 from lim.image.security.tang import hashes
 from lim.image.security.tang.options import NO_TANG
 from lim.image.session import CHROOT_BINDS
 from tests.unit.image.initramfs.boot_update_image import make_options, recorded_image
-from tests.unit.image.tang.tamper.conftest import FakePackages, sha
+from tests.unit.image.tang.tamper.conftest import leave_failed_transaction, sha
 
 BOOT_DIR = Path("/boot/firmware")
 
@@ -63,11 +62,7 @@ def image(tmp_path, home, fake_runner, monkeypatch):
 
 
 def _fail_transaction(image, monkeypatch):
-    fake = FakePackages()
-    fake.add("raspi-firmware", {"start4.elf": b"firmware v2"})
-    monkeypatch.setitem(transaction.ADAPTERS, "apt", fake)
-    package = Package("raspi-firmware", "1.0", "/var/cache/raspi-firmware.deb", sha(b"x"))
-    records.create(image.root, (package,), takes_over=True)
+    leave_failed_transaction(image.root, {"start4.elf": b"firmware v2"}, monkeypatch)
     (image.boot / "start4.elf").write_bytes(b"firmware v2")
     (image.boot / "initramfs8").write_bytes(b"initramfs half written")
 
@@ -194,13 +189,14 @@ def test_the_chroot_binds_are_mounted_before_the_adapter_reads_the_image(
     assert binds <= mounted[0]
 
 
-def test_an_initrd_the_rebuild_leaves_alone_is_never_taken_over(image, monkeypatch):
+def test_an_initrd_the_rebuild_leaves_alone_rolls_the_boot_side_back(image, monkeypatch):
     _fail_transaction(image, monkeypatch)
     (image.boot / "initrd.img-stale").write_bytes(b"initrd the rebuild never writes")
-    before, left = image.stored(), records.names(image.root)
-    with pytest.raises(LimError, match=r"initrd\.img-stale"):
+    before, boot, left = image.stored(), image.current(), records.names(image.root)
+    with pytest.raises(LimError):
         image.update()
     assert image.stored() == before
+    assert image.current() == boot
     assert records.names(image.root) == left
 
 

@@ -100,7 +100,7 @@ def apply_steps(
     session: ImageSession,
     backend: InitramfsBackend,
     tor_packages: list[str],
-    before_rebuild: Callable[[], None],
+    rebuild: Callable[[], None],
 ) -> str:
     root = session.root_mount_path
     onion = ""
@@ -112,8 +112,7 @@ def apply_steps(
         boot_files.own_edit(root, boot, lambda: backend.enable_tor_boot(root, boot))
     if options.rotate_host_keys:
         backend.rotate_host_keys(root)
-    before_rebuild()
-    backend.rebuild_initramfs(root)
+    rebuild()
     return onion
 
 
@@ -182,9 +181,14 @@ def update_image(
     session.copy_resolv_conf()
     change = tang_flow.Change(backend, tang_flow.target(session), tang, [])
 
+    def rebuild() -> None:
+        change.apply()
+        backend.rebuild_initramfs(root)
+        boot_files.refuse_stale(root, session.boot_mount_path, refresh)
+
     def steps() -> str:
         boot_files.accept(root, refresh)
-        return apply_steps(options, session, backend, prepared.tor_packages, change.apply)
+        return apply_steps(options, session, backend, prepared.tor_packages, rebuild)
 
     onion = change.guarded(lambda: backup.with_rollback(prepared, session, steps))
     backup.restore_resolver(prepared.backup_dir, session)

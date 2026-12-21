@@ -18,6 +18,14 @@ def sha(data):
     return hashlib.sha256(data).hexdigest()
 
 
+def leave_failed_transaction(root, files, monkeypatch):
+    fake = FakePackages()
+    fake.add("raspi-firmware", files)
+    monkeypatch.setitem(transaction.ADAPTERS, "apt", fake)
+    package = Package("raspi-firmware", "1.0", "/var/cache/raspi-firmware.deb", sha(b"x"))
+    records.create(root, (package,), takes_over=True)
+
+
 def cached_package(root, relative, data):
     path = root / relative.lstrip("/")
     path.parent.mkdir(parents=True, exist_ok=True)

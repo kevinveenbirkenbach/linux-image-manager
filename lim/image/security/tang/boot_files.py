@@ -111,7 +111,14 @@ def note(selected: tuple[str, dict] | None, refresh: Refresh) -> tuple[str, dict
     return name, {**record, RECORD_KEY: list(refresh.accepted)}
 
 
-def _refuse_stale(refresh: Refresh, now: dict[str, str]) -> None:
+def _watched(root: Path) -> bool:
+    return under(root, tamper_settings.SETTINGS_FILE).is_file()
+
+
+def refuse_stale(root: Path, boot_mount: Path, refresh: Refresh) -> None:
+    if not refresh.failed_update or not _watched(root):
+        return
+    now = hashes.hash_boot_dir(boot_mount)
     stale = [
         path for path, left in refresh.failed_update if left is not None and now.get(path) == left
     ]
@@ -121,10 +128,6 @@ def _refuse_stale(refresh: Refresh, now: dict[str, str]) -> None:
             "transaction and the initramfs rebuild did not rewrite them; no hash is taken over. "
             "Remove them or name them with --accept-boot-file PATH."
         )
-
-
-def _watched(root: Path) -> bool:
-    return under(root, tamper_settings.SETTINGS_FILE).is_file()
 
 
 def _store(root: Path, updates: dict[str, str | None]) -> None:
@@ -166,9 +169,7 @@ def own_edit(root: Path, boot_mount: Path, edit: Callable[[], None]) -> None:
 def take_over(root: Path, boot_mount: Path, refresh: Refresh) -> None:
     if not _watched(root):
         return
-    now = hashes.hash_boot_dir(boot_mount)
-    _refuse_stale(refresh, now)
-    hashes.write(_hash_file(root), now)
+    hashes.write(_hash_file(root), hashes.hash_boot_dir(boot_mount))
     current = records.current_name(root)
     for record in refresh.pending:
         if record.name == current:

@@ -21,6 +21,7 @@ from tests.unit.image.initramfs.boot_update_image import (
     make_options,
 )
 from tests.unit.image.tang.conftest import FakeLuks
+from tests.unit.image.tang.tamper.conftest import leave_failed_transaction
 
 URLS = ("http://192.168.7.9:7500", "http://10.8.0.1:7500")
 OLD_ADV = {"keys": [{"kty": "EC", "alg": "ES512", "x": "old"}]}
@@ -189,3 +190,22 @@ class TestTorEditBeforeTangInstall:
         monkeypatch.setattr(image.backend, "install_tor_packages", foreign)
         _tor_and_tang(image)
         assert [found for found, _ in seen] == [(name,)]
+
+
+@pytest.fixture
+def stale_tang(tor_tang, monkeypatch):
+    image, _ = tor_tang
+    leave_failed_transaction(image.session.root_mount_path, {}, monkeypatch)
+    stale = image.session.boot_mount_path / "initrd.img-stale"
+    stale.write_bytes(b"initrd the rebuild never writes")
+    return image
+
+
+class TestStaleInitrd:
+    def test_a_stale_initrd_undoes_the_bind_and_restores_the_boot_side(self, stale_tang):
+        boot = hashes.hash_boot_dir(stale_tang.session.boot_mount_path)
+        with pytest.raises(LimError):
+            stale_tang.update()
+        assert stale_tang.unbound() == [2]
+        assert sorted(stale_tang.luks.slots) == [0, 1]
+        assert hashes.hash_boot_dir(stale_tang.session.boot_mount_path) == boot
