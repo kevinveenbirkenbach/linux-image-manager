@@ -38,8 +38,8 @@ def tang(write_config, adv_file, wireguard_config):
 @pytest.fixture
 def steps(monkeypatch):
     seen = []
-    monkeypatch.setattr(flow, "bind", lambda *_args: seen.append("bind"))
-    monkeypatch.setattr(flow, "remove", lambda *_args: seen.append("remove"))
+    monkeypatch.setattr(flow, "stage", lambda *_args: seen.append("bind"))
+    monkeypatch.setattr(flow, "stage_removal", lambda *_args: seen.append("remove"))
     monkeypatch.setattr(binding, "report_duplicates", lambda _device: seen.append("report"))
     return seen
 
@@ -60,12 +60,12 @@ def bind_run(request, tmp_path, monkeypatch, tang):
     def install(*args):
         installed.append(args)
 
-    def bind(*args):
-        bound.append(args)
-        return 3
+    def add(root, device, wanted):
+        bound.append((root, device, wanted))
+        return 3, binding.Pending(root, device, [], [])
 
     monkeypatch.setattr(flow, "install_packages", install)
-    monkeypatch.setattr(binding, "bind", bind)
+    monkeypatch.setattr(binding, "add", add)
 
     def run(config):
         where = _where(tmp_path)
@@ -100,25 +100,27 @@ class TestForgetAndRemove:
         flow.forget(tang.wireguard)
         assert not tang.wireguard.transport_config.exists()
 
-    def test_remove_unbinds_and_drops_the_staged_target(self, tmp_path, monkeypatch):
+    @pytest.mark.parametrize(("finish", "kept"), [("commit", False), ("abort", True)])
+    def test_removal_parks_the_staged_target_until_it_finishes(
+        self, tmp_path, monkeypatch, finish, kept
+    ):
         where = _where(tmp_path)
-        (where.root / UNLOCK_TARGET).parent.mkdir(parents=True)
-        (where.root / UNLOCK_TARGET).write_text("uuid-a 3 rootmap\n")
-        removed = []
-
-        def remove(*args):
-            removed.append(args)
-            return 2
-
-        monkeypatch.setattr(binding, "remove", remove)
-        flow.remove(where)
-        assert removed == [(where.root, "/dev/sda2")]
-        assert not (where.root / UNLOCK_TARGET).exists()
+        target = where.root / UNLOCK_TARGET
+        target.parent.mkdir(parents=True)
+        target.write_text("uuid-a 3 rootmap\n")
+        monkeypatch.setattr(binding, "removal", lambda *args: binding.Pending(*args, [], []))
+        staged = []
+        flow.stage_removal(where, staged)
+        assert not target.exists()
+        for item in staged:
+            getattr(item, finish)()
+        assert target.exists() is kept
+        assert [path.name for path in target.parent.iterdir()] == (["unlock-target"] * kept)
 
     def test_apply_picks_bind_remove_or_the_duplicate_report(self, tmp_path, tang, steps):
         backend, where = InitramfsToolsBackend(), _where(tmp_path)
         for options in (tang.wireguard, replace(NO_TANG, remove=True), NO_TANG):
-            flow.apply(backend, where, options)
+            flow.Change(backend, where, options, []).apply()
         assert steps == ["bind", "remove", "report"]
 
 
@@ -179,7 +181,7 @@ class TestBootUpdateFlow:
         session = build_image(tmp_path, backend)
         order = []
         monkeypatch.setattr(backend, "rebuild_initramfs", lambda _root: order.append("rebuild"))
-        monkeypatch.setattr(flow, "bind", lambda *args: order.append(("bind", args[1].device)))
+        monkeypatch.setattr(flow, "stage", lambda *args: order.append(("bind", args[1].device)))
         boot_update.update_image(make_options(), session, backend, options)
         return order
 
@@ -199,7 +201,7 @@ class TestBootUpdateFlow:
         monkeypatch.setattr(system, "real_home", lambda: tmp_path / "home")
         backend = InitramfsToolsBackend()
         session = build_image(tmp_path, backend)
-        monkeypatch.setattr(flow, "bind", fail)
+        monkeypatch.setattr(flow, "stage", fail)
         with pytest.raises(LimError, match="clevis luks bind failed"):
             boot_update.update_image(make_options(), session, backend, tang.wireguard)
         assert tang.wireguard.transport_config.exists()

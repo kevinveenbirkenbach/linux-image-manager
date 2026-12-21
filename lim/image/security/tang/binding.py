@@ -38,7 +38,23 @@ def unbind(root: Path, device: str, found: list[clevis.Binding]) -> None:
         image_session.chroot_run(root, clevis.unbind_argv(device, binding.slot))
 
 
-def _verify(root: Path, device: str, before: list[clevis.Binding], wanted: BindRequest) -> int:
+@dataclass(frozen=True)
+class Pending:
+    root: Path
+    device: str
+    added: list[clevis.Binding]
+    stale: list[clevis.Binding]
+
+    def commit(self) -> None:
+        unbind(self.root, self.device, self.stale)
+
+    def abort(self) -> None:
+        unbind(self.root, self.device, self.added)
+
+
+def _verify(
+    root: Path, device: str, before: list[clevis.Binding], wanted: BindRequest
+) -> clevis.Binding:
     known = {binding.slot for binding in before}
     listed = clevis.parse_list(image_session.chroot_output(root, clevis.list_argv(device)))
     new = [binding for binding in read_bindings(device) if binding.slot not in known]
@@ -51,7 +67,7 @@ def _verify(root: Path, device: str, before: list[clevis.Binding], wanted: BindR
             f"clevis luks list shows no single new keyslot with this Tang binding on {device}; "
             "the old binding stays in place."
         )
-    return new[0].slot
+    return new[0]
 
 
 def preflight(device: str, wanted: BindRequest) -> None:
@@ -60,7 +76,7 @@ def preflight(device: str, wanted: BindRequest) -> None:
         clevis.resolve_duplicates(found, wanted.adv_keys(), wanted.urls())
 
 
-def bind(root: Path, device: str, wanted: BindRequest) -> int:
+def add(root: Path, device: str, wanted: BindRequest) -> tuple[int, Pending]:
     before = read_bindings(device)
     found = clevis.server_bindings(before, wanted.urls())
     if len(found) > 1:
@@ -68,27 +84,24 @@ def bind(root: Path, device: str, wanted: BindRequest) -> int:
         ui.warning(
             f"Keeping Clevis keyslot {keep.slot}; removing duplicate(s) {clevis.slot_names(extra)}."
         )
-        unbind(root, device, extra)
-        return keep.slot
+        return keep.slot, Pending(root, device, [], extra)
     if found and clevis.carries(found[0], wanted.adv_keys(), wanted.urls()):
         ui.info(f"Clevis keyslot {found[0].slot} already carries this Tang binding.")
-        return found[0].slot
+        return found[0].slot, Pending(root, device, [], [])
     image_session.chroot_run(
         root,
         clevis.bind_argv(device, wanted.config()),
         error_msg=f"clevis luks bind failed on {device}; the old binding stays in place.",
     )
-    slot = _verify(root, device, before, wanted)
-    unbind(root, device, found)
-    return slot
+    new = _verify(root, device, before, wanted)
+    return new.slot, Pending(root, device, [new], found)
 
 
-def remove(root: Path, device: str) -> int:
+def removal(root: Path, device: str) -> Pending:
     found = [binding for binding in read_bindings(device) if binding.urls]
     if not found:
         ui.info(f"{device} has no Clevis keyslot bound to a Tang server.")
-    unbind(root, device, found)
-    return len(found)
+    return Pending(root, device, [], found)
 
 
 def report_duplicates(device: str) -> bool:

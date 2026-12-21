@@ -15,7 +15,41 @@ WANTED = binding.BindRequest(ADV, RELAY, DIRECT)
 
 
 def _bind():
-    return binding.bind(ROOT, DEVICE, WANTED)
+    slot, pending = binding.add(ROOT, DEVICE, WANTED)
+    pending.commit()
+    return slot
+
+
+def _pending():
+    return binding.add(ROOT, DEVICE, WANTED)[1]
+
+
+def _unbound(luks):
+    return [int(cmd[cmd.index("-s") + 1]) for cmd in luks.commands if "unbind" in cmd]
+
+
+class TestTwoPhase:
+    def test_add_keeps_the_old_slot_until_the_commit(self, luks):
+        luks.add(1, (RELAY, DIRECT), OLD_ADV)
+        pending = _pending()
+        assert sorted(luks.slots) == [0, 1, 2]
+        pending.commit()
+        assert sorted(luks.slots) == [0, 2]
+        assert _unbound(luks) == [1]
+
+    def test_abort_removes_only_the_new_slot(self, luks):
+        luks.add(1, (RELAY, DIRECT), OLD_ADV)
+        _pending().abort()
+        assert sorted(luks.slots) == [0, 1]
+        assert _unbound(luks) == [2]
+
+    def test_duplicates_go_on_the_commit_and_stay_on_an_abort(self, luks):
+        luks.add(1, (RELAY, DIRECT), OLD_ADV)
+        luks.add(2, (RELAY, DIRECT), ADV)
+        _pending().abort()
+        assert sorted(luks.slots) == [0, 1, 2]
+        _pending().commit()
+        assert sorted(luks.slots) == [0, 2]
 
 
 class TestBind:
@@ -89,6 +123,8 @@ class TestRemove:
     def test_every_tang_slot_goes_and_the_passphrase_slot_stays(self, luks):
         luks.add(1, (RELAY, DIRECT), OLD_ADV)
         luks.add(2, (RELAY, DIRECT), ADV)
-        assert binding.remove(ROOT, DEVICE) == 2
+        pending = binding.removal(ROOT, DEVICE)
+        assert luks.actions() == []
+        pending.commit()
         assert luks.slots == {0: None}
         assert luks.actions() == ["unbind", "unbind"]

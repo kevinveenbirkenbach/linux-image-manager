@@ -1,9 +1,12 @@
 import tempfile
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Protocol
 
 from lim import packages
 from lim.core import fsutil, ui
+from lim.core.errors import LimError
 from lim.image.initramfs import transport
 from lim.image.initramfs.base import InitramfsBackend
 from lim.image.security import package_hooks
@@ -52,23 +55,62 @@ def _stage_unlock_target(backend: InitramfsBackend, where: Target, slot: int) ->
         backend.install_files(((source, _target_path(where), "0644"),))
 
 
-def bind(backend: InitramfsBackend, where: Target, tang: TangOptions) -> None:
+class Undoable(Protocol):
+    def commit(self) -> None: ...
+
+    def abort(self) -> None: ...
+
+
+@dataclass(frozen=True)
+class ParkedTarget:
+    path: Path
+    parked: Path
+
+    def commit(self) -> None:
+        self.parked.unlink(missing_ok=True)
+
+    def abort(self) -> None:
+        self.parked.replace(self.path)
+
+
+def stage(
+    backend: InitramfsBackend, where: Target, tang: TangOptions, staged: list[Undoable]
+) -> None:
     wanted = binding.request(tang)
     loaded = transport_config.load(tang.transport_config)
     names = package_names(backend, tang.transport)
     install_packages(backend.package_family(), where.root, " ".join(names))
     backend.install_tang_transport(where.root, loaded, tang.transport_config)
     package_hooks.install(backend, where.root)
-    slot = binding.bind(where.root, where.device, wanted)
+    slot, pending = binding.add(where.root, where.device, wanted)
+    staged.append(pending)
     _stage_unlock_target(backend, where, slot)
 
 
-def remove(where: Target) -> None:
-    removed = binding.remove(where.root, where.device)
+def _commit(staged: list[Undoable]) -> None:
+    for item in staged:
+        item.commit()
+
+
+def bind(backend: InitramfsBackend, where: Target, tang: TangOptions) -> None:
+    staged: list[Undoable] = []
+    stage(backend, where, tang, staged)
+    _commit(staged)
+
+
+def stage_removal(where: Target, staged: list[Undoable]) -> None:
+    pending = binding.removal(where.root, where.device)
+    staged.append(pending)
     path = _target_path(where)
     fsutil.refuse_symlinks(where.root, path)
-    path.unlink(missing_ok=True)
-    ui.info(f"Removed {removed} Clevis keyslot(s); the dropbear unlock stays as it is.")
+    if path.exists():
+        parked = path.with_name(f"{path.name}.removed")
+        path.replace(parked)
+        staged.append(ParkedTarget(path, parked))
+    ui.info(
+        f"Removing {len(pending.stale)} Clevis keyslot(s) after the rebuild; the dropbear "
+        "unlock stays as it is."
+    )
 
 
 def preflight(device: str, tang: TangOptions) -> None:
@@ -76,13 +118,45 @@ def preflight(device: str, tang: TangOptions) -> None:
         binding.preflight(device, binding.request(tang))
 
 
-def apply(backend: InitramfsBackend, where: Target, tang: TangOptions) -> None:
-    if tang.binds():
-        bind(backend, where, tang)
-    elif tang.remove:
-        remove(where)
-    else:
-        binding.report_duplicates(where.device)
+@dataclass(frozen=True)
+class Change:
+    backend: InitramfsBackend
+    where: Target
+    tang: TangOptions
+    staged: list[Undoable]
+
+    def apply(self) -> None:
+        if self.tang.binds():
+            stage(self.backend, self.where, self.tang, self.staged)
+        elif self.tang.remove:
+            stage_removal(self.where, self.staged)
+        else:
+            binding.report_duplicates(self.where.device)
+
+    def _abort(self, failure: BaseException) -> None:
+        try:
+            for item in self.staged:
+                item.abort()
+        except (LimError, OSError) as exc:
+            raise LimError(
+                f"{failure} Undoing the staged Tang change failed too ({exc}); the old keyslot "
+                "stays, so the restored boot side still unlocks."
+            ) from failure
+
+    def guarded(self, step: Callable[[], str]) -> str:
+        try:
+            result = step()
+        except BaseException as exc:
+            self._abort(exc)
+            raise
+        try:
+            _commit(self.staged)
+        except (LimError, OSError) as exc:
+            ui.warning(
+                f"Removing the replaced Clevis keyslot(s) failed ({exc}); clevis luks list "
+                "shows the keyslots that stay bound."
+            )
+        return result
 
 
 def forget(tang: TangOptions) -> None:

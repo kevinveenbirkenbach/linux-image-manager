@@ -179,16 +179,13 @@ def update_image(
     prepared = prepare(options, session, backend, parent)
     session.mount_chroot_binds()
     session.copy_resolv_conf()
-    onion = backup.with_rollback(
-        prepared,
-        session,
-        lambda: apply_steps(
-            options,
+    change = tang_flow.Change(backend, tang_flow.target(session), tang, [])
+    onion = change.guarded(
+        lambda: backup.with_rollback(
+            prepared,
             session,
-            backend,
-            prepared.tor_packages,
-            lambda: tang_flow.apply(backend, tang_flow.target(session), tang),
-        ),
+            lambda: apply_steps(options, session, backend, prepared.tor_packages, change.apply),
+        )
     )
     backup.restore_resolver(prepared.backup_dir, session)
     tang_flow.forget(tang)
