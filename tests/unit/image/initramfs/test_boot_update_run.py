@@ -100,17 +100,30 @@ class TestUpdateImage:
         assert record["key"] == str(tmp_path / "new")
 
     @pytest.mark.usefixtures("fake_runner")
-    def test_failed_pin_is_reported_as_an_error(self, tmp_path, home, monkeypatch):
+    @pytest.mark.parametrize(
+        "case",
+        [
+            (OSError("read-only home"), LimError, "host key pin failed"),
+            (KeyboardInterrupt(), KeyboardInterrupt, None),
+        ],
+    )
+    def test_failed_pin_is_reported_after_the_resolver_is_restored(
+        self, tmp_path, home, monkeypatch, case
+    ):
+        error, raised, match = case
         backend, session = recorded_image(tmp_path, home, "/k")
         stub_new_onion(monkeypatch, "fresh.onion")
         monkeypatch.setattr(backend, "host_public_keys", lambda _root: [HOST_KEY])
+        restored = []
+        monkeypatch.setattr(backup, "restore_resolver", lambda *args: restored.append(args))
 
-        def unwritable(*_args):
-            raise OSError("read-only home")
+        def fail(*_args):
+            raise error
 
-        monkeypatch.setattr(hostkeys, "pin", unwritable)
-        with pytest.raises(LimError, match="host key pin failed"):
+        monkeypatch.setattr(hostkeys, "pin", fail)
+        with pytest.raises(raised, match=match):
             boot_update.update_image(make_options(rotate_onion=True), session, backend, NO_TANG)
+        assert len(restored) == 1
 
     @pytest.mark.usefixtures("home")
     def test_refresh_leaves_the_installed_tor_packages_alone(self, tmp_path, fake_runner):

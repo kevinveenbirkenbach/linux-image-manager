@@ -151,7 +151,7 @@ def _finish(
     prepared: backup.Prepared, session: ImageSession, tang: TangOptions, record: Callable[[], None]
 ) -> None:
     tang_flow.forget(tang)
-    steps = (record, lambda: backup.restore_resolver(prepared.backup_dir, session))
+    steps = (lambda: backup.restore_resolver(prepared.backup_dir, session), record)
     failed = [exc for step in steps if (exc := tang_flow.attempt(step)) is not None]
     if failed:
         raise LimError(
