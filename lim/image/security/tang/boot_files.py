@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -122,8 +123,48 @@ def _refuse_stale(refresh: Refresh, now: dict[str, str]) -> None:
         )
 
 
+def _watched(root: Path) -> bool:
+    return under(root, tamper_settings.SETTINGS_FILE).is_file()
+
+
+def _store(root: Path, updates: dict[str, str | None]) -> None:
+    merged = {**hashes.read(_hash_file(root)), **updates}
+    hashes.write(
+        _hash_file(root), {path: digest for path, digest in merged.items() if digest is not None}
+    )
+
+
+def accept(root: Path, refresh: Refresh) -> None:
+    if not refresh.accepted or not _watched(root):
+        return
+    _store(root, {entry["path"]: entry["new"] for entry in refresh.accepted})
+    ui.info(f"Wrote the accepted boot file hashes to {_hash_file(root)}.")
+
+
+def _own_edits(before: dict[str, str], after: dict[str, str], stored: dict[str, str]) -> list[str]:
+    return sorted(
+        path
+        for path in before.keys() | after.keys()
+        if before.get(path) != after.get(path) and stored.get(path) == before.get(path)
+    )
+
+
+def own_edit(root: Path, boot_mount: Path, edit: Callable[[], None]) -> None:
+    if not (_watched(root) and _hash_file(root).is_file()):
+        edit()
+        return
+    before = hashes.hash_boot_dir(boot_mount)
+    edit()
+    after = hashes.hash_boot_dir(boot_mount)
+    edited = _own_edits(before, after, hashes.read(_hash_file(root)))
+    if not edited:
+        return
+    _store(root, {path: after.get(path) for path in edited})
+    ui.info(f"Accepted lim's own edit of {', '.join(edited)} in {_hash_file(root)}.")
+
+
 def take_over(root: Path, boot_mount: Path, refresh: Refresh) -> None:
-    if not under(root, tamper_settings.SETTINGS_FILE).is_file():
+    if not _watched(root):
         return
     now = hashes.hash_boot_dir(boot_mount)
     _refuse_stale(refresh, now)

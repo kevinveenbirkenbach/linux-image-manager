@@ -78,6 +78,33 @@ def test_own_writes_are_taken_over(image):
     assert image.stored()["initramfs8"] == sha(b"initramfs rebuilt by lim")
 
 
+def test_a_chroot_install_sees_the_accepted_hashes_already_written(image, monkeypatch):
+    (image.boot / "config.txt").write_bytes(b"dtoverlay=1\n")
+    reports = []
+
+    def install(_family, root, _packages):
+        stored = hashes.read(image.hash_file)
+        state = transaction.State(root, tamper_settings.load(root), stored, image.current())
+        reports.append(transaction.check(state, records.every(root)).tamper)
+
+    monkeypatch.setattr(image.backend, "install_tor_packages", install)
+    image.update("config.txt")
+    assert reports == [()]
+
+
+def test_a_failed_run_restores_the_hash_record_written_before_the_installs(image, monkeypatch):
+    before = image.stored()
+    (image.boot / "config.txt").write_bytes(b"dtoverlay=1\n")
+
+    def broken(_root):
+        raise LimError("rebuild broke")
+
+    monkeypatch.setattr(image.backend, "rebuild_initramfs", broken)
+    with pytest.raises(LimError, match="restored the backup"):
+        image.update("config.txt")
+    assert image.stored() == before
+
+
 def test_an_unexplained_mismatch_stops_the_refresh_before_any_write(image):
     (image.boot / "kernel8.img").write_bytes(b"evil kernel")
     before = image.stored()

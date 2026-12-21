@@ -6,15 +6,18 @@ from pathlib import Path
 
 from lim.core import fsutil, ui
 from lim.core.errors import LimError
+from lim.image.security.tang import hashes
 from lim.image.session import ImageSession
 
 BACKUPS_SUBPATH = ".local/share/lim/boot-backups"
 RESOLVER_PATH = "etc/resolv.conf"
+HASH_STORE_PATH = hashes.HASH_FILE.parent.relative_to("/").as_posix()
 ROOT_PATHS = (
     "etc/dropbear",
     "etc/dropbear-initramfs",
     "etc/initcpio",
     "etc/initramfs-tools",
+    HASH_STORE_PATH,
     "etc/mkinitcpio.conf",
     RESOLVER_PATH,
     "etc/tor",

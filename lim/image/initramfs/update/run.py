@@ -108,7 +108,8 @@ def apply_steps(
         files.write_authorized_keys(backend, root, options)
     if refreshes_tor(options, backend, root):
         onion = _refresh_tor(options, backend, root, tor_packages)
-        backend.enable_tor_boot(root, session.boot_mount_path)
+        boot = session.boot_mount_path
+        boot_files.own_edit(root, boot, lambda: backend.enable_tor_boot(root, boot))
     if options.rotate_host_keys:
         backend.rotate_host_keys(root)
     before_rebuild()
@@ -180,13 +181,12 @@ def update_image(
     prepared = prepare(options, session, backend, parent)
     session.copy_resolv_conf()
     change = tang_flow.Change(backend, tang_flow.target(session), tang, [])
-    onion = change.guarded(
-        lambda: backup.with_rollback(
-            prepared,
-            session,
-            lambda: apply_steps(options, session, backend, prepared.tor_packages, change.apply),
-        )
-    )
+
+    def steps() -> str:
+        boot_files.accept(root, refresh)
+        return apply_steps(options, session, backend, prepared.tor_packages, change.apply)
+
+    onion = change.guarded(lambda: backup.with_rollback(prepared, session, steps))
     backup.restore_resolver(prepared.backup_dir, session)
     tang_flow.forget(tang)
     try:

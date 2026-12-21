@@ -1,4 +1,6 @@
+import os
 from dataclasses import dataclass, replace
+from pathlib import Path
 
 import pytest
 
@@ -7,10 +9,17 @@ from lim.core.errors import LimError
 from lim.image.initramfs import transport
 from lim.image.initramfs.initramfs_tools import InitramfsToolsBackend
 from lim.image.initramfs.update import run as boot_update
-from lim.image.security.tang import flow
+from lim.image.security import unlock
+from lim.image.security.tamper import records, transaction
+from lim.image.security.tamper import settings as tamper_settings
+from lim.image.security.tang import flow, hashes
 from lim.image.security.tang.options import NO_TANG, TangOptions
 from lim.image.session import ImageSession
-from tests.unit.image.initramfs.boot_update_image import build_image, make_options
+from tests.unit.image.initramfs.boot_update_image import (
+    KEPT_ONION,
+    build_image,
+    make_options,
+)
 from tests.unit.image.tang.conftest import FakeLuks
 
 URLS = ("http://192.168.7.9:7500", "http://10.8.0.1:7500")
@@ -127,3 +136,56 @@ class TestTwoPhaseBind:
         image.update()
         assert sorted(image.luks.slots) == [0, 1, 2]
         assert not image.options.transport_config.exists()
+
+
+@pytest.fixture
+def tor_tang(image, home, monkeypatch):
+    root, boot = image.session.root_mount_path, image.session.boot_mount_path
+    settings = tamper_settings.under(root, tamper_settings.SETTINGS_FILE)
+    settings.parent.mkdir(parents=True, exist_ok=True)
+    settings.write_text(tamper_settings.render(tamper_settings.Settings(Path("/boot"), "apt")))
+    (boot / "cmdline.txt").write_text("root=/dev/mapper/x\n")
+    (boot / "config.txt").write_text("auto_initramfs=1\n")
+    hash_file = tamper_settings.under(root, hashes.HASH_FILE)
+    hashes.write(hash_file, hashes.hash_boot_dir(boot))
+    unlock.save_record(home, os.getuid(), os.getgid(), "pi", {"target": KEPT_ONION, "key": "/k"})
+    seen = []
+
+    def tang_install(_family, _root, _names):
+        stored = hashes.read(hash_file)
+        state = transaction.State(
+            root, tamper_settings.load(root), stored, hashes.hash_boot_dir(boot)
+        )
+        seen.append((transaction.check(state, records.every(root)).tamper, stored["cmdline.txt"]))
+
+    monkeypatch.setattr(flow, "install_packages", tang_install)
+    monkeypatch.setattr(image.backend, "rebuild_initramfs", lambda _root: None)
+    return image, seen
+
+
+def _tor_and_tang(image):
+    options = make_options(add_tor_unlock=True)
+    boot_update.update_image(options, image.session, image.backend, image.options)
+
+
+class TestTorEditBeforeTangInstall:
+    def test_the_tang_install_sees_the_tor_edit_of_cmdline_accepted(self, tor_tang):
+        image, seen = tor_tang
+        old = hashes.hash_boot_dir(image.session.boot_mount_path)["cmdline.txt"]
+        _tor_and_tang(image)
+        edited = hashes.hash_boot_dir(image.session.boot_mount_path)["cmdline.txt"]
+        assert edited != old
+        assert seen == [((), edited)]
+
+    @pytest.mark.parametrize("name", ["config.txt", "cmdline.txt"])
+    def test_a_foreign_edit_before_the_tor_edit_stays_a_tamper_finding(
+        self, tor_tang, monkeypatch, name
+    ):
+        image, seen = tor_tang
+
+        def foreign(*_args):
+            (image.session.boot_mount_path / name).write_text("init=/bin/sh\n")
+
+        monkeypatch.setattr(image.backend, "install_tor_packages", foreign)
+        _tor_and_tang(image)
+        assert [found for found, _ in seen] == [(name,)]
