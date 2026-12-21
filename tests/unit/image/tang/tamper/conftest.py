@@ -26,6 +26,18 @@ def leave_failed_transaction(root, files, monkeypatch):
     records.create(root, (package,), takes_over=True)
 
 
+def watch_image(root, boot_dir):
+    settings = tamper_settings.under(root, tamper_settings.SETTINGS_FILE)
+    settings.parent.mkdir(parents=True, exist_ok=True)
+    settings.write_text(tamper_settings.render(tamper_settings.Settings(boot_dir, "apt")))
+    return tamper_settings.under(root, hashes.HASH_FILE)
+
+
+def tamper_found(root, stored, current):
+    state = transaction.State(root, tamper_settings.load(root), stored, current)
+    return transaction.check(state, records.every(root)).tamper
+
+
 def cached_package(root, relative, data):
     path = root / relative.lstrip("/")
     path.parent.mkdir(parents=True, exist_ok=True)

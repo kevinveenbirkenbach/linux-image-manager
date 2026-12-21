@@ -35,20 +35,23 @@ class TestSuccessfulTransaction:
         assert system.stored() == before
         assert system.record_names() == ()
 
-    def test_the_record_names_each_installed_package(self, system, watcher):
+    @pytest.mark.usefixtures("watcher")
+    def test_the_record_names_each_installed_package(self, system):
         record = transaction.pre(system.root, ["linux-image", "raspi-firmware", ""])
         stored = records.load(system.root, records.current_name(system.root))
         assert stored == record
         assert [package.name for package in stored.packages] == ["linux-image", "raspi-firmware"]
         assert stored.packages[0].sha256 == sha(b"linux-image")
 
-    def test_post_without_a_record_takes_over_nothing(self, system, watcher):
+    @pytest.mark.usefixtures("watcher")
+    def test_post_without_a_record_takes_over_nothing(self, system):
         before = system.stored()
         system.write_boot("kernel8.img", b"kernel v2")
         transaction.post(system.root)
         assert system.stored() == before
 
-    def test_a_missing_hash_file_stops_the_check(self, system, watcher):
+    @pytest.mark.usefixtures("watcher")
+    def test_a_missing_hash_file_stops_the_check(self, system):
         system.hash_file.unlink()
         with pytest.raises(LimError, match=r"boot-files\.sha256"):
             transaction.pre(system.root, ["linux-image"])
@@ -67,9 +70,8 @@ class TestFailedTransaction:
         assert system.stored() == before
         assert len(system.record_names()) == 1
 
-    def test_the_record_of_a_failed_transaction_survives_a_later_one(
-        self, system, watcher, fake_packages
-    ):
+    @pytest.mark.usefixtures("watcher")
+    def test_the_record_of_a_failed_transaction_survives_a_later_one(self, system, fake_packages):
         left = _fail_transaction(system, fake_packages, b"firmware v2")
         fake_packages.add("vim", {})
         transaction.pre(system.root, ["vim"])
@@ -118,9 +120,8 @@ class TestFailedTransaction:
         assert ("tamper", {"source": "pre-transaction", "paths": ["start4.elf"]}) in watcher
         assert system.stored() == before
 
-    def test_a_later_success_takes_over_only_its_own_packages_files(
-        self, system, watcher, fake_packages
-    ):
+    @pytest.mark.usefixtures("watcher")
+    def test_a_later_success_takes_over_only_its_own_packages_files(self, system, fake_packages):
         left = _fail_transaction(system, fake_packages, b"firmware v2")
         shipped = {"kernel8.img": b"kernel v2", "cmdline.txt": b"init=/bin/sh"}
         fake_packages.add("linux-image", shipped)

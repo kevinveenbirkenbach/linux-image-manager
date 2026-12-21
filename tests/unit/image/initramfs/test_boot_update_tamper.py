@@ -9,14 +9,20 @@ from lim.image.initramfs.update import backup
 from lim.image.initramfs.update import run as boot_update
 from lim.image.security import unlock
 from lim.image.security.tamper import records, transaction
-from lim.image.security.tamper import settings as tamper_settings
 from lim.image.security.tang import hashes
 from lim.image.security.tang.options import NO_TANG
 from lim.image.session import CHROOT_BINDS
 from tests.unit.image.initramfs.boot_update_image import make_options, recorded_image
-from tests.unit.image.tang.tamper.conftest import leave_failed_transaction, sha
+from tests.unit.image.tang.tamper.conftest import (
+    leave_failed_transaction,
+    sha,
+    tamper_found,
+    watch_image,
+)
 
 BOOT_DIR = Path("/boot/firmware")
+
+pytestmark = pytest.mark.usefixtures("fake_runner")
 
 
 class Image:
@@ -25,10 +31,7 @@ class Image:
         self.home = home
         self.root = self.session.root_mount_path
         self.boot = self.session.boot_mount_path
-        self.hash_file = tamper_settings.under(self.root, hashes.HASH_FILE)
-        settings = tamper_settings.under(self.root, tamper_settings.SETTINGS_FILE)
-        settings.parent.mkdir(parents=True, exist_ok=True)
-        settings.write_text(tamper_settings.render(tamper_settings.Settings(BOOT_DIR, "apt")))
+        self.hash_file = watch_image(self.root, BOOT_DIR)
         (self.boot / "config.txt").write_bytes(b"auto_initramfs=1\n")
         (self.boot / "kernel8.img").write_bytes(b"kernel v1")
         hashes.write(self.hash_file, hashes.hash_boot_dir(self.boot))
@@ -51,7 +54,7 @@ class Image:
 
 
 @pytest.fixture
-def image(tmp_path, home, fake_runner, monkeypatch):
+def image(tmp_path, home, monkeypatch):
     built = Image(tmp_path, home)
 
     def rebuild(_root):
@@ -78,9 +81,7 @@ def test_a_chroot_install_sees_the_accepted_hashes_already_written(image, monkey
     reports = []
 
     def install(_family, root, _packages):
-        stored = hashes.read(image.hash_file)
-        state = transaction.State(root, tamper_settings.load(root), stored, image.current())
-        reports.append(transaction.check(state, records.every(root)).tamper)
+        reports.append(tamper_found(root, hashes.read(image.hash_file), image.current()))
 
     monkeypatch.setattr(image.backend, "install_tor_packages", install)
     image.update("config.txt")

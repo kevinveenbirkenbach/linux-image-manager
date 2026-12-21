@@ -10,8 +10,6 @@ from lim.image.initramfs import transport
 from lim.image.initramfs.initramfs_tools import InitramfsToolsBackend
 from lim.image.initramfs.update import run as boot_update
 from lim.image.security import unlock
-from lim.image.security.tamper import records, transaction
-from lim.image.security.tamper import settings as tamper_settings
 from lim.image.security.tang import flow, hashes
 from lim.image.security.tang.options import NO_TANG, TangOptions
 from lim.image.session import ImageSession
@@ -21,7 +19,11 @@ from tests.unit.image.initramfs.boot_update_image import (
     make_options,
 )
 from tests.unit.image.tang.conftest import FakeLuks
-from tests.unit.image.tang.tamper.conftest import leave_failed_transaction
+from tests.unit.image.tang.tamper.conftest import (
+    leave_failed_transaction,
+    tamper_found,
+    watch_image,
+)
 
 URLS = ("http://192.168.7.9:7500", "http://10.8.0.1:7500")
 OLD_ADV = {"keys": [{"kty": "EC", "alg": "ES512", "x": "old"}]}
@@ -142,22 +144,17 @@ class TestTwoPhaseBind:
 @pytest.fixture
 def tor_tang(image, home, monkeypatch):
     root, boot = image.session.root_mount_path, image.session.boot_mount_path
-    settings = tamper_settings.under(root, tamper_settings.SETTINGS_FILE)
-    settings.parent.mkdir(parents=True, exist_ok=True)
-    settings.write_text(tamper_settings.render(tamper_settings.Settings(Path("/boot"), "apt")))
+    hash_file = watch_image(root, Path("/boot"))
     (boot / "cmdline.txt").write_text("root=/dev/mapper/x\n")
     (boot / "config.txt").write_text("auto_initramfs=1\n")
-    hash_file = tamper_settings.under(root, hashes.HASH_FILE)
     hashes.write(hash_file, hashes.hash_boot_dir(boot))
     unlock.save_record(home, os.getuid(), os.getgid(), "pi", {"target": KEPT_ONION, "key": "/k"})
     seen = []
 
     def tang_install(_family, _root, _names):
         stored = hashes.read(hash_file)
-        state = transaction.State(
-            root, tamper_settings.load(root), stored, hashes.hash_boot_dir(boot)
-        )
-        seen.append((transaction.check(state, records.every(root)).tamper, stored["cmdline.txt"]))
+        found = tamper_found(root, stored, hashes.hash_boot_dir(boot))
+        seen.append((found, stored["cmdline.txt"]))
 
     monkeypatch.setattr(flow, "install_packages", tang_install)
     monkeypatch.setattr(image.backend, "rebuild_initramfs", lambda _root: None)
