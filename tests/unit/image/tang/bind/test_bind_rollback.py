@@ -111,6 +111,13 @@ class TestTwoPhaseRemove:
         assert sorted(image.luks.slots) == [0]
         assert list(target.parent.iterdir()) == []
 
+    def test_a_failed_slot_removal_still_deletes_the_parked_target(self, removing):
+        image, target = removing
+        image.luks.failing.add("unbind")
+        with pytest.raises(LimError, match=r"keyslot\(s\) 1 of "):
+            image.update()
+        assert list(target.parent.iterdir()) == []
+
 
 class TestTwoPhaseBind:
     def test_a_failed_rebuild_removes_the_new_slot_and_keeps_the_old(self, image, monkeypatch):
@@ -198,6 +205,28 @@ class TestFailedKeyslotRemoval:
         assert record["unlock_command"] == image.backend.unlock_command()
         assert sorted(image.luks.slots) == [0, 1, 2]
         assert not image.options.transport_config.exists()
+
+    @pytest.mark.parametrize(
+        "case",
+        [
+            (boot_update.boot_files, "take_over", LimError("take over failed")),
+            (boot_update.backup, "restore_resolver", OSError("resolver failed")),
+        ],
+    )
+    def test_a_failed_finish_keeps_the_slot_in_the_one_error(self, tor_tang, monkeypatch, case):
+        image, _ = tor_tang
+        module, name, error = case
+        image.luks.failing.add("unbind")
+
+        def fail(*_args):
+            raise error
+
+        monkeypatch.setattr(module, name, fail)
+        with pytest.raises(LimError, match=r"keyslot\(s\) 1 of ") as excinfo:
+            _tor_and_tang(image)
+        assert str(error) in str(excinfo.value)
+        assert isinstance(excinfo.value.__cause__, LimError)
+        assert "keyslot(s) 1 of " in str(excinfo.value.__cause__)
 
 
 @pytest.fixture

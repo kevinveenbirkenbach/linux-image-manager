@@ -12,7 +12,7 @@ from lim.image.initramfs.update import run as boot_update
 from lim.image.plan import ImagePlan
 from lim.image.security import encryption
 from lim.image.security.tamper import settings as tamper_settings
-from lim.image.security.tang import binding, flow, hashes
+from lim.image.security.tang import binding, clevis, flow, hashes
 from lim.image.security.tang.options import NO_TANG, TangOptions
 from tests.unit.image.initramfs.boot_update_image import build_image, make_options
 
@@ -116,6 +116,19 @@ class TestForgetAndRemove:
             getattr(item, finish)()
         assert target.exists() is kept
         assert [path.name for path in target.parent.iterdir()] == (["unlock-target"] * kept)
+
+    def test_a_failed_parked_delete_names_only_the_parked_path(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(binding, "unbind", lambda *_args: None)
+        parked = tmp_path / "unlock-target.removed"
+        parked.mkdir()
+        slot = clevis.Binding(9876, frozenset(), frozenset())
+        staged = [binding.Pending(tmp_path, "d", [], [slot]), flow.ParkedTarget(parked, parked)]
+        change = flow.Change(InitramfsToolsBackend(), _where(tmp_path), NO_TANG, staged)
+        with pytest.raises(LimError) as excinfo:
+            change.commit(lambda: None)
+        assert str(parked) in str(excinfo.value)
+        assert "keyslot" not in str(excinfo.value)
+        assert isinstance(excinfo.value.__cause__, OSError)
 
     def test_apply_picks_bind_remove_or_the_duplicate_report(self, tmp_path, tang, steps):
         backend, where = InitramfsToolsBackend(), _where(tmp_path)

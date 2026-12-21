@@ -93,6 +93,24 @@ def _commit(staged: list[Undoable]) -> None:
         item.commit()
 
 
+def _commit_one(item: Undoable) -> LimError | OSError | None:
+    try:
+        item.commit()
+    except (LimError, OSError) as exc:
+        return exc
+    return None
+
+
+def _failure(item: ParkedTarget | binding.Pending, exc: LimError | OSError, device: str) -> str:
+    if isinstance(item, ParkedTarget):
+        return f"deleting the parked unlock target {item.parked} failed ({exc}); delete it by hand."
+    return (
+        f"removing the old Clevis keyslot(s) {clevis.slot_names(item.stale)} of {device} "
+        f"failed ({exc}); clevis luks list -d {device} shows which still unlock it; remove "
+        f"each with clevis luks unbind -d {device} -s <slot>."
+    )
+
+
 def bind(backend: InitramfsBackend, where: Target, tang: TangOptions) -> None:
     staged: list[Undoable] = []
     stage(backend, where, tang, staged)
@@ -151,23 +169,26 @@ class Change:
             self._abort(exc)
             raise
 
-    def commit(self) -> None:
+    def _settle(self) -> None:
+        failed = [(item, exc) for item in self.staged if (exc := _commit_one(item)) is not None]
+        if failed:
+            notes = " Also, ".join(_failure(item, exc, self.where.device) for item, exc in failed)
+            raise LimError(f"Boot side updated, but {notes}") from failed[0][1]
+
+    def commit(self, finish: Callable[[], None]) -> None:
+        failure = None
         try:
-            _commit(self.staged)
-        except (LimError, OSError) as exc:
-            device = self.where.device
-            stale = [
-                found
-                for item in self.staged
-                if isinstance(item, binding.Pending)
-                for found in item.stale
-            ]
-            raise LimError(
-                f"Boot side updated, but removing the old Clevis keyslot(s) "
-                f"{clevis.slot_names(stale)} of {device} failed ({exc}); clevis luks list -d "
-                f"{device} shows which still unlock it; remove each with clevis luks unbind -d "
-                f"{device} -s <slot>."
-            ) from exc
+            self._settle()
+        except LimError as exc:
+            failure = exc
+            raise
+        finally:
+            try:
+                finish()
+            except (LimError, OSError) as exc:
+                if failure is None:
+                    raise
+                raise LimError(f"{failure} Finishing the run failed too ({exc}).") from failure
 
 
 def forget(tang: TangOptions) -> None:
