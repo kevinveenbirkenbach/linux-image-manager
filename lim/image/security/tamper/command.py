@@ -1,12 +1,19 @@
 import hashlib
 import subprocess
 import tarfile
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 from typing import IO
 
 from lim.core.errors import LimError
 
 CHUNK_BYTES = 1 << 20
+IMAGE_ROOT = Path("/")
+
+
+def in_image(root: Path, argv: list[str]) -> list[str]:
+    if root == IMAGE_ROOT:
+        return argv
+    return ["chroot", str(root), *argv]
 
 
 def output(argv: list[str], stdin: bytes) -> bytes:

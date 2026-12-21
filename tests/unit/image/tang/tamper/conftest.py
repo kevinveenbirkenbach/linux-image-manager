@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 
+from lim.core.errors import LimError
 from lim.image.security.tamper import command, records, transaction
 from lim.image.security.tamper import settings as tamper_settings
 from lim.image.security.tamper.records import Package
@@ -15,6 +16,33 @@ BOOT_DIR = Path("/boot/firmware")
 
 def sha(data):
     return hashlib.sha256(data).hexdigest()
+
+
+def cached_package(root, relative, data):
+    path = root / relative.lstrip("/")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(data)
+    return Package("pkg", "1.0", relative, sha(data))
+
+
+class Commands(dict):
+    def __init__(self):
+        super().__init__()
+        self.seen = []
+
+    def output(self, argv, _stdin):
+        self.seen.append(argv)
+        answer = self[argv[2] if argv[0] == "chroot" else argv[0]]
+        if isinstance(answer, Exception):
+            raise answer
+        return answer(argv) if callable(answer) else answer
+
+
+@pytest.fixture
+def commands(monkeypatch):
+    fake = Commands()
+    monkeypatch.setattr(command, "output", fake.output)
+    return fake
 
 
 class FakePackages:
@@ -109,3 +137,19 @@ def watcher(system, monkeypatch):
 
     monkeypatch.setattr(command, "output", output)
     return sent
+
+
+@pytest.fixture(params=["missing", "unreachable"])
+def lost_watcher(request, system, monkeypatch):
+    if request.param == "missing":
+        return SENDER.name
+    sender = tamper_settings.under(system.root, SENDER)
+    sender.parent.mkdir(parents=True, exist_ok=True)
+    sender.touch(mode=0o755)
+    detail = "watcher host unreachable"
+
+    def output(argv, _stdin):
+        raise LimError(f"{argv[0]} exited with 1: {detail}")
+
+    monkeypatch.setattr(command, "output", output)
+    return detail

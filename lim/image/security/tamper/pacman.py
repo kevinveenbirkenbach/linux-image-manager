@@ -11,14 +11,15 @@ from lim.image.security.tang.hashes import sha256_file
 PRINT_FORMAT = "%n\t%v\t%f"
 
 
-def _cache_dirs() -> tuple[Path, ...]:
-    text = command.output(["pacman-conf", "CacheDir"], b"").decode()
+def _cache_dirs(root: Path) -> tuple[Path, ...]:
+    text = command.output(command.in_image(root, ["pacman-conf", "CacheDir"]), b"").decode()
     return tuple(Path(line.strip()) for line in text.splitlines() if line.strip())
 
 
-def _resolve(name: str) -> tuple[str, str, str] | None:
+def _resolve(root: Path, name: str) -> tuple[str, str, str] | None:
+    argv = command.in_image(root, ["pacman", "-Sddp", "--print-format", PRINT_FORMAT, name])
     try:
-        text = command.output(["pacman", "-Sddp", "--print-format", PRINT_FORMAT, name], b"")
+        text = command.output(argv, b"")
     except LimError as exc:
         print(f"lim: {name} is in no sync database, so it is not recorded: {exc}", file=sys.stderr)
         return None
@@ -43,8 +44,8 @@ def _package(
 
 
 def targets(root: Path, lines: list[str]) -> tuple[Package, ...]:
-    caches = _cache_dirs()
-    resolved = (_resolve(line.strip()) for line in lines if line.strip())
+    caches = _cache_dirs(root)
+    resolved = (_resolve(root, line.strip()) for line in lines if line.strip())
     found = (_package(root, entry, caches) for entry in resolved if entry is not None)
     return tuple(package for package in found if package is not None)
 
@@ -55,7 +56,8 @@ def _verified(root: Path, package: Package) -> bool:
         print(f"lim: {package.archive} no longer has its recorded sha256.", file=sys.stderr)
         return False
     signature = archive.with_name(archive.name + ".sig")
-    if not signature.is_file() or not command.succeeds(["pacman-key", "--verify", str(signature)]):
+    verify = command.in_image(root, ["pacman-key", "--verify", f"{package.archive}.sig"])
+    if not signature.is_file() or not command.succeeds(verify):
         print(f"lim: {package.archive} fails pacman-key --verify.", file=sys.stderr)
         return False
     return True
@@ -70,5 +72,5 @@ def interrupted(_root: Path) -> bool:
 
 
 def shipped(root: Path, package: Package, boot_dir: Path) -> set[tuple[str, str]]:
-    archive = under(root, Path(package.archive))
-    return command.boot_files(["bsdtar", "-cf", "-", f"@{archive}"], PurePosixPath(boot_dir))
+    argv = command.in_image(root, ["bsdtar", "-cf", "-", f"@{package.archive}"])
+    return command.boot_files(argv, PurePosixPath(boot_dir))

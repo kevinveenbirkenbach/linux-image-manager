@@ -56,13 +56,22 @@ def check(state: State, pending: tuple[records.Record, ...]) -> verdict.Verdict:
     return verdict.classify(difference, state.current, shipped)
 
 
-def report(state: State, found: verdict.Verdict, payload: dict) -> None:
+def deliver(root: Path, kind: str, payload: dict, tolerated: tuple[str, ...]) -> None:
+    try:
+        watcher.send(root, kind, payload)
+    except LimError as exc:
+        if kind not in tolerated:
+            raise
+        log(f"warning: the watcher did not take the {kind} report, so it is lost: {exc}")
+
+
+def report(state: State, found: verdict.Verdict, payload: dict, tolerated: tuple[str, ...]) -> None:
     for path in found.explained:
         log(f"{path} equals the file of a verified package: partial package change taken over.")
     for kind, paths in (("tamper", found.tamper), ("failed-update", found.failed_update)):
         if paths:
             log(f"{kind} report for {', '.join(paths)}.")
-            watcher.send(state.root, kind, {**payload, "paths": list(paths)})
+            deliver(state.root, kind, {**payload, "paths": list(paths)}, tolerated)
 
 
 def take_over(state: State, hashes_now: dict[str, str]) -> None:
@@ -78,7 +87,7 @@ def take_over_explained(state: State, found: verdict.Verdict) -> None:
 def pre(root: Path, lines: list[str]) -> records.Record:
     state = load_state(root)
     found = check(state, records.every(root))
-    report(state, found, {"source": "pre-transaction"})
+    report(state, found, {"source": "pre-transaction"}, ("failed-update",))
     packages = ADAPTERS[state.settings.package_manager].targets(root, lines)
     record = records.create(root, packages, takes_over=not found.tamper)
     take_over_explained(state, found)
@@ -93,7 +102,7 @@ def boot(root: Path) -> None:
     except LimError as exc:
         digest, problem = None, exc
     payload = {"source": "boot", "transport_config_sha256": digest}
-    report(state, found, payload)
+    report(state, found, payload, ())
     take_over_explained(state, found)
     if not (found.tamper or found.failed_update):
         log("boot files match their stored hashes; confirm report.")

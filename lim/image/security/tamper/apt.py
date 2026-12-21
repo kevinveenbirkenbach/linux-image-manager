@@ -16,7 +16,8 @@ SETTLED = {("ok", "installed"), ("ok", "config-files"), ("ok", "not-installed")}
 
 def _package(root: Path, line: str) -> Package:
     archive = under(root, Path(line))
-    text = command.output(["dpkg-deb", "--show", f"--showformat={SHOW_FORMAT}", str(archive)], b"")
+    argv = command.in_image(root, ["dpkg-deb", "--show", f"--showformat={SHOW_FORMAT}", line])
+    text = command.output(argv, b"")
     fields = text.decode().strip().split("\t")
     if len(fields) != len(("name", "version")):
         raise LimError(f"dpkg-deb printed {text!r} for {line}; expected name and version.")
@@ -54,12 +55,12 @@ def verifier(root: Path) -> Callable[[Package], bool]:
 
 
 def interrupted(root: Path) -> bool:
-    admin = under(root, DPKG_ADMIN_DIR)
-    argv = ["dpkg-query", f"--admindir={admin}", "-W", f"--showformat={STATE_FORMAT}"]
+    query = ["dpkg-query", f"--admindir={DPKG_ADMIN_DIR}", "-W", f"--showformat={STATE_FORMAT}"]
+    argv = command.in_image(root, query)
     states = {tuple(line.split("\t")) for line in command.output(argv, b"").decode().splitlines()}
     return not states <= SETTLED
 
 
 def shipped(root: Path, package: Package, boot_dir: Path) -> set[tuple[str, str]]:
-    archive = under(root, Path(package.archive))
-    return command.boot_files(["dpkg-deb", "--fsys-tarfile", str(archive)], PurePosixPath(boot_dir))
+    argv = command.in_image(root, ["dpkg-deb", "--fsys-tarfile", package.archive])
+    return command.boot_files(argv, PurePosixPath(boot_dir))

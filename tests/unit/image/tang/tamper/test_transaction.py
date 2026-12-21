@@ -42,12 +42,6 @@ class TestSuccessfulTransaction:
         assert [package.name for package in stored.packages] == ["linux-image", "raspi-firmware"]
         assert stored.packages[0].sha256 == sha(b"linux-image")
 
-    def test_a_missing_watcher_sender_fails_before_any_record(self, system):
-        system.write_boot("kernel8.img", b"evil kernel")
-        with pytest.raises(LimError, match="watcher-send"):
-            transaction.pre(system.root, ["linux-image"])
-        assert system.record_names() == ()
-
     def test_post_without_a_record_takes_over_nothing(self, system, watcher):
         before = system.stored()
         system.write_boot("kernel8.img", b"kernel v2")
@@ -142,3 +136,25 @@ class TestFailedTransaction:
         assert stored["overlays/disable-bt.dtbo"] == sha(b"dtbo v1")
         assert stored["initramfs8"] == sha(b"initramfs v1")
         assert system.record_names() == left
+
+
+class TestLostWatcher:
+    def test_a_lost_report_without_tamper_warns_and_lets_the_transaction_run(
+        self, system, fake_packages, lost_watcher, capsys
+    ):
+        left = _fail_transaction(system, fake_packages, b"firmware v2")
+        fake_packages.add("vim", {})
+        record = transaction.pre(system.root, ["vim"])
+        assert record.takes_over
+        assert len(system.record_names()) == len(left) + 1
+        assert system.stored()["start4.elf"] == sha(b"firmware v2")
+        assert lost_watcher in capsys.readouterr().err
+
+    @pytest.mark.usefixtures("fake_packages")
+    def test_a_lost_tamper_report_aborts_before_any_record(self, system, lost_watcher):
+        system.write_boot("kernel8.img", b"evil kernel")
+        before = system.stored()
+        with pytest.raises(LimError, match=lost_watcher):
+            transaction.pre(system.root, ["linux-image"])
+        assert system.record_names() == ()
+        assert system.stored() == before
