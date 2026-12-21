@@ -61,6 +61,18 @@ class TestSuccessfulTransaction:
 
 
 class TestFailedTransaction:
+    @pytest.mark.usefixtures("watcher")
+    def test_post_after_a_failed_package_run_takes_over_nothing_and_keeps_the_record(
+        self, system, fake_packages
+    ):
+        before = system.stored()
+        transaction.pre(system.root, ["linux-image"])
+        system.write_boot("initramfs8", b"initramfs half written")
+        fake_packages.failed = True
+        transaction.post(system.root)
+        assert system.stored() == before
+        assert len(system.record_names()) == 1
+
     def test_the_record_of_a_failed_transaction_survives_a_later_one(
         self, system, watcher, fake_packages
     ):

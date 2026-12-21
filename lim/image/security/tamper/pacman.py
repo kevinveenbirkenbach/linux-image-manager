@@ -65,6 +65,10 @@ def verifier(root: Path) -> Callable[[Package], bool]:
     return lambda package: _verified(root, package)
 
 
+def interrupted(_root: Path) -> bool:
+    return False
+
+
 def shipped(root: Path, package: Package, boot_dir: Path) -> set[tuple[str, str]]:
     archive = under(root, Path(package.archive))
     return command.boot_files(["bsdtar", "-cf", "-", f"@{archive}"], PurePosixPath(boot_dir))

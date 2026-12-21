@@ -147,6 +147,24 @@ def test_explained_pending_records_are_deleted_after_the_takeover(image, monkeyp
     assert image.stored()["start4.elf"] == sha(b"firmware v2")
 
 
+def test_an_initrd_the_rebuild_leaves_alone_is_never_taken_over(image, monkeypatch):
+    _fail_transaction(image, monkeypatch)
+    (image.boot / "initrd.img-stale").write_bytes(b"initrd the rebuild never writes")
+    before, left = image.stored(), records.names(image.root)
+    with pytest.raises(LimError, match=r"initrd\.img-stale"):
+        image.update()
+    assert image.stored() == before
+    assert records.names(image.root) == left
+
+
+def test_an_accepted_stale_initrd_is_taken_over(image, monkeypatch):
+    _fail_transaction(image, monkeypatch)
+    (image.boot / "initrd.img-stale").write_bytes(b"initrd the operator keeps")
+    image.update("initrd.img-stale")
+    assert image.stored() == image.current()
+    assert records.names(image.root) == ()
+
+
 def test_a_stopped_refresh_keeps_the_pending_records(image, monkeypatch):
     _fail_transaction(image, monkeypatch)
     (image.boot / "cmdline.txt").write_bytes(b"init=/bin/sh\n")

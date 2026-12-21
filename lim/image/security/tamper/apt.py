@@ -9,6 +9,9 @@ from lim.image.security.tamper.settings import under
 from lim.image.security.tang.hashes import sha256_file
 
 SHOW_FORMAT = "${Package}\t${Version}\n"
+DPKG_ADMIN_DIR = Path("/var/lib/dpkg")
+STATE_FORMAT = "${db:Status-Eflag}\t${db:Status-Status}\n"
+SETTLED = {("ok", "installed"), ("ok", "config-files"), ("ok", "not-installed")}
 
 
 def _package(root: Path, line: str) -> Package:
@@ -48,6 +51,13 @@ def verifier(root: Path) -> Callable[[Package], bool]:
         return _verified(root, package, signed[0])
 
     return verify
+
+
+def interrupted(root: Path) -> bool:
+    admin = under(root, DPKG_ADMIN_DIR)
+    argv = ["dpkg-query", f"--admindir={admin}", "-W", f"--showformat={STATE_FORMAT}"]
+    states = {tuple(line.split("\t")) for line in command.output(argv, b"").decode().splitlines()}
+    return not states <= SETTLED
 
 
 def shipped(root: Path, package: Package, boot_dir: Path) -> set[tuple[str, str]]:

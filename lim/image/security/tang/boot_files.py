@@ -15,9 +15,10 @@ RECORD_KEY = "accepted_boot_files"
 class Refresh:
     pending: tuple[records.Record, ...]
     accepted: tuple[dict, ...]
+    failed_update: tuple[tuple[str, str | None], ...]
 
 
-NO_CHECK = Refresh((), ())
+NO_CHECK = Refresh((), (), ())
 
 
 def _hash_file(root: Path) -> Path:
@@ -82,7 +83,10 @@ def check(root: Path, boot_mount: Path, boot_files: tuple[Path, ...]) -> Refresh
             "Name a hand edit with --accept-boot-file PATH."
         )
     _log(found, accepted)
-    return Refresh(pending, accepted)
+    left = tuple(
+        (path, state.current.get(path)) for path in found.failed_update if path not in names
+    )
+    return Refresh(pending, accepted, left)
 
 
 def refuse_unrecorded(
@@ -106,10 +110,24 @@ def note(selected: tuple[str, dict] | None, refresh: Refresh) -> tuple[str, dict
     return name, {**record, RECORD_KEY: list(refresh.accepted)}
 
 
+def _refuse_stale(refresh: Refresh, now: dict[str, str]) -> None:
+    stale = [
+        path for path, left in refresh.failed_update if left is not None and now.get(path) == left
+    ]
+    if stale:
+        raise LimError(
+            f"Tamper report: the boot files {', '.join(stale)} were left by a failed package "
+            "transaction and the initramfs rebuild did not rewrite them; no hash is taken over. "
+            "Remove them or name them with --accept-boot-file PATH."
+        )
+
+
 def take_over(root: Path, boot_mount: Path, refresh: Refresh) -> None:
     if not under(root, tamper_settings.SETTINGS_FILE).is_file():
         return
-    hashes.write(_hash_file(root), hashes.hash_boot_dir(boot_mount))
+    now = hashes.hash_boot_dir(boot_mount)
+    _refuse_stale(refresh, now)
+    hashes.write(_hash_file(root), now)
     current = records.current_name(root)
     for record in refresh.pending:
         if record.name == current:

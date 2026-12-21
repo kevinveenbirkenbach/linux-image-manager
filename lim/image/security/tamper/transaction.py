@@ -107,6 +107,9 @@ def post(root: Path) -> None:
     if name is None:
         log("no pending record names this transaction; no boot file hash is taken over.")
         return
+    if ADAPTERS[tamper_settings.load(root).package_manager].interrupted(root):
+        log(f"the package run failed; {name} stays behind and no boot file hash is taken over.")
+        return
     record = records.load(root, name)
     if record.takes_over:
         state = load_state(root)

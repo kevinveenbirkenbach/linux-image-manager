@@ -102,6 +102,27 @@ class TestApt:
         assert apt.shipped(tmp_path, package, BOOT) == {("start4.elf", sha(b"fw"))}
         assert archives == [tmp_path / "var/cache/apt/archives/fw.deb"]
 
+    @pytest.mark.parametrize(
+        ("states", "interrupted"),
+        [
+            (b"ok\tinstalled\nok\tconfig-files\n", False),
+            (b"ok\tinstalled\nok\thalf-configured\n", True),
+            (b"ok\tinstalled\nok\tunpacked\n", True),
+            (b"ok\tinstalled\nok\ttriggers-pending\n", True),
+            (b"reinstreq\tinstalled\n", True),
+        ],
+    )
+    def test_a_package_dpkg_left_unsettled_marks_the_run_interrupted(
+        self, tmp_path, commands, states, interrupted
+    ):
+        commands["dpkg-query"] = states
+        assert apt.interrupted(tmp_path) is interrupted
+
+    def test_a_failing_dpkg_query_is_no_settled_run(self, tmp_path, commands):
+        commands["dpkg-query"] = LimError("dpkg-query exited with 2")
+        with pytest.raises(LimError):
+            apt.interrupted(tmp_path)
+
 
 class TestPacman:
     def test_targets_resolve_through_the_sync_db_and_skip_unknown_names(self, tmp_path, commands):
