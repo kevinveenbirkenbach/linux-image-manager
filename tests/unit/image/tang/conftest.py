@@ -15,7 +15,7 @@ WG_TEXT = (
     "\n"
     "[Peer]\n"
     "PublicKey = BBBB\n"
-    "Endpoint = vpn.example.org:51820\n"
+    "Endpoint = 203.0.113.5:51820\n"
     "AllowedIPs = 10.8.0.1/32, 10.20.0.0/24  # tang and its site\n"
 )
 ONION = "abcdefghijklmnop.onion"

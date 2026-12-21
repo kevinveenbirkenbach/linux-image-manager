@@ -118,6 +118,23 @@ class TestWireguard:
         )
         assert routes.read_text().split() == ["10.8.0.0/24"]
 
+    def test_a_second_tunnel_setup_over_existing_routes_succeeds(self, tmp_path):
+        lim_dir, routes = tmp_path / "etc", tmp_path / "routes"
+        lim_dir.mkdir()
+        (lim_dir / "wg0.conf").write_text(
+            "[Interface]\nAddress = 10.8.0.2/24\n[Peer]\nAllowedIPs = 10.9.0.0/24, 192.0.2.7/32\n"
+        )
+        library = transport.TANG_SOURCE_DIR / "transport.sh"
+        command = [shutil.which("sh"), str(WG_UP_RUNNER), str(library), str(lim_dir), str(tmp_path)]
+        env = {
+            **os.environ,
+            "PATH": f"{FAKE_TOOLS}:{os.environ['PATH']}",
+            "FAKE_IP_ROUTES": str(routes),
+        }
+        subprocess.run(command, check=True, capture_output=True, env=env)
+        subprocess.run(command, check=True, capture_output=True, env=env)
+        assert routes.read_text().split() == ["10.9.0.0/24", "192.0.2.7/32"]
+
     def test_interface_config_is_staged_privately(
         self, tmp_path, backend, wireguard_config, install
     ):

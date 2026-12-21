@@ -74,15 +74,24 @@ def allowed_networks(wg_quick_text: str) -> list:
     ]
 
 
+def _literal_endpoint(endpoint: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address:
+    host, _, port = endpoint.rpartition(":")
+    bracketed = host.startswith("[") and host.endswith("]")
+    try:
+        address = ipaddress.ip_address(host[1:-1] if bracketed else host)
+        valid = port.isdigit() and bracketed == isinstance(address, ipaddress.IPv6Address)
+    except ValueError:
+        valid = False
+    if not valid:
+        raise LimError(
+            f"WireGuard Endpoint {endpoint} is not a literal IP address with a port; "
+            "give the literal IP address (IPv6 as [address]:port), not a hostname."
+        )
+    return address
+
+
 def _endpoint_addresses(wg_quick_text: str) -> list:
-    addresses = []
-    for endpoint in _peer_values(wg_quick_text, "endpoint"):
-        host = endpoint.rpartition(":")[0].strip("[]")
-        try:
-            addresses.append(ipaddress.ip_address(host))
-        except ValueError:
-            continue
-    return addresses
+    return [_literal_endpoint(item) for item in _peer_values(wg_quick_text, "endpoint")]
 
 
 def _check_routes_stay_off_the_uplink(networks: list, kept: list) -> None:

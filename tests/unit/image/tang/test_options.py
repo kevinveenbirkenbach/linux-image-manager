@@ -54,9 +54,10 @@ def test_wireguard_url_inside_a_wider_allowed_network_passes(bind, wireguard_con
 @pytest.mark.parametrize(
     ("endpoint", "allowed"),
     [
-        ("vpn.example.org:51820", "0.0.0.0/0"),
+        ("203.0.113.5:51820", "0.0.0.0/0"),
         ("203.0.113.5:51820", "10.8.0.1/32, 203.0.113.0/24"),
-        ("vpn.example.org:51820", "10.8.0.1/32, 192.168.7.0/24"),
+        ("[2001:db8::5]:51820", "10.8.0.1/32, 2001:db8::/32"),
+        ("203.0.113.5:51820", "10.8.0.1/32, 192.168.7.0/24"),
     ],
 )
 def test_wireguard_allowed_ips_over_the_uplink_are_refused(
@@ -69,6 +70,32 @@ def test_wireguard_allowed_ips_over_the_uplink_are_refused(
     options = bind(wireguard_config, url="http://10.8.0.1:7500")
     with pytest.raises(LimError, match="into the tunnel"):
         validate.validate(options, "boot-update")
+
+
+def _with_endpoint(wireguard_config, endpoint):
+    wireguard_config["wireguard"]["config"] = (
+        f"[Interface]\nAddress = 10.8.0.2/32\n[Peer]\nEndpoint = {endpoint}\n"
+        "AllowedIPs = 10.8.0.1/32\n"
+    )
+
+
+@pytest.mark.parametrize(
+    "endpoint",
+    ["vpn.example.org:51820", "203.0.113.5", "2001:db8::5:51820", "[2001:db8::5]"],
+)
+def test_wireguard_endpoint_that_is_not_a_literal_ip_with_port_is_refused(
+    bind, wireguard_config, endpoint
+):
+    _with_endpoint(wireguard_config, endpoint)
+    with pytest.raises(LimError, match="literal IP") as caught:
+        validate.validate(bind(wireguard_config), "boot-update")
+    assert endpoint in str(caught.value)
+
+
+@pytest.mark.parametrize("endpoint", ["203.0.113.5:51820", "[2001:db8::5]:51820"])
+def test_wireguard_literal_endpoint_is_accepted(bind, wireguard_config, endpoint):
+    _with_endpoint(wireguard_config, endpoint)
+    validate.validate(bind(wireguard_config), "boot-update")
 
 
 def test_wireguard_hostname_url_is_refused(bind, wireguard_config):

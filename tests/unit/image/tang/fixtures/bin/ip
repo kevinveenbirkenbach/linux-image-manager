@@ -13,4 +13,6 @@ elif args[:2] == ["route", "add"]:
     if args[2] in routes:
         sys.exit("RTNETLINK answers: File exists")
     routes.append(args[2])
+elif args[:2] == ["route", "replace"] and args[2] not in routes:
+    routes.append(args[2])
 state.write_text(" ".join(routes))

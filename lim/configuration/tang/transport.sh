@@ -34,7 +34,7 @@ lim_wg_up() {
     done
     ip link set "$LIM_WG_INTERFACE" up || return 1
     for network in $(lim_wg_allowed_ips); do
-        ip route add "$network" dev "$LIM_WG_INTERFACE" || return 1
+        ip route replace "$network" dev "$LIM_WG_INTERFACE" || return 1
     done
 }
 
