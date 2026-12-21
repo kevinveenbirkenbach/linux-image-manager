@@ -17,6 +17,33 @@ def sha(data):
     return hashlib.sha256(data).hexdigest()
 
 
+def cached_package(root, relative, data):
+    path = root / relative.lstrip("/")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(data)
+    return Package("pkg", "1.0", relative, sha(data))
+
+
+class Commands(dict):
+    def __init__(self):
+        super().__init__()
+        self.seen = []
+
+    def output(self, argv, _stdin):
+        self.seen.append(argv)
+        answer = self[argv[2] if argv[0] == "chroot" else argv[0]]
+        if isinstance(answer, Exception):
+            raise answer
+        return answer(argv) if callable(answer) else answer
+
+
+@pytest.fixture
+def commands(monkeypatch):
+    fake = Commands()
+    monkeypatch.setattr(command, "output", fake.output)
+    return fake
+
+
 class FakePackages:
     def __init__(self):
         self.archives = {}

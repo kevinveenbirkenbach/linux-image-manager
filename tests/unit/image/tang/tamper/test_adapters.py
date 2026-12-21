@@ -7,7 +7,7 @@ import pytest
 from lim.core.errors import LimError
 from lim.image.security.tamper import apt, aptchain, command, pacman
 from lim.image.security.tamper.records import Package
-from tests.unit.image.tang.tamper.conftest import sha
+from tests.unit.image.tang.tamper.conftest import cached_package, sha
 
 BOOT = Path("/boot/firmware")
 
@@ -22,28 +22,6 @@ def _tar(path, members):
         directory.type = tarfile.DIRTYPE
         archive.addfile(directory)
     return path
-
-
-def _archive(root, relative, data):
-    path = root / relative.lstrip("/")
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(data)
-    return Package("pkg", "1.0", relative, sha(data))
-
-
-@pytest.fixture
-def commands(monkeypatch):
-    answers, seen = {}, []
-
-    def output(argv, _stdin):
-        seen.append(argv)
-        answer = answers[argv[0]]
-        if isinstance(answer, Exception):
-            raise answer
-        return answer(argv) if callable(answer) else answer
-
-    monkeypatch.setattr(command, "output", output)
-    return answers
 
 
 def test_boot_files_hashes_only_regular_files_under_the_boot_dir(tmp_path):
@@ -62,7 +40,7 @@ def test_boot_files_fails_when_the_archive_tool_fails(tmp_path):
 
 class TestApt:
     def test_targets_record_name_version_and_archive_sha256(self, tmp_path, commands):
-        _archive(tmp_path, "/var/cache/apt/archives/fw.deb", b"deb bytes")
+        cached_package(tmp_path, "/var/cache/apt/archives/fw.deb", b"deb bytes")
         commands["dpkg-deb"] = b"raspi-firmware\t1:1.2024\n"
         found = apt.targets(tmp_path, ["/var/cache/apt/archives/fw.deb\n", "**REMOVE**"])
         assert found == (
@@ -72,14 +50,14 @@ class TestApt:
         )
 
     def test_a_package_in_a_signed_index_passes(self, tmp_path, monkeypatch):
-        package = _archive(tmp_path, "/var/cache/apt/archives/fw.deb", b"deb bytes")
+        package = cached_package(tmp_path, "/var/cache/apt/archives/fw.deb", b"deb bytes")
         signed = {(package.name, package.version, package.sha256)}
         monkeypatch.setattr(aptchain, "signed_packages", lambda _root: signed)
         assert apt.verifier(tmp_path)(package)
 
     @pytest.mark.parametrize("swap", ["archive", "index"])
     def test_a_changed_archive_or_an_unsigned_package_is_refused(self, tmp_path, monkeypatch, swap):
-        package = _archive(tmp_path, "/var/cache/apt/archives/fw.deb", b"deb bytes")
+        package = cached_package(tmp_path, "/var/cache/apt/archives/fw.deb", b"deb bytes")
         signed = {(package.name, package.version, package.sha256)}
         if swap == "archive":
             (tmp_path / "var/cache/apt/archives/fw.deb").write_bytes(b"other bytes")
@@ -88,19 +66,22 @@ class TestApt:
         monkeypatch.setattr(aptchain, "signed_packages", lambda _root: signed)
         assert not apt.verifier(tmp_path)(package)
 
-    def test_shipped_reads_the_data_tar_of_the_archive(self, tmp_path, monkeypatch):
-        package = _archive(tmp_path, "/var/cache/apt/archives/fw.deb", b"deb bytes")
+    def test_shipped_reads_the_data_tar_of_the_archive_inside_the_image(
+        self, tmp_path, monkeypatch
+    ):
+        package = cached_package(tmp_path, "/var/cache/apt/archives/fw.deb", b"deb bytes")
         data = _tar(tmp_path / "data.tar", {"./boot/firmware/start4.elf": b"fw"})
-        archives = []
+        calls = []
         real_boot_files = command.boot_files
 
         def boot_files(argv, boot_dir):
-            archives.append(Path(argv[-1]))
+            calls.append(argv)
             return real_boot_files(["cat", str(data)], boot_dir)
 
         monkeypatch.setattr(command, "boot_files", boot_files)
         assert apt.shipped(tmp_path, package, BOOT) == {("start4.elf", sha(b"fw"))}
-        assert archives == [tmp_path / "var/cache/apt/archives/fw.deb"]
+        assert [argv[:3] for argv in calls] == [["chroot", str(tmp_path), "dpkg-deb"]]
+        assert [argv[-1] for argv in calls] == [package.archive]
 
     @pytest.mark.parametrize(
         ("states", "interrupted"),
@@ -126,7 +107,9 @@ class TestApt:
 
 class TestPacman:
     def test_targets_resolve_through_the_sync_db_and_skip_unknown_names(self, tmp_path, commands):
-        cached = _archive(tmp_path, "/var/cache/pacman/pkg/linux-6.6-1-aarch64.pkg.tar.zst", b"k")
+        cached = cached_package(
+            tmp_path, "/var/cache/pacman/pkg/linux-6.6-1-aarch64.pkg.tar.zst", b"k"
+        )
         commands["pacman-conf"] = b"/srv/missing/\n/var/cache/pacman/pkg/\n"
 
         def resolve(argv):
@@ -139,7 +122,9 @@ class TestPacman:
         assert found == (Package("linux", "6.6-1", cached.archive, cached.sha256),)
 
     def test_a_target_resolves_to_its_own_line_among_dependencies(self, tmp_path, commands):
-        cached = _archive(tmp_path, "/var/cache/pacman/pkg/linux-6.6-1-aarch64.pkg.tar.zst", b"k")
+        cached = cached_package(
+            tmp_path, "/var/cache/pacman/pkg/linux-6.6-1-aarch64.pkg.tar.zst", b"k"
+        )
         commands["pacman-conf"] = b"/var/cache/pacman/pkg/\n"
         commands["pacman"] = (
             b"kmod\t33-1\tkmod-33-1-aarch64.pkg.tar.zst\n"
@@ -155,23 +140,23 @@ class TestPacman:
 
     @pytest.mark.parametrize(("signature", "good"), [(True, True), (True, False), (False, True)])
     def test_the_detached_signature_must_verify(self, tmp_path, monkeypatch, signature, good):
-        package = _archive(tmp_path, "/var/cache/pacman/pkg/linux.pkg.tar.zst", b"k")
+        package = cached_package(tmp_path, "/var/cache/pacman/pkg/linux.pkg.tar.zst", b"k")
         if signature:
-            _archive(tmp_path, "/var/cache/pacman/pkg/linux.pkg.tar.zst.sig", b"sig")
+            cached_package(tmp_path, "/var/cache/pacman/pkg/linux.pkg.tar.zst.sig", b"sig")
         checked = []
 
         def succeeds(argv):
-            checked.append(Path(argv[-1]))
+            checked.append(argv)
             return good
 
         monkeypatch.setattr(command, "succeeds", succeeds)
         assert pacman.verifier(tmp_path)(package) is (signature and good)
-        sig = tmp_path / "var/cache/pacman/pkg/linux.pkg.tar.zst.sig"
-        assert checked == ([sig] if signature else [])
+        expected = [["chroot", str(tmp_path), "pacman-key", "--verify", f"{package.archive}.sig"]]
+        assert checked == (expected if signature else [])
 
     def test_a_changed_archive_is_refused_before_the_signature_check(self, tmp_path, monkeypatch):
-        package = _archive(tmp_path, "/var/cache/pacman/pkg/linux.pkg.tar.zst", b"k")
-        _archive(tmp_path, "/var/cache/pacman/pkg/linux.pkg.tar.zst.sig", b"sig")
+        package = cached_package(tmp_path, "/var/cache/pacman/pkg/linux.pkg.tar.zst", b"k")
+        cached_package(tmp_path, "/var/cache/pacman/pkg/linux.pkg.tar.zst.sig", b"sig")
         (tmp_path / "var/cache/pacman/pkg/linux.pkg.tar.zst").write_bytes(b"evil")
         monkeypatch.setattr(command, "succeeds", lambda _argv: True)
         assert not pacman.verifier(tmp_path)(package)

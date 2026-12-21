@@ -174,10 +174,10 @@ def update_image(
     tor = refreshes_tor(options, backend, root)
     boot_files.refuse_unrecorded(options.accept_boot_files, selected, tor=tor)
     tang_flow.preflight(session.root_partition_path, tang)
+    session.mount_chroot_binds()
     refresh = boot_files.check(root, session.boot_mount_path, options.accept_boot_files)
     parent = backup.offline_parent(system.real_home(), unlock.record_name(hostname))
     prepared = prepare(options, session, backend, parent)
-    session.mount_chroot_binds()
     session.copy_resolv_conf()
     onion = backup.with_rollback(
         prepared,

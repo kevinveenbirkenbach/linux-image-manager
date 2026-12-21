@@ -13,6 +13,7 @@ from lim.image.security.tamper import settings as tamper_settings
 from lim.image.security.tamper.records import Package
 from lim.image.security.tang import hashes
 from lim.image.security.tang.options import NO_TANG
+from lim.image.session import CHROOT_BINDS
 from tests.unit.image.initramfs.boot_update_image import make_options, recorded_image
 from tests.unit.image.tang.tamper.conftest import FakePackages, sha
 
@@ -145,6 +146,25 @@ def test_explained_pending_records_are_deleted_after_the_takeover(image, monkeyp
     assert records.current_name(image.root) is None
     assert image.stored() == image.current()
     assert image.stored()["start4.elf"] == sha(b"firmware v2")
+
+
+def test_the_chroot_binds_are_mounted_before_the_adapter_reads_the_image(
+    image, fake_runner, monkeypatch
+):
+    _fail_transaction(image, monkeypatch)
+    adapter = transaction.ADAPTERS["apt"]
+    real_verifier = adapter.verifier
+    mounted = []
+
+    def verifier(root):
+        mounted.append({argv[-1] for argv in fake_runner.find("mount", "--bind")})
+        return real_verifier(root)
+
+    monkeypatch.setattr(adapter, "verifier", verifier)
+    image.update()
+    binds = {f"{image.root}/{name}" for name in CHROOT_BINDS}
+    assert len(mounted) == 1
+    assert binds <= mounted[0]
 
 
 def test_an_initrd_the_rebuild_leaves_alone_is_never_taken_over(image, monkeypatch):
