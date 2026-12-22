@@ -117,7 +117,7 @@ def update_running_system(
     run.refuse_unsafe(options, backend, root)
     sshd = sshd_unit() if options.rotate_system_host_keys else None
     refresh = boot_files.check(root, target.boot_mount_path, ())
-    prepared = run.prepare(options, target, backend, backup_parent)
+    prepared = run.prepare(options, target, backend, backup_parent, ())
 
     def steps() -> str:
         onion = _apply_and_guard(options, target, backend, prepared, refresh)

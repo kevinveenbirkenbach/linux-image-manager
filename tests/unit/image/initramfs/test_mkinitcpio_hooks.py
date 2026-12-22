@@ -80,7 +80,7 @@ def test_drop_ins_follow_gnu_version_order(tmp_path):
     backend = MkinitcpioBackend()
 
     assert backend.tor_boot_enabled(tmp_path) is False
-    assert backend.tor_boot_config_paths(tmp_path) == ("etc/mkinitcpio.conf.d/50-tor.conf",)
+    assert backend.boot_config_paths(tmp_path) == ("etc/mkinitcpio.conf.d/50-tor.conf",)
     backend.enable_tor_boot(tmp_path, tmp_path)
     assert _contents(main, tilde, plain) == [PLAIN, TOR, TOR]
 

@@ -85,7 +85,7 @@ class InitramfsBackend(ABC):
     def shared_host_key_paths(self) -> tuple[str, ...]:
         return ()
 
-    def tor_boot_config_paths(self, _root: Path) -> tuple[str, ...]:
+    def boot_config_paths(self, _root: Path) -> tuple[str, ...]:
         return ()
 
     def tor_files_installed(self, root: Path) -> bool:

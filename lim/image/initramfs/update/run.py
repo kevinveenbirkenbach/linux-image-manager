@@ -130,16 +130,20 @@ def _backup_extra(
     options: BootUpdateOptions, backend: InitramfsBackend, root: Path
 ) -> tuple[str, ...]:
     host_keys = backend.shared_host_key_paths() if options.rotate_host_keys else ()
-    tor = backend.tor_boot_config_paths(root) if refreshes_tor(options, backend, root) else ()
+    tor = backend.boot_config_paths(root) if refreshes_tor(options, backend, root) else ()
     return (*host_keys, *tor)
 
 
 def prepare(
-    options: BootUpdateOptions, session: ImageSession, backend: InitramfsBackend, parent: Path
+    options: BootUpdateOptions,
+    session: ImageSession,
+    backend: InitramfsBackend,
+    parent: Path,
+    staged: tuple[str, ...],
 ) -> backup.Prepared:
     root = session.root_mount_path
     tor_packages = _tor_packages(options, backend, root)
-    extra = _backup_extra(options, backend, root)
+    extra = tuple(dict.fromkeys((*_backup_extra(options, backend, root), *staged)))
     return backup.Prepared(backup.create(parent, session, extra), extra, tor_packages)
 
 
@@ -178,7 +182,8 @@ def update_image(
     session.mount_chroot_binds()
     refresh = boot_files.check(root, session.boot_mount_path, options.accept_boot_files)
     parent = backup.offline_parent(system.real_home(), unlock.record_name(hostname))
-    prepared = prepare(options, session, backend, parent)
+    staged = tang_flow.written_paths(backend, root, tang)
+    prepared = prepare(options, session, backend, parent, staged)
     session.copy_resolv_conf()
     change = tang_flow.Change(backend, tang_flow.target(session), tang, [])
 

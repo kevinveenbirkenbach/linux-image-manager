@@ -68,6 +68,12 @@ def unit_placement(root: Path) -> Placement:
     return (HOOK_SOURCE / "systemd" / BOOT_UNIT, root / UNIT_DIR / BOOT_UNIT, "0644")
 
 
+def written_paths(backend: InitramfsBackend) -> tuple[str, ...]:
+    hooks = (target for _, target in HOOK_FILES[package_manager(backend)])
+    units = ((UNIT_DIR / BOOT_UNIT).as_posix(), (WANTS_DIR / BOOT_UNIT).as_posix())
+    return (MODULE_DIR.as_posix(), *hooks, *units)
+
+
 def enable_boot_unit(root: Path) -> None:
     wants = root / WANTS_DIR
     fsutil.refuse_symlinks(root, wants)

@@ -88,6 +88,12 @@ def stage(
     _stage_unlock_target(backend, where, slot)
 
 
+def written_paths(backend: InitramfsBackend, root: Path, tang: TangOptions) -> tuple[str, ...]:
+    if not tang.binds():
+        return ()
+    return (*package_hooks.written_paths(backend), *backend.boot_config_paths(root))
+
+
 def _commit(staged: list[Undoable]) -> None:
     for item in staged:
         item.commit()
