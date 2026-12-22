@@ -11,6 +11,7 @@ from lim.image.initramfs.update.options import (
     BootUpdateMode,
     BootUpdateOptions,
 )
+from lim.image.security.tang import boot_files
 
 ROOT = Path("/")
 BACKUP_PARENT = Path("/var/backups/lim/boot")
@@ -57,7 +58,7 @@ def _apply_and_guard(
     target: RunningSystem,
     backend: InitramfsBackend,
     prepared: backup.Prepared,
-    sshd: str | None,
+    refresh: boot_files.Refresh,
 ) -> str:
     root, boot = target.root_mount_path, target.boot_mount_path
     before = guard.stamps(backend.initramfs_images(root, boot))
@@ -65,24 +66,28 @@ def _apply_and_guard(
         options, target, backend, prepared.tor_packages, lambda: backend.rebuild_initramfs(root)
     )
     guard.require_rewritten(backend.initramfs_images(root, boot), before)
+    boot_files.refuse_stale(root, boot, refresh)
     tor = run.refreshes_tor(options, backend, root)
     guard.require_unlock_entries(backend, root, boot, tor=tor)
-    if sshd is not None:
-        runner.run(
-            ["sshd", "-t"],
-            error_msg=(
-                "sshd -t rejects the sshd configuration with the rotated host keys, so "
-                f"{sshd} was not restarted and keeps serving the old keys."
-            ),
-        )
-        try:
-            runner.run(
-                ["systemctl", "restart", sshd],
-                error_msg=f"Restarting {sshd} to serve the rotated host keys failed.",
-            )
-        except LimError as exc:
-            raise SshdRestartError(str(exc)) from exc
+    boot_files.take_over(root, boot, refresh)
     return onion
+
+
+def _serve_rotated_keys(sshd: str) -> None:
+    runner.run(
+        ["sshd", "-t"],
+        error_msg=(
+            "sshd -t rejects the sshd configuration with the rotated host keys, so "
+            f"{sshd} was not restarted and keeps serving the old keys."
+        ),
+    )
+    try:
+        runner.run(
+            ["systemctl", "restart", sshd],
+            error_msg=f"Restarting {sshd} to serve the rotated host keys failed.",
+        )
+    except LimError as exc:
+        raise SshdRestartError(str(exc)) from exc
 
 
 def _restart_restored(sshd: str, failure: LimError) -> None:
@@ -111,11 +116,17 @@ def update_running_system(
     files.report(backend, root, options)
     run.refuse_unsafe(options, backend, root)
     sshd = sshd_unit() if options.rotate_system_host_keys else None
+    refresh = boot_files.check(root, target.boot_mount_path, ())
     prepared = run.prepare(options, target, backend, backup_parent)
+
+    def steps() -> str:
+        onion = _apply_and_guard(options, target, backend, prepared, refresh)
+        if sshd is not None:
+            _serve_rotated_keys(sshd)
+        return onion
+
     try:
-        onion = backup.with_rollback(
-            prepared, target, lambda: _apply_and_guard(options, target, backend, prepared, sshd)
-        )
+        onion = backup.with_rollback(prepared, target, steps)
     except LimError as exc:
         if sshd is not None and isinstance(exc.__cause__, SshdRestartError):
             _restart_restored(sshd, exc)
