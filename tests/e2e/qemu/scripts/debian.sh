@@ -65,20 +65,15 @@ require_foreign_emulation() {
   install -D -m0755 "$qemu_user" "$QEMU_USER_IN_ROOTFS"
 }
 
-banner "bootstrapping Debian $DEB_ARCH rootfs with debootstrap ($SUITE)"
 mkdir -p "$ROOTFS"
-if [ "$ARCH" = "$(uname -m)" ]; then
-  debootstrap --arch="$DEB_ARCH" --variant=minbase \
-    --keyring="$DEBIAN_KEYRING" --force-check-gpg \
-    --include="$PACKAGES" "$SUITE" "$ROOTFS" "$MIRROR"
-else
-  debootstrap --foreign --arch="$DEB_ARCH" --variant=minbase \
-    --keyring="$DEBIAN_KEYRING" --force-check-gpg \
-    --include="$PACKAGES" "$SUITE" "$ROOTFS" "$MIRROR"
+if [ "$ARCH" != "$(uname -m)" ]; then
   require_foreign_emulation
-  banner "running the debootstrap second stage under qemu-$ARCH-static"
-  chroot "$ROOTFS" /debootstrap/debootstrap --second-stage
 fi
+
+banner "bootstrapping Debian $DEB_ARCH rootfs with debootstrap ($SUITE)"
+debootstrap --arch="$DEB_ARCH" --variant=minbase \
+  --keyring="$DEBIAN_KEYRING" --force-check-gpg \
+  --include="$PACKAGES" "$SUITE" "$ROOTFS" "$MIRROR"
 
 banner "binding chroot filesystems"
 cp /etc/resolv.conf "$ROOTFS/etc/resolv.conf"
