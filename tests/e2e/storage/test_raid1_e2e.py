@@ -1,8 +1,11 @@
 import os
 from pathlib import Path
 
+import pytest
+
+from lim.storage.common import StorageTarget
 from tests.e2e.storage import blockdev
-from tests.e2e.storage.blockdev import passphrase_after, select
+from tests.e2e.storage.blockdev import confirm, passphrase_after, select
 
 pytestmark = blockdev.ROOT_STORAGE
 
@@ -20,6 +23,12 @@ def _member_count(mount_path: str) -> int:
     return sum(1 for line in report.splitlines() if line.strip().startswith("devid"))
 
 
+def _assert_refused_while_in_use(lim, target: StorageTarget) -> None:
+    refusal = f"{target.device.path} is (not free|allready mounted)"
+    with pytest.raises(AssertionError, match=refusal):
+        lim("single", [select(target)])
+
+
 def test_raid1_mirrors_data_over_two_encrypted_drives(drives, lim, tmp_path):
     first = drives(blockdev.sparse(tmp_path / "first.img", DRIVE_MIB), partscan=False)
     second = drives(blockdev.sparse(tmp_path / "second.img", DRIVE_MIB), partscan=False)
@@ -29,6 +38,8 @@ def test_raid1_mirrors_data_over_two_encrypted_drives(drives, lim, tmp_path):
         [
             select(first),
             select(second),
+            confirm(first),
+            confirm(second),
             passphrase_after(f"Running: cryptsetup luksFormat {first.device.path}\n"),
             passphrase_after(f"Running: cryptsetup luksFormat {second.device.path}\n"),
             passphrase_after(f"Running: cryptsetup luksOpen {first.device.path} "),
@@ -41,6 +52,8 @@ def test_raid1_mirrors_data_over_two_encrypted_drives(drives, lim, tmp_path):
     assert _member_count(first.mount_path) == 2
     assert "Data, RAID1" in _profiles(first.mount_path)
     assert "Metadata, RAID1" in _profiles(first.mount_path)
+    _assert_refused_while_in_use(lim, first)
+    _assert_refused_while_in_use(lim, second)
 
     payload = Path(first.mount_path) / "payload.txt"
     payload.write_text(PAYLOAD)

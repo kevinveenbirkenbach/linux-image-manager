@@ -1,4 +1,4 @@
-.PHONY: install install-hooks check quality test test-unit test-e2e-root test-fuse test-tor test-qemu test-qemu-debian test-qemu-tor test-qemu-aarch64 test-qemu-boot-update test-qemu-boot-update-remote test-qemu-tang test-docker test-remote-integration test-all
+.PHONY: install install-skills install-hooks check quality test test-unit test-e2e-root test-fuse test-tor test-qemu test-qemu-debian test-qemu-tor test-qemu-aarch64 test-qemu-boot-update test-qemu-boot-update-remote test-qemu-tang test-docker test-remote-integration test-all
 
 PREFIX := $(HOME)/.local
 PYTHON := python3
@@ -13,6 +13,12 @@ install:
 	install -d $(PREFIX)/bin
 	ln -sf $(CURDIR)/main.py $(PREFIX)/bin/lim
 	@echo "Installed lim to $(PREFIX)/bin/lim"
+
+install-skills:
+	install -d "$(HOME)/.agents/skills" "$(HOME)/.claude/skills"
+	ln -sfn -t "$(HOME)/.agents/skills" "$(CURDIR)"/skills/*
+	ln -sfn -t "$(HOME)/.claude/skills" "$(CURDIR)"/skills/*
+	@echo "Linked lim skills into $(HOME)/.agents/skills and $(HOME)/.claude/skills"
 
 install-hooks:
 	git config core.hooksPath .githooks

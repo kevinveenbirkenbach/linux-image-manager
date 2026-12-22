@@ -31,6 +31,7 @@ include = ["lim*"]
 lim = [
   "distributions.yml",
   "pins.yml",
+  "data/profiles/*.yml",
   "configuration/packages/**/*.txt",
   "configuration/initcpio/*",
   "configuration/initramfs-tools/*",

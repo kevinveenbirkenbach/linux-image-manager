@@ -16,6 +16,7 @@ def distribution_choice(device: str, distribution: list[str], *, encrypt: bool) 
     )
     return [
         Step("name of the device", device.removeprefix("/dev/")),
+        Step("Type the device name", device.removeprefix("/dev/")),
         Step("Which operation system", "linux"),
         *(Step("Pick a number or name", choice) for choice in distribution),
         *encryption,
@@ -67,7 +68,7 @@ def guided_arch(device: str, public_key: str) -> list[Step]:
         Step("Pick a number or name", "arch"),
         Step("Pick a number or name", ARCH_RPI_VERSION),
         Step("name of the device", name),
-        Step("Retype the device name", name),
+        Step("Type the device name", name),
         Step("Hostname for the system", HOSTNAME),
         Step("Login username", "pi"),
         Step("Password for pi", LUKS_PHRASE),

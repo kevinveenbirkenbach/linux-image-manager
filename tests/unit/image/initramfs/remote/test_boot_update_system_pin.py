@@ -97,6 +97,7 @@ def _plug(monkeypatch, fake_runner, image):
 
 
 class TestUnlockTargetAlone:
+    @pytest.mark.usefixtures("no_plan")
     def test_pins_the_system_alias_and_changes_no_boot_file(
         self, tmp_path, home, monkeypatch, fake_runner
     ):
