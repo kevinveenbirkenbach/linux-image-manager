@@ -41,11 +41,12 @@ otherwise treat the disk as tampered with and stop.
 
 ## Running device
 
-Instead of step 1, ask for the record name (`ls ~/.config/lim/unlocks/`), a
-login with sudo on the device, and the address the running system answers on.
-The record's onion address is not that one: it answers only before the
-unlock. Then follow steps 2 to 4 with this command, first with `--check`,
-after the user's confirmation without it:
+Instead of step 1, ask for the record name (a file in
+`~/.config/lim/unlocks/`, without its `.json`), a login with sudo on the
+device, and the address the running system answers on. The record's onion
+address is not that one: it answers only before the unlock. Then follow steps
+2 to 4 with this command, first with `--check`, after the user's confirmation
+without it:
 
 ```text
 lim --type boot-update --remote NAME --address HOST --remote-user USER --check

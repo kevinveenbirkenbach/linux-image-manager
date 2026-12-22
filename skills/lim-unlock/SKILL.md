@@ -10,9 +10,10 @@ Help the user unlock one waiting device with its saved unlock record.
 
 1. Ask which device: its record name, the hostname given when it was set
    up.
-2. List the saved records with `ls ~/.config/lim/unlocks/`. When the name is
-   not among them, show the list and ask again. A device without a record
-   has no pinned host key, so lim refuses it: say so and stop.
+2. List the saved records with `ls ~/.config/lim/unlocks/`; the record `pi4`
+   is the file `pi4.json`. When the name is not among them, show the list and
+   ask again. A device without a record has no pinned host key, so lim
+   refuses it: say so and stop.
 3. Hand over, for the user's own terminal:
 
    ```text
