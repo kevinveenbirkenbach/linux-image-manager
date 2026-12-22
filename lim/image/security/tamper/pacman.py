@@ -14,7 +14,6 @@ from lim.image.security.tang.hashes import sha256_file
 
 PRINT_FORMAT = "%n\t%v\t%f"
 DATABASE_LOCK = Path("/var/lib/pacman/db.lck")
-SESSION_ENDINGS = (signal.SIGHUP, signal.SIGTERM)
 
 
 def _cache_dirs(root: Path) -> tuple[Path, ...]:
@@ -78,18 +77,20 @@ def interrupted(_root: Path) -> bool:
 
 
 @contextmanager
-def _released_on(endings: tuple[signal.Signals, ...], lock: Path) -> Iterator[None]:
+def _released_on_hangup(lock: Path) -> Iterator[None]:
     def release(number: int, _frame: FrameType | None) -> None:
         lock.unlink(missing_ok=True)
         signal.signal(number, signal.SIG_DFL)
         os.kill(os.getpid(), number)
 
-    previous = {number: signal.signal(number, release) for number in endings}
+    if signal.getsignal(signal.SIGHUP) == signal.SIG_IGN:
+        yield
+        return
+    previous = signal.signal(signal.SIGHUP, release)
     try:
         yield
     finally:
-        for number, handler in previous.items():
-            signal.signal(number, handler)
+        signal.signal(signal.SIGHUP, previous)
 
 
 @contextmanager
@@ -107,7 +108,7 @@ def exclusive(root: Path) -> Iterator[None]:
             "lock when no pacman runs."
         ) from exc
     try:
-        with _released_on(SESSION_ENDINGS, path):
+        with _released_on_hangup(path):
             yield
     finally:
         path.unlink(missing_ok=True)

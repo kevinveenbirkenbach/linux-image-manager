@@ -62,23 +62,46 @@ HOLD_PACMAN = (
     "from lim.image.security.tamper import pacman\n"
     "with pacman.exclusive(Path(sys.argv[1])):\n"
     "    print('held', flush=True)\n"
+    "    sys.stdin.readline()\n"
+    "    print('still held', flush=True)\n"
     "    sys.stdin.read()\n"
 )
 
 
-@pytest.mark.parametrize("ending", [signal.SIGHUP, signal.SIGTERM])
-def test_pacman_gives_the_lock_back_when_the_session_ends(tmp_path, ending):
-    lock = tmp_path / "var/lib/pacman/db.lck"
-    lock.parent.mkdir(parents=True)
+IGNORE_HANGUP = "import signal\nsignal.signal(signal.SIGHUP, signal.SIG_IGN)\n"
+
+
+def _pacman_holder(root, script):
     holder = subprocess.Popen(
-        [sys.executable, "-c", HOLD_PACMAN, str(tmp_path)],
+        [sys.executable, "-c", script, str(root)],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
     )
     assert holder.stdout.readline() == b"held\n"
-    holder.send_signal(ending)
+    return holder
+
+
+def test_pacman_gives_the_lock_back_when_the_session_hangs_up(tmp_path):
+    lock = tmp_path / "var/lib/pacman/db.lck"
+    lock.parent.mkdir(parents=True)
+    holder = _pacman_holder(tmp_path, HOLD_PACMAN)
+    holder.send_signal(signal.SIGHUP)
     holder.communicate()
-    assert holder.returncode == -ending
+    assert holder.returncode == -signal.SIGHUP
+    assert not lock.exists()
+
+
+def test_a_run_that_ignores_the_hangup_goes_on_and_keeps_the_lock(tmp_path):
+    lock = tmp_path / "var/lib/pacman/db.lck"
+    lock.parent.mkdir(parents=True)
+    holder = _pacman_holder(tmp_path, IGNORE_HANGUP + HOLD_PACMAN)
+    holder.send_signal(signal.SIGHUP)
+    holder.stdin.write(b"go on\n")
+    holder.stdin.flush()
+    assert holder.stdout.readline() == b"still held\n"
+    assert lock.exists()
+    holder.communicate()
+    assert holder.returncode == 0
     assert not lock.exists()
 
 
