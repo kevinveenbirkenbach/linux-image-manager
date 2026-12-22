@@ -10,13 +10,21 @@ from lim.image.security.tamper.settings import under
 from lim.image.security.tang import hashes
 
 RECORD_KEY = "accepted_boot_files"
+Stamp = tuple[int, int]
+
+
+@dataclass(frozen=True)
+class Left:
+    path: str
+    digest: str | None
+    stamp: Stamp | None
 
 
 @dataclass(frozen=True)
 class Refresh:
     pending: tuple[records.Record, ...]
     accepted: tuple[dict, ...]
-    failed_update: tuple[tuple[str, str | None], ...]
+    failed_update: tuple[Left, ...]
 
 
 NO_CHECK = Refresh((), (), ())
@@ -24,6 +32,14 @@ NO_CHECK = Refresh((), (), ())
 
 def _hash_file(root: Path) -> Path:
     return under(root, hashes.HASH_FILE)
+
+
+def _stamp(path: Path) -> Stamp | None:
+    try:
+        status = path.lstat()
+    except FileNotFoundError:
+        return None
+    return status.st_ino, status.st_mtime_ns
 
 
 def _relative(path: Path, boot_dir: Path, known: set[str]) -> str:
@@ -85,7 +101,9 @@ def check(root: Path, boot_mount: Path, boot_files: tuple[Path, ...]) -> Refresh
         )
     _log(found, accepted)
     left = tuple(
-        (path, state.current.get(path)) for path in found.failed_update if path not in names
+        Left(path, state.current.get(path), _stamp(boot_mount / path))
+        for path in found.failed_update
+        if path not in names
     )
     return Refresh(pending, accepted, left)
 
@@ -120,7 +138,11 @@ def refuse_stale(root: Path, boot_mount: Path, refresh: Refresh) -> None:
         return
     now = hashes.hash_boot_dir(boot_mount)
     stale = [
-        path for path, left in refresh.failed_update if left is not None and now.get(path) == left
+        left.path
+        for left in refresh.failed_update
+        if left.digest is not None
+        and now.get(left.path) == left.digest
+        and _stamp(boot_mount / left.path) == left.stamp
     ]
     if stale:
         raise LimError(

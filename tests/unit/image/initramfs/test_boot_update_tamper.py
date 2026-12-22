@@ -201,6 +201,16 @@ def test_an_initrd_the_rebuild_leaves_alone_rolls_the_boot_side_back(image, monk
     assert records.names(image.root) == left
 
 
+def test_a_left_initramfs_the_rebuild_rewrites_byte_for_byte_is_taken_over(image, monkeypatch):
+    _fail_transaction(image, monkeypatch)
+    left = image.boot / "initramfs8"
+    left.write_bytes(b"initramfs rebuilt by lim")
+    os.utime(left, ns=(1, 1))
+    image.update()
+    assert image.stored() == image.current()
+    assert records.names(image.root) == ()
+
+
 def test_an_accepted_stale_initrd_is_taken_over(image, monkeypatch):
     _fail_transaction(image, monkeypatch)
     (image.boot / "initrd.img-stale").write_bytes(b"initrd the operator keeps")
