@@ -122,10 +122,10 @@ class TestUsersAndKeys:
         monkeypatch.setattr(setup.cache, "prepare_image_folder", lambda _plan: None)
         monkeypatch.setattr(device_module, "select_unmounted_device", lambda: Device("sda"))
         monkeypatch.setattr(setup, "_choose_and_verify_image", chosen)
-        answers("")
+        answers("sda", "")
         with pytest.raises(LimError, match="public key"):
             setup.run_setup(NO_TANG)
-        assert fake_runner.calls == []
+        assert {command[0] for command in fake_runner.commands()} == {"lsblk"}
 
     def test_symlinked_hostname_never_reaches_the_build_host(self, tmp_path, answers):
         (tmp_path / "etc").mkdir()

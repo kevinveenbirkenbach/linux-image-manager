@@ -3,7 +3,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from lim.core import device as device_module
-from lim.core import fsutil, system, ui
+from lim.core import fsutil, system, ui, write_plan
 from lim.core.errors import LimError
 from lim.image import crossarch
 from lim.image.initramfs import InitramfsBackend, detect_backend, keygen
@@ -234,6 +234,7 @@ def run_boot_update(options: BootUpdateOptions, tang: TangOptions) -> None:
             session.mount_partitions_read_only()
             register.pin_only(options.unlock_target, session)
             return
+        write_plan.confirm_plan(device, write_plan.REWRITES_BOOT)
         session.decrypt_root()
         session.mount_partitions()
         root = session.root_mount_path

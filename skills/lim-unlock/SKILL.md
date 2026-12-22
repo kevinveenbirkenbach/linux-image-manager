@@ -1,0 +1,28 @@
+---
+name: lim-unlock
+description: >
+  Unlock a lim-encrypted device that waits at boot, over Tor or SSH. Trigger
+  on "Pi entsperren", "unlock the box", "Gerät hängt beim Booten", or a lim
+  device waiting for its LUKS passphrase.
+---
+
+Help the user unlock one waiting device with its saved unlock record.
+
+1. Ask which device: its record name, the hostname given when it was set
+   up.
+2. List the saved records with `ls ~/.config/lim/unlocks/`. When the name is
+   not among them, show the list and ask again. A device without a record
+   has no pinned host key, so lim refuses it: say so and stop.
+3. Hand over, for the user's own terminal:
+
+   ```text
+   lim --type remote-unlock
+   ```
+
+   lim numbers the same records: the user picks the one from step 1, keeps
+   the saved address with Enter or types the device's IP address, and types
+   the LUKS passphrase into lim, never into the chat.
+4. After the right passphrase the connection closes and the device continues
+   to boot. A failure message is the answer to read, not to retry blindly.
+   On a host key mismatch stop: another machine may be answering, so never
+   delete the pinned key to get past it.

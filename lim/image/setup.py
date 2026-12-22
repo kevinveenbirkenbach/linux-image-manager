@@ -1,5 +1,5 @@
 from lim.core import device as device_module
-from lim.core import system, ui
+from lim.core import system, ui, write_plan
 from lim.core.errors import LimError
 from lim.image.acquire import cache, choosers, transfer, verify
 from lim.image.initramfs import can_encrypt
@@ -67,6 +67,7 @@ def run_setup(tang: TangOptions) -> None:
     plan = ImagePlan()
     cache.prepare_image_folder(plan)
     device = device_module.select_unmounted_device()
+    write_plan.confirm_plan(device, write_plan.ERASES_DEVICE)
     _choose_and_verify_image(plan)
     _refuse_tang_without_encryption(plan, tang)
     public_key_path = (

@@ -1,5 +1,5 @@
 from lim.core import device as device_module
-from lim.core import luks, runner, ui
+from lim.core import luks, runner, ui, write_plan
 from lim.storage.common import mount_private, select_storage_target
 
 CREATE_GPT_TABLE_INPUT = "g\nw\n"
@@ -9,6 +9,7 @@ CREATE_PARTITION_INPUT = "n\n\n\n\np\nw\n"
 def setup() -> None:
     print("Setups disk encryption")
     target = select_storage_target()
+    write_plan.confirm_plan(target.device, write_plan.ERASES_DEVICE)
 
     device_module.overwrite_device(target.device)
 

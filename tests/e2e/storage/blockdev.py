@@ -131,5 +131,9 @@ def select(target: StorageTarget) -> Step:
     return Step("name of the device: /dev/", target.device.name)
 
 
+def confirm(target: StorageTarget) -> Step:
+    return Step("Type the device name", target.device.name)
+
+
 def passphrase_after(marker: str) -> Step:
     return Step(marker, THROWAWAY_LUKS_PHRASE)

@@ -3,10 +3,11 @@ from types import SimpleNamespace
 import pytest
 
 from lim import cli
+from lim.core import profiles
 from lim.core.device import Device
 from lim.core.errors import LimError
 from lim.image import wizard
-from lim.image.acquire import transfer
+from lim.image.acquire import choosers, transfer
 from lim.image.initramfs.initramfs_tools import InitramfsToolsBackend
 from lim.image.plan import ImagePlan
 from lim.image.session import ImageSession
@@ -187,19 +188,17 @@ class TestWizardSteps:
         assert passwords == ["pi:it's secret\n"]
         assert not any("secret" in " ".join(cmd) for cmd in fake_runner.commands())
 
+    @pytest.mark.usefixtures("fake_runner")
     def test_select_target_aborts_on_mismatch(self, answers, monkeypatch):
         monkeypatch.setattr(wizard.device_module, "select_device", lambda: Device("sda"))
-        monkeypatch.setattr(wizard.device_module, "is_mounted", lambda _p: False)
         answers("typo")
         with pytest.raises(LimError, match="did not match"):
             wizard._select_target()
 
-    @pytest.mark.parametrize("confirmation", ["sda", "/dev/sda"])
-    def test_select_target_accepts_name_or_path(self, confirmation, answers, monkeypatch):
+    def test_select_target_plans_the_erase(self, planned, monkeypatch):
         monkeypatch.setattr(wizard.device_module, "select_device", lambda: Device("sda"))
-        monkeypatch.setattr(wizard.device_module, "is_mounted", lambda _p: False)
-        answers(confirmation)
         assert wizard._select_target().name == "sda"
+        assert planned == [(Device("sda"), wizard.write_plan.ERASES_DEVICE)]
 
 
 def test_path_like_hostname_is_refused_at_its_prompt(tmp_path, answers, monkeypatch):
@@ -207,7 +206,29 @@ def test_path_like_hostname_is_refused_at_its_prompt(tmp_path, answers, monkeypa
     stub_image_steps(monkeypatch, lambda _plan: None, SimpleNamespace(pw_dir=str(tmp_path)))
     answers("../x")
     with pytest.raises(LimError, match="no valid hostname"):
-        wizard._collect(ImagePlan(distribution="raspios"), auto_confirm=False)
+        wizard._collect(ImagePlan(distribution="raspios"), None, auto_confirm=False)
+
+
+GUIDED_PROFILES = [name for name in profiles.names() if profiles.load(name).command == "guided"]
+IMAGE_PROFILES = [name for name in profiles.names() if profiles.load(name).source is not None]
+PROMPTS_BEFORE_THE_KEY = {"arch": (), "raspios": (), "manjaro": ("gnome",)}
+
+
+@pytest.mark.parametrize("name", IMAGE_PROFILES)
+def test_a_profile_preselects_the_plan_its_prompts_would_build(name, answers):
+    source = profiles.load(name).source
+    prompted = ImagePlan(distribution=source.distribution)
+    answers(*PROMPTS_BEFORE_THE_KEY[source.distribution], source.key)
+    choosers.DISTRIBUTION_CHOOSERS[source.distribution](prompted)
+    preselected = ImagePlan()
+    choosers.preselect(preselected, source)
+    assert preselected == prompted
+
+
+def test_a_profile_for_another_command_is_refused_by_guided():
+    other = next(name for name in profiles.names() if name not in GUIDED_PROFILES)
+    with pytest.raises(LimError, match="not guided"):
+        wizard.guided_profile(other)
 
 
 class TestCliRegistration:

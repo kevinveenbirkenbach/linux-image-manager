@@ -3,7 +3,7 @@ from pathlib import Path
 
 from tests.e2e.dialog import Step
 from tests.e2e.storage import blockdev
-from tests.e2e.storage.blockdev import passphrase_after, select
+from tests.e2e.storage.blockdev import confirm, passphrase_after, select
 
 pytestmark = blockdev.ROOT_STORAGE
 
@@ -19,6 +19,7 @@ def test_single_drive_keeps_data_across_mount_cycles(drives, lim, tmp_path):
         "single",
         [
             select(target),
+            confirm(target),
             Step("overwritten with zeros", ""),
             passphrase_after("Running: cryptsetup -v -y luksFormat"),
             passphrase_after(OPEN),

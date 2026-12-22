@@ -1,3 +1,4 @@
+import os
 import stat as stat_module
 from dataclasses import dataclass
 from pathlib import Path
@@ -6,6 +7,7 @@ from lim.core import runner, ui
 from lim.core.errors import LimError
 
 SYS_BLOCK_PATH = Path("/sys/block")
+BASE_TYPES = ("disk", "loop")
 
 PARTITION_TABLE_INFO = """\
 ##########################################################################################
@@ -57,6 +59,30 @@ def is_block_device(path: str) -> bool:
         return False
 
 
+def base_devices(path: str) -> frozenset[str]:
+    tree = runner.output(["lsblk", "-nrpso", "NAME,TYPE", path])
+    pairs = (line.split() for line in tree.splitlines())
+    return frozenset(name for name, kind in pairs if kind in BASE_TYPES)
+
+
+def root_disks() -> frozenset[str]:
+    source = runner.output(["findmnt", "-nvo", "SOURCE", "/"])
+    if not source.startswith("/dev/"):
+        return frozenset()
+    if not is_block_device(source):
+        source = "/dev/block/" + runner.output(["findmnt", "-nvo", "MAJ:MIN", "/"])
+    return base_devices(source)
+
+
+def refuse_root_disk(device: Device) -> None:
+    shared = root_disks() & base_devices(device.path)
+    if shared:
+        raise LimError(
+            f"{device.path} is {', '.join(sorted(shared))}, the disk holding "
+            "the running system; refusing to use it."
+        )
+
+
 def select_device() -> Device:
     ui.info("Available devices:")
     runner.run(["lsblk", "-o", "NAME,SIZE,TYPE,MODEL"], check=False)
@@ -64,6 +90,7 @@ def select_device() -> Device:
     device = Device(name)
     if not name or not is_block_device(device.path):
         raise LimError(f"{device.path} is not a valid device.")
+    refuse_root_disk(device)
     ui.info(f"Device path set to: {device.path}")
     ui.info(f"Optimal blocksize set to: {device.optimal_blocksize}")
     return device
@@ -123,10 +150,28 @@ def has_mounts(device_path: str) -> bool:
     return any(line.strip() for line in tree.splitlines())
 
 
-def select_unmounted_device() -> Device:
-    device = select_device()
-    if is_mounted(device.path) or has_mounts(device.path):
+def busy_reason(path: str) -> str:
+    try:
+        os.close(os.open(path, os.O_RDONLY | os.O_EXCL))
+    except OSError as exc:
+        return str(exc.strerror)
+    return ""
+
+
+def refuse_in_use(device: Device) -> None:
+    if has_mounts(device.path):
         raise LimError(
             f'Device {device.path} is allready mounted. Umount with "umount {device.path}*".'
         )
+    reason = busy_reason(device.path)
+    if reason:
+        raise LimError(
+            f"{device.path} is not free ({reason}). If swap, LUKS, LVM, RAID, btrfs or ZFS "
+            "uses it, release that first."
+        )
+
+
+def select_unmounted_device() -> Device:
+    device = select_device()
+    refuse_in_use(device)
     return device

@@ -6,3 +6,4 @@
 | [002](002-boot-update-remote.md) | Remote boot update over SSH or Tor | open |
 | [003](003-tang-unlock-initramfs.md) | Self-unlock through Clevis and Tang over WireGuard or Tor | open |
 | [004](004-tang-release-window-role.md) | Tang release window as an Infinito role | open, after 003; role repo `i8-role-svc-luks-unlock` |
+| [005](005-lim-skills.md) | Agent skills for hardware setup with lim | open |

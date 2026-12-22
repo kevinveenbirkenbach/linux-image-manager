@@ -1,0 +1,314 @@
+# 005 - Agent skills for hardware setup with lim
+
+## User Story
+
+As a user who does not know lim's flags, I want to ask my agent to set up my
+Raspberry Pi, x86 mini-PC or server through skills shipped in the lim
+repository, so that I get an encrypted, remotely unlockable machine and can
+unlock, repair and update it later without reading lim's code.
+
+## Decisions (operator-confirmed 2026-12-21; do not re-litigate)
+
+1. **Small task skills**: one skill per job, each loading only its own text.
+   Rejected: one umbrella skill, because it loads all text every time and
+   routes jobs wrongly; end-to-end onboarding only, because it misses daily
+   operations; task skills plus an onboarding skill on top, because it is the
+   most effort now and can follow later. A step that several skills share
+   is a skill of its own that they call (pick 22fe285b): `lim-select-device`
+   identifies the disk for `lim-setup-device`, `lim-rescue` and
+   `lim-boot-update`, and `lim-setup-device` hands the first boot to
+   `lim-unlock`. Rejected: a skill per step, because profile choice has a
+   single caller; one setup skill repeating both steps, because the device
+   step and the unlock step then live in several places.
+2. **MVP `lim-setup-device`**: a guided encrypted flash wrapping
+   `lim --type guided`. It interviews the device (by-id path, never the host's
+   root disk), distribution and architecture, SSH keys and Tor unlock, flashes
+   the encrypted image and prints the unlock command. Rejected as first skill:
+   `lim-unlock`, only useful once a box exists; `lim-doctor`, delivers no
+   machine; `lim-onboard`, the biggest first build.
+3. **Phase 2 operations bundle**: `lim-unlock` (`lim --type remote-unlock`),
+   `lim-rescue` (unlock, mount, chroot, lock; refined by decision 14) and
+   `lim-boot-update` (`lim --type boot-update`, offline per requirement 001 or
+   remote per requirement 002; refined by decision 15). Rejected for phase 2:
+   the storage bundle (`single`, `raid1`, `single-boot`, `raid1-boot`); the
+   self-unlock bundle, still in PR #37; all three bundles at once.
+4. **Hardware profiles in the repo**: one small YAML per known board or
+   machine (Raspberry Pi 4, Raspberry Pi 5, x86 mini-PC, RAID1 server) with
+   architecture, distribution, partition layout and the answers the skill
+   proposes, referencing catalog keys of `lim/distributions.yml`. New hardware
+   is one profile added by pull request. Rejected: interviewing every time,
+   slow and error-prone; auto-detection, new detection code and its risks.
+5. **Dry-run plan and typed device name**: every destructive skill first
+   prints a plan (device by-id path, model, size, partitions, what is erased)
+   and proceeds only after the user types the device name; the host's root
+   disk is refused. Rejected: typed confirmation without a plan; a plan with
+   yes/no only, one keystroke away from erasing the wrong disk.
+6. **Skill location**: skills live in the lim repository as
+   `skills/<name>/SKILL.md`, with helper scripts beside them, versioned with
+   the lim code they drive; `make install-skills` links them into
+   `~/.agents/skills` and `~/.claude/skills`. Rejected: the central
+   `kevinveenbirkenbach/skills` repository, because skill and lim versions can
+   drift apart; installing through pkgmgr together with lim, because it needs
+   a pkgmgr change first.
+7. **Hardware profiles in lim**: lim package data at `lim/profiles/<name>.yml`
+   (path refined by decision 9) next to `lim/distributions.yml`; lim owns the
+   schema, loads and validates the profiles, and a unit test checks every
+   profile against the catalog; the skills only read them. Rejected: profiles
+   next to the skills and owned by the skills, because nothing in lim's tests
+   would catch a profile naming a missing catalog image.
+8. **Device safety in lim**: lim itself refuses the disk that holds the
+   running root (including its `/dev/disk/by-id/` aliases) for every
+   destructive command and gains a plan step that prints the device by-id
+   path, model, size, partitions and what gets erased, then asks for the typed
+   device name; the skills call it (scope refined by decision 13). Rejected: a
+   helper script shipped only with the skills, because a user running lim
+   directly would get no root-disk guard (`select_device` in
+   `lim/core/device.py` today takes a kernel name and does not refuse the root
+   disk).
+9. **Profile location (limit-safe)**: profiles are package data at
+   `lim/data/profiles/<name>.yml`, because `lim/` already holds 12 entries,
+   the folder limit; the loader is `lim/core/profiles.py`. lim still owns the
+   schema (decision 7). Rejected: a new `lim/profiles/` folder, because it
+   breaks the 12-entry limit; moving the catalog into a `lim/catalog/`
+   package, because it changes cited paths; a `.qualityignore` exemption,
+   because it weakens the limit.
+10. **Test placement**: new unit tests go into existing `tests/unit`
+    subpackages that have room and mirror the code they test; no new test file
+    sits at the top level of `tests/unit`. Rejected: regrouping `tests/unit`
+    first, because it is a separate refactor; an exemption, because it weakens
+    the limit.
+11. **Hand-over**: the skill reads the profiles through a new
+    `lim --type profiles` (no root) and proposes the answers, then prints
+    `sudo lim --type guided --profile <name>` for the user to run in their own
+    terminal; lim itself asks the passphrases and the typed device name, and
+    the agent never types for the user. Rejected: an answers file for lim,
+    because it is more code and still needs a TTY.
+12. **Image fields only for image commands**: distribution and catalog
+    reference are required only for profiles whose command writes an image
+    (`guided`, `image`). The x86 mini-PC profile names `image` (unencrypted)
+    and the skill stops with that command and a note that encryption is
+    Raspberry Pi only today; the RAID1 server profile names `raid1`. Rejected:
+    shipping only the Raspberry Pi profiles now, because it leaves the other
+    two machine types without a profile.
+13. **Which commands get what**: lim refuses the running root disk for every
+    command that selects a device; the plan step with the typed name runs for
+    erasing commands (`guided`, `image`, `single`, `raid1`) with the sentence
+    'the whole device is erased' and for offline `boot-update` with its own
+    sentence 'rewrites the boot partition'; `backup`, `chroot` and `mount` get
+    only the refusal. Rejected: the plan only for erasing commands, because
+    offline `boot-update` also writes to the device.
+14. **`lim-rescue` runs `lim --type chroot` only**: that command unlocks LUKS,
+    mounts boot and root, opens a shell and closes everything on exit. This
+    replaces 'unlock, mount, chroot, lock' in decision 3, because lim's
+    `lock`/`unlock` are encfs commands and `mount`/`umount` open partition 1
+    as a data drive. Rejected: keeping `mount`, `chroot` and `umount`, because
+    it opens the wrong partition and leaves mappers open.
+15. **`lim-boot-update` offline only now**: `--check` first, then the offline
+    update with the plan step; the remote path is added when requirement 002
+    lands. Rejected: waiting with the skill until 002, because the offline
+    path already works. Changed 2026-12-22: 002 has landed, so the skill also
+    updates a running device over SSH.
+16. **Skill-text checks as lint tests**: the checks 'every `lim --type` named
+    in `skills/` exists in `COMMANDS`' and 'no YAML parsing in `skills/`' live
+    under `tests/lint/` as repository-shape lint (like
+    `tests/lint/test_file_length.py`), not as behaviour tests. Rejected:
+    dropping them, because nothing else catches a skill naming a missing
+    command.
+
+## Approach
+
+```mermaid
+flowchart TD
+    subgraph P["🧭 0 · Preparation"]
+        P1["📋 Write requirement 005"] --> P2{"✅ Approved?"}
+        P2 -- "✏️ corrections" --> P1
+    end
+    P2 -- "🤖 yes" --> A1
+    subgraph A["🧩 A · Hardware profiles in lim"]
+        A1["📐 lim owns the schema: loader and validator in lim/core/profiles.py"]
+        A2["🍓 lim/data/profiles/*.yml: Pi 4, Pi 5, x86 mini-PC, RAID1 server"]
+        A1 --> A2
+        A2 --> A3["🔗 Resolve catalog keys, image commands only"]
+        A3 --> A4["📃 lim --type profiles lists the profiles, no root"]
+        A4 --> AT{"🧪 Unit tests green?"}
+        AT -- "🔴 no: fix" --> A1
+    end
+    AT -- "🟢 yes" --> S1
+    subgraph S["🛡️ S · Device safety in lim"]
+        S1["🛡️ lim refuses the running root disk, every device command"]
+        S1 --> S2["🖨️ lim plan step for erasing commands and offline boot-update"]
+        S2 --> S3["⌨️ lim asks for the typed device name"]
+        S3 --> ST{"🧪 Unit tests green?"}
+        ST -- "🔴 no: fix" --> S1
+    end
+    ST -- "🟢 yes" --> B0
+    subgraph B["💽 B · lim-setup-device MVP"]
+        B0["📦 skills/lim-setup-device/SKILL.md and make install-skills"]
+        B0 --> B1["🗣️ Read lim --type profiles, propose answers, lim-select-device"]
+        B1 --> B2{"🖥️ Profile command is guided?"}
+        B2 -- "❌ no" --> B5["🛑 Stop, name the command and the Raspberry Pi note"]
+        B2 -- "✔️ yes" --> B6["📋 Print sudo lim --type guided --profile name"]
+        B6 --> B7["👤 User runs it: lim plan, typed name, passphrases"]
+        B7 --> B8["🧅 Skill hands the first boot to lim-unlock"]
+        B8 --> BT{"🧪 Integration and E2E green?"}
+        BT -- "🔴 no: fix" --> B1
+        BT -- "🟢 yes" --> BF{"💬 User trial feedback?"}
+        BF -- "✏️ changes" --> B1
+    end
+    BF -- "👍 fits" --> C1
+    subgraph C["🛠️ C · Operations skills"]
+        C1["🔓 lim-unlock: remote-unlock"]
+        C2["🚑 lim-rescue: lim --type chroot only"]
+        C3["🔄 lim-boot-update: --check, then the offline or the remote update"]
+        C1 --> C2
+        C2 --> C3
+        C3 --> CT{"🧪 Integration and E2E green?"}
+        CT -- "🔴 no: fix" --> C1
+        CT -- "🟢 yes" --> CF{"💬 Operator feedback?"}
+        CF -- "✏️ changes" --> C1
+    end
+    CF -- "👍 fits" --> D1
+    subgraph D["🤝 D · Hand-over"]
+        D1["📚 README section: install skills, add a profile"]
+        D1 --> D2["👤 A user sets up a real device unaided"]
+        D2 --> DF{"💬 Operator accepts?"}
+        DF -- "✏️ changes" --> D1
+    end
+    DF -- "👍 yes" --> D3["🏁 Review, commit with operator OK, hand-over"]
+```
+
+## Acceptance Criteria
+
+### Skill set
+
+- [ ] The repository holds exactly five skills named `lim-setup-device`,
+  `lim-select-device`, `lim-unlock`, `lim-rescue` and `lim-boot-update`,
+  each as `skills/<name>/SKILL.md` whose front matter carries `name` and
+  `description`.
+- [ ] Every skill another skill calls by name exists under `skills/`,
+  checked by a lint test under `tests/lint/`.
+- [ ] `make install-skills` is a Makefile target; after it, `ls -l
+  ~/.agents/skills/lim-setup-device ~/.claude/skills/lim-setup-device` shows
+  symbolic links into the repository's `skills/` directory.
+- [ ] A second `make install-skills` run exits 0 and leaves the links
+  unchanged.
+- [ ] Every `lim --type <command>` named in `skills/` is a key of `COMMANDS` in
+  `lim/cli.py`, checked by a lint test under `tests/lint/`.
+- [ ] The README names `make install-skills` and the steps to add a hardware
+  profile.
+
+### Hardware profiles
+
+- [ ] `lim/data/profiles/` holds one YAML file each for Raspberry Pi 4,
+  Raspberry Pi 5, x86 mini-PC and RAID1 server, and the files ship as lim
+  package data.
+- [ ] The loader lives in `lim/core/profiles.py`, and `lim/` holds no more than
+  12 entries.
+- [ ] Every profile names architecture, partition layout, the lim command it
+  uses and the proposed answers; a profile missing one of these fields fails
+  the profile unit test.
+- [ ] A profile whose command is `guided` or `image` also names distribution
+  and catalog reference; a profile whose command is `raid1` needs neither.
+- [ ] The x86 mini-PC profile names `image` and the RAID1 server profile names
+  `raid1`.
+- [ ] Every catalog reference in a profile resolves to an existing key of
+  `lim/distributions.yml` (for example `arch_rpi_images` `"4"` or
+  `raspios_images` `lite64`); an unknown key fails the profile unit test.
+- [ ] `lim --type profiles` lists every profile name, exits 0 and needs no
+  root.
+- [ ] `lim --type guided --profile <name>` pre-selects the choices of that
+  profile in guided; an unknown profile name exits non-zero.
+- [ ] No file under `skills/` parses YAML, checked by a lint test under
+  `tests/lint/`.
+
+### Device safety in lim
+
+- [ ] lim refuses the disk holding the running `/` mount, including every
+  `/dev/disk/by-id/` alias of it, for every command that selects a device; a
+  unit test proves it with a fake `lsblk` and `findmnt` output.
+- [ ] Every command with a plan step also refuses a device in use: one with a
+  mounted partition or mapper, or one the kernel refuses to open exclusively
+  because swap, LUKS, LVM, RAID, btrfs or ZFS holds it. This covers what the
+  root-disk check cannot name: a ZFS root, the further disks of a btrfs root
+  and the stick of a live system. Unit tests prove both refusals, and the root
+  end-to-end test of `raid1` proves them on the two disks of a mounted array.
+- [ ] Each refusal prints a message naming the refused device and exits
+  non-zero before the plan of that device is printed and before anything is
+  written.
+- [ ] The plan step runs for `guided`, `image`, `single` and `raid1` and prints
+  the by-id path, model, size, current partitions and the sentence 'the whole
+  device is erased'; a unit test asserts each of these fields in the output.
+- [ ] The plan step of offline `boot-update` prints the sentence 'rewrites the
+  boot partition'; a unit test asserts it.
+- [ ] `backup`, `chroot` and `mount` print no plan and ask for no typed name;
+  a unit test asserts it.
+- [ ] A typed name that differs from the device name aborts with a non-zero
+  exit and nothing written; a unit test asserts that no write function is
+  called.
+
+### lim-setup-device
+
+- [ ] The skill reads the profiles through `lim --type profiles`, offers them
+  as choices and proposes their answers before asking anything else.
+- [ ] The skill identifies the device through `lim-select-device`, which asks
+  for a `/dev/disk/by-id/` path, answers a kernel name such as `/dev/sda`
+  with the matching by-id paths and asks again.
+- [ ] Neither skill implements the plan step or the root-disk refusal; both
+  stay in lim.
+- [ ] For a profile whose command is `guided` the skill prints
+  `sudo lim --type guided --profile <name>` and does not run it itself.
+- [ ] After lim reports success the skill names the saved record and hands
+  the first boot to `lim-unlock`, which hands over `lim --type remote-unlock`.
+- [ ] A profile whose lim command is not `guided` stops the skill, names that
+  command and, for the x86 mini-PC profile, notes that encryption is Raspberry
+  Pi only today.
+
+### Operations skills
+
+- [ ] `lim-unlock` runs `lim --type remote-unlock` for a saved record and lists
+  the saved names in `~/.config/lim/unlocks/` when the name is unknown.
+- [ ] `lim-rescue` names `lim --type chroot` as its only lim command, read at
+  acceptance; a lint test pinning that text is a text-presence test, which
+  the repository's quality check refuses.
+- [ ] After `lim --type chroot` ends, `lsblk` lists no LUKS mapper and no
+  mount that it opened.
+- [ ] `lim-boot-update` runs `lim --type boot-update --check` first and shows
+  its output.
+- [ ] `lim-boot-update` runs the offline update only after the user confirms,
+  and that run prints the plan step and asks for the typed device name.
+- [ ] For a running device `lim-boot-update` names `lim --type boot-update
+  --remote NAME --address HOST --remote-user USER`, first with `--check` and
+  only after the user confirms without it.
+
+### Tests
+
+- Unit
+  - [ ] Profile schema, the image-field rule and catalog-key resolution are
+    covered by unit tests in `tests/unit/catalog/test_profiles.py`, next to the
+    tests of the catalog the profiles resolve against (pick 1e269bcc: no
+    `tests/unit` subpackage mirrors `lim/core`, and `tests/unit` is at the
+    folder limit; a file of their own, because one file with both would pass
+    the line limit); they run without root.
+  - [ ] The root-disk refusal, the by-id mapping, the plan output, the
+    boot-update plan sentence and the typed-name abort are covered by unit
+    tests with a fake `lsblk` and `findmnt` output, placed in existing
+    `tests/unit` subpackages that mirror the code; no new file sits at the top
+    level of `tests/unit`.
+  - [ ] The `COMMANDS` check of every skill and the no-YAML-parsing check live
+    under `tests/lint/` as repository-shape lint and run without root.
+- Integration
+  - [ ] A rootless test drives `lim --type profiles` and
+    `lim --type guided --profile <name>` against a fake device tree and
+    asserts the profile list, the refused root disk, the plan text and the
+    aborted run on a wrong typed name.
+- E2E
+  - [ ] n/a for a CI run of `lim --type guided --profile` with the Raspberry
+    Pi 4 profile followed by a Tor unlock (pick 252a75a3): CI cannot boot a
+    Raspberry Pi 4 image, as the QEMU harness boots only the Debian guests it
+    builds and the e2e image fixtures carry a stand-in rootfs on which the
+    initramfs build cannot run. The profile flow is covered by
+    `tests/integration/test_guided_profile_integration.py`, the Tor unlock
+    path by `tests/e2e/vm/test_qemu_unlock_e2e.py`, and the real Pi by the
+    phase D trial.
+  - [ ] n/a for the real-hardware trial of phase D: a person on a physical
+    device cannot run in CI; the operator's acceptance in phase D replaces it.

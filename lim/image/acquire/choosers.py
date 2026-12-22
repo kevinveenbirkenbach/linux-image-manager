@@ -1,6 +1,7 @@
 from lim import catalog
 from lim.core import runner, ui
 from lim.core.errors import LimError
+from lim.core.profiles import ImageSource
 from lim.image.plan import ImagePlan
 
 ARCH_DOWNLOAD_URL = "http://os.archlinuxarm.org/os/"
@@ -19,7 +20,10 @@ def _choose(prompt: str, options: list[str]) -> str:
 
 
 def choose_arch(plan: ImagePlan) -> None:
-    version = _choose("Which Raspberry Pi version", list(catalog.arch_rpi_images()))
+    apply_arch(plan, _choose("Which Raspberry Pi version", list(catalog.arch_rpi_images())))
+
+
+def apply_arch(plan: ImagePlan, version: str) -> None:
     entry = catalog.arch_rpi_images().get(version)
     if entry is None:
         raise LimError(f"Version {version} isn't supported.")
@@ -44,18 +48,24 @@ def choose_manjaro(plan: ImagePlan) -> None:
         )
         plan.image_name = "manjaro-architect-20.0-200426-linux56.iso"
     elif flavour == "gnome":
-        release = _choose("Which Gnome release", list(catalog.manjaro_gnome_releases()))
-        entry = catalog.manjaro_gnome_releases().get(release)
-        if entry is None:
-            raise LimError(f"Gnome release {release} isn't supported.")
-        plan.image_checksum = entry.get("checksum")
-        plan.base_download_url = entry["url"]
-        plan.image_name = entry["image"]
-        plan.luks_memory_cost = entry.get("luks_memory_cost")
-        plan.raspberry_pi_version = entry.get("raspberry_pi_version")
-        plan.architecture = entry.get("architecture")
+        apply_manjaro_gnome(
+            plan, _choose("Which Gnome release", list(catalog.manjaro_gnome_releases()))
+        )
     else:
         raise LimError(f"Manjaro version {flavour} isn't supported.")
+
+
+def apply_manjaro_gnome(plan: ImagePlan, release: str) -> None:
+    entry = catalog.manjaro_gnome_releases().get(release)
+    if entry is None:
+        raise LimError(f"Gnome release {release} isn't supported.")
+    plan.boot_size = "+500M"
+    plan.image_checksum = entry.get("checksum")
+    plan.base_download_url = entry["url"]
+    plan.image_name = entry["image"]
+    plan.luks_memory_cost = entry.get("luks_memory_cost")
+    plan.raspberry_pi_version = entry.get("raspberry_pi_version")
+    plan.architecture = entry.get("architecture")
 
 
 def choose_moode(plan: ImagePlan) -> None:
@@ -86,12 +96,15 @@ def choose_retropie(plan: ImagePlan) -> None:
 
 
 def choose_raspios(plan: ImagePlan) -> None:
-    plan.boot_size = "+512M"
-    plan.root_filesystem = "ext4"
-    variant = _choose("Which Raspberry Pi OS image", list(catalog.raspios_images()))
+    apply_raspios(plan, _choose("Which Raspberry Pi OS image", list(catalog.raspios_images())))
+
+
+def apply_raspios(plan: ImagePlan, variant: str) -> None:
     entry = catalog.raspios_images().get(variant)
     if entry is None:
         raise LimError(f"Raspberry Pi OS variant {variant} isn't supported.")
+    plan.boot_size = "+512M"
+    plan.root_filesystem = "ext4"
     plan.architecture = entry["architecture"]
     plan.source_url = entry["source_url"]
     plan.image_name = entry["image"]
@@ -123,6 +136,19 @@ DISTRIBUTION_CHOOSERS = {
     "retropie": choose_retropie,
     "raspios": choose_raspios,
 }
+
+
+CATALOG_APPLIERS = {
+    "arch_rpi_images": apply_arch,
+    "raspios_images": apply_raspios,
+    "manjaro_gnome_releases": apply_manjaro_gnome,
+}
+
+
+def preselect(plan: ImagePlan, source: ImageSource) -> None:
+    ui.info(f"Profile image: {source.distribution}, {source.table} {source.key}.")
+    plan.distribution = source.distribution
+    CATALOG_APPLIERS[source.table](plan, source.key)
 
 
 def choose_linux_image(plan: ImagePlan) -> None:

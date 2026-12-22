@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from lim.core import device
+from lim.core import device, write_plan
 from lim.core.device import Device
 from lim.core.errors import LimError
 from lim.storage import common, raid1, single_drive
@@ -55,7 +55,7 @@ def test_storage_target_derives_all_paths():
 @pytest.mark.usefixtures("block_devices")
 def test_single_drive_setup_command_sequence(fake_runner, answers, staging, monkeypatch):
     monkeypatch.setattr("lim.core.system.real_user", lambda: "kevin")
-    answers("sdb", "N")
+    answers("sdb", "sdb", "N")
 
     single_drive.setup()
 
@@ -86,7 +86,7 @@ def test_raid1_setup_restricts_the_root_before_the_public_mount(
     fake_runner, answers, staging, monkeypatch
 ):
     monkeypatch.setattr("lim.core.system.real_user", lambda: "kevin")
-    answers("sdb", "sdc")
+    answers("sdb", "sdc", "sdb", "sdc")
     raid1.setup()
     assert _volume_steps(fake_runner) == _private_mount_sequence(staging, "encrypteddrive-sdb")
 
@@ -114,7 +114,7 @@ def test_failed_mount_leaves_no_staging_folder(fake_runner, staging, monkeypatch
 @pytest.mark.usefixtures("block_devices", "staging")
 def test_raid1_setup_uses_both_whole_devices(fake_runner, answers, monkeypatch):
     monkeypatch.setattr("lim.core.system.real_user", lambda: "kevin")
-    answers("sdb", "sdc")
+    answers("sdb", "sdc", "sdb", "sdc")
     raid1.setup()
     assert len(fake_runner.find("cryptsetup", "luksFormat", "/dev/sdb")) == 1
     assert len(fake_runner.find("cryptsetup", "luksFormat", "/dev/sdc")) == 1
@@ -130,3 +130,33 @@ def test_raid1_setup_uses_both_whole_devices(fake_runner, answers, monkeypatch):
             "/dev/mapper/encrypteddrive-sdc",
         ]
     ]
+
+
+ERASING = {
+    "single": (single_drive.setup, ("sdb", "N"), ["sdb"]),
+    "raid1": (raid1.setup, ("sdb", "sdc"), ["sdb", "sdc"]),
+}
+WRONG_NAME = {
+    "single": (single_drive.setup, ("sdb", "sdc")),
+    "raid1": (raid1.setup, ("sdb", "sdc", "sdb", "sdb")),
+}
+
+
+@pytest.mark.usefixtures("block_devices", "staging", "fake_runner")
+@pytest.mark.parametrize("case", ERASING.values(), ids=ERASING.keys())
+def test_erasing_storage_commands_plan_each_device(answers, planned, monkeypatch, case):
+    command, typed, names = case
+    monkeypatch.setattr("lim.core.system.real_user", lambda: "kevin")
+    answers(*typed)
+    command()
+    assert planned == [(Device(name), write_plan.ERASES_DEVICE) for name in names]
+
+
+@pytest.mark.usefixtures("block_devices")
+@pytest.mark.parametrize("case", WRONG_NAME.values(), ids=WRONG_NAME.keys())
+def test_a_wrong_typed_name_writes_nothing(fake_runner, answers, case):
+    command, typed = case
+    answers(*typed)
+    with pytest.raises(LimError, match="did not match"):
+        command()
+    assert {cmd[0] for cmd in fake_runner.commands()} <= {"lsblk", "findmnt"}

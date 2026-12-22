@@ -1,6 +1,10 @@
+import errno
+import os
+import re
+
 import pytest
 
-from lim.core import device
+from lim.core import device, write_plan
 from lim.core.device import Device
 from lim.core.errors import LimError
 
@@ -75,6 +79,67 @@ class TestSelectDevice:
             device.select_device()
 
 
+SDA_PARTITION = "/dev/sda2 part\n/dev/sda disk"
+NVME_ROOT = {"/dev/nvme0n1p2": "/dev/nvme0n1p2 part\n/dev/nvme0n1 disk"}
+LUKS_ROOT = {"/dev/mapper/root": f"/dev/mapper/root crypt\n{SDA_PARTITION}"}
+LVM_TREE = f"/dev/mapper/vg-root lvm\n/dev/mapper/cryptlvm crypt\n{SDA_PARTITION}"
+LVM_ROOT = {"/dev/mapper/vg-root": LVM_TREE}
+BY_ID = "disk/by-id/nvme-Samsung_SSD_0001"
+NVME = {"/dev/nvme0n1": "/dev/nvme0n1 disk"}
+NVME_ALIAS = {f"/dev/{BY_ID}": "/dev/nvme0n1 disk"}
+SDA = {"/dev/sda": "/dev/sda disk"}
+SDB = {"/dev/sdb": "/dev/sdb disk"}
+LOOP = {"/dev/loop0": "/dev/loop0 loop"}
+
+REFUSED = {
+    "plain": ("nvme0n1", "/dev/nvme0n1p2", NVME_ROOT | NVME),
+    "by-id": (BY_ID, "/dev/nvme0n1p2", NVME_ROOT | NVME_ALIAS),
+    "luks": ("sda", "/dev/mapper/root", LUKS_ROOT | SDA),
+    "lvm-on-luks": ("sda", "/dev/mapper/vg-root", LVM_ROOT | SDA),
+}
+ACCEPTED = {
+    "other-disk": ("sdb", "/dev/nvme0n1p2", NVME_ROOT | SDB),
+    "loop": ("loop0", "/dev/mapper/root", LUKS_ROOT | LOOP),
+    "overlay-root": ("sdb", "overlay", SDB),
+}
+
+
+class TestRootDiskRefusal:
+    @pytest.fixture
+    def choose(self, fake_runner, answers, monkeypatch):
+        monkeypatch.setattr(device, "is_block_device", lambda _path: True)
+
+        def setup(answer: str, root: str, trees: dict[str, str]) -> None:
+            answers(answer)
+            fake_runner.outputs["findmnt -nvo SOURCE /"] = root
+            for path in sorted(trees, key=len, reverse=True):
+                fake_runner.outputs[f"lsblk -nrpso NAME,TYPE {path}"] = trees[path]
+
+        return setup
+
+    @pytest.mark.parametrize("case", REFUSED.values(), ids=REFUSED.keys())
+    def test_root_disk_is_refused(self, choose, fake_runner, case):
+        choose(*case)
+        with pytest.raises(LimError, match=re.escape(f"/dev/{case[0]}")):
+            device.select_unmounted_device()
+        programs = {command[0] for command in fake_runner.commands()}
+        assert programs <= {"lsblk", "findmnt"}
+
+    def test_a_root_source_without_node_is_found_by_its_number(
+        self, choose, fake_runner, monkeypatch
+    ):
+        choose("sda", "/dev/root", {"/dev/block/8:2": SDA_PARTITION} | SDA)
+        monkeypatch.setattr(device, "is_block_device", lambda path: path != "/dev/root")
+        fake_runner.outputs["findmnt -nvo MAJ:MIN /"] = "8:2"
+        with pytest.raises(LimError, match="/dev/sda"):
+            device.select_device()
+
+    @pytest.mark.parametrize("case", ACCEPTED.values(), ids=ACCEPTED.keys())
+    def test_other_device_is_accepted(self, choose, case):
+        choose(*case)
+        assert device.select_device() == Device(case[0])
+
+
 def test_is_mounted(fake_runner):
     fake_runner.outputs["mount"] = (
         "/dev/sda1 on /boot type vfat (rw)\n/dev/mapper/x on /media/x type btrfs (rw)"
@@ -86,7 +151,6 @@ def test_is_mounted(fake_runner):
 
 def test_device_with_a_mounted_mapper_child_is_refused(fake_runner, monkeypatch):
     monkeypatch.setattr(device, "select_device", lambda: Device("sda"))
-    fake_runner.outputs["mount"] = "/dev/mapper/root on /mnt type ext4 (rw)"
     fake_runner.outputs["lsblk -nr -o MOUNTPOINT /dev/sda"] = "\n\n/mnt\n"
     with pytest.raises(LimError, match="allready mounted"):
         device.select_unmounted_device()
@@ -96,3 +160,68 @@ def test_device_without_mounts_is_selected(fake_runner, monkeypatch):
     monkeypatch.setattr(device, "select_device", lambda: Device("sda"))
     fake_runner.outputs["lsblk -nr -o MOUNTPOINT /dev/sda"] = "\n\n\n"
     assert device.select_unmounted_device().path == "/dev/sda"
+
+
+class TestBusyReason:
+    def test_a_free_device_has_none(self):
+        assert device.busy_reason(os.devnull) == ""
+
+    def test_a_held_device_opens_shared_but_not_exclusively(self, monkeypatch):
+        shared_open = os.open
+
+        def kernel_open(path, flags):
+            if flags & os.O_EXCL:
+                raise OSError(errno.EBUSY, os.strerror(errno.EBUSY))
+            return shared_open(path, flags)
+
+        monkeypatch.setattr(os, "open", kernel_open)
+        assert device.busy_reason(os.devnull) == os.strerror(errno.EBUSY)
+
+    def test_a_device_that_cannot_be_opened_counts_as_busy(self, tmp_path):
+        assert device.busy_reason(str(tmp_path / "unplugged")) == os.strerror(errno.ENOENT)
+
+
+class TestWritePlan:
+    @pytest.fixture
+    def by_id(self, monkeypatch, tmp_path):
+        folder = tmp_path / "by-id"
+        folder.mkdir()
+        monkeypatch.setattr(write_plan, "BY_ID_DIRECTORY", folder)
+        return folder
+
+    def test_by_id_aliases_are_the_links_resolving_to_the_device(self, by_id, tmp_path):
+        disk, other = tmp_path / "sda", tmp_path / "sdb"
+        disk.touch()
+        other.touch()
+        (by_id / "usb-Stick_1").symlink_to(disk)
+        (by_id / "usb-Other_2").symlink_to(other)
+        assert write_plan.by_id_aliases(str(disk)) == [str(by_id / "usb-Stick_1")]
+        assert write_plan.by_id_aliases(str(tmp_path / "loop0")) == []
+
+    @pytest.mark.usefixtures("by_id")
+    @pytest.mark.parametrize("typed", ["sdb", "/dev/sdb", ""])
+    def test_a_wrong_typed_name_aborts(self, fake_runner, answers, typed):
+        answers(typed)
+        with pytest.raises(LimError, match="did not match"):
+            write_plan.confirm_plan(Device("sda"), write_plan.ERASES_DEVICE)
+        assert {command[0] for command in fake_runner.commands()} == {"lsblk"}
+
+    def test_a_mounted_device_is_refused_before_the_plan(self, fake_runner, capsys):
+        fake_runner.outputs["lsblk -nr -o MOUNTPOINT /dev/sda"] = "\n/run/live/medium"
+        with pytest.raises(LimError, match="/dev/sda is allready mounted"):
+            write_plan.confirm_plan(Device("sda"), write_plan.ERASES_DEVICE)
+        assert capsys.readouterr().out == ""
+
+    def test_a_device_held_without_a_mount_point_is_refused_before_the_plan(
+        self, fake_runner, capsys
+    ):
+        fake_runner.busy.add("/dev/sda")
+        with pytest.raises(LimError, match="/dev/sda is not free"):
+            write_plan.confirm_plan(Device("sda"), write_plan.ERASES_DEVICE)
+        assert capsys.readouterr().out == ""
+
+    @pytest.mark.usefixtures("by_id", "fake_runner")
+    @pytest.mark.parametrize("typed", ["sda", "/dev/sda"])
+    def test_the_typed_device_name_continues(self, answers, typed):
+        answers(typed)
+        assert write_plan.confirm_plan(Device("sda"), write_plan.REWRITES_BOOT) is None

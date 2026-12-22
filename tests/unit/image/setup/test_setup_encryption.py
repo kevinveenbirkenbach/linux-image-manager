@@ -45,7 +45,7 @@ class TestEncryptionPath:
         self, distribution, wizard_can_encrypt, script, answers
     ):
         steps = script({"distribution": distribution})
-        answers("linux", "y", "y", "ext4", "y")
+        answers("sda", "linux", "y", "y", "ext4", "y")
         with pytest.raises(LimError, match=distribution) as refusal:
             setup.run_setup(NO_TANG)
         assert ("--type guided" in str(refusal.value)) is wizard_can_encrypt
@@ -58,7 +58,7 @@ class TestEncryptionPath:
         fake_runner.outputs["-s TYPE"] = "ext4"
         image = {"distribution": "arch", "raspberry_pi_version": "4"}
         steps = self._script_setup(image, tmp_path, monkeypatch)
-        answers("linux", "y", "N", "ext4", "N")
+        answers("sda", "linux", "y", "N", "ext4", "N")
         with pytest.raises(LimError, match="not LUKS"):
             setup.run_setup(NO_TANG)
         assert steps["configure"] == []
@@ -69,7 +69,7 @@ class TestEncryptionPath:
         fake_runner.outputs["-s TYPE"] = "crypto_LUKS"
         image = {"distribution": "arch", "raspberry_pi_version": "4"}
         steps = self._script_setup(image, tmp_path, monkeypatch)
-        answers("linux", "y", "N", "ext4", "N")
+        answers("sda", "linux", "y", "N", "ext4", "N")
         setup.run_setup(NO_TANG)
         assert [plan.encrypt_system for plan in steps["configure"]] == [True]
 
@@ -78,7 +78,7 @@ class TestEncryptionPath:
     ):
         image = {"distribution": "arch", "raspberry_pi_version": "4"}
         steps = self._script_setup(image, tmp_path, monkeypatch)
-        answers("linux", "y", "N", "ext4", "y")
+        answers("sda", "linux", "y", "N", "ext4", "y")
         setup.run_setup(NO_TANG)
         assert [plan.encrypt_system for plan in steps["configure"]] == [True]
 
@@ -86,7 +86,13 @@ class TestEncryptionPath:
         self, tmp_path, answers, monkeypatch
     ):
         steps = self._script_setup({"distribution": "torbox"}, tmp_path, monkeypatch)
-        answers("linux", "N", "ext4", "y")
+        answers("sda", "linux", "N", "ext4", "y")
         setup.run_setup(NO_TANG)
         assert len(steps["transfer"]) == 1
         assert steps["configure"] == []
+
+    def test_image_plans_the_erase(self, tmp_path, answers, planned, monkeypatch):
+        self._script_setup({"distribution": "torbox"}, tmp_path, monkeypatch)
+        answers("linux", "N", "ext4", "y")
+        setup.run_setup(NO_TANG)
+        assert planned == [(Device("sda"), setup.write_plan.ERASES_DEVICE)]

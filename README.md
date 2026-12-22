@@ -40,6 +40,7 @@ The only Python dependency is **PyYAML** (`>=6`), used to read the image catalog
 | `image`       | Download, verify and transfer a Linux image to a device, incl. optional LUKS encryption and Raspberry Pi configuration. |
 | `single`      | Set up LUKS encryption with Btrfs on a single drive.                        |
 | `raid1`       | Set up an encrypted virtual Btrfs RAID1 across two drives.                  |
+| `profiles`    | List the bundled hardware profiles (no root); `--type guided --profile NAME` starts from one. |
 | `backup`      | Create an image backup from a memory device using dd.                      |
 | `chroot`      | Mount an image and open a shell inside it.                                  |
 | `mount`       | Unlock and mount an encrypted drive.                                        |
@@ -120,6 +121,28 @@ Customize your environment in the `lim/configuration/` folder:
 - **General Packages:** Contains common packages for all setup scripts.
 - **Server LUKS Packages:** Contains packages needed for setting up LUKS encryption on servers.
 - **initcpio Hooks:** The mkinitcpio install/runtime hooks and torrc baked into images for the Tor onion unlock.
+
+## Agent Skills and Hardware Profiles 🤖
+
+`skills/` holds agent skills that walk you through lim's tasks, starting
+with `lim-setup-device` for a new encrypted device. Link them into
+`~/.agents/skills` and `~/.claude/skills` with:
+
+```bash
+make install-skills
+```
+
+The skills read the hardware profiles through `lim --type profiles`; lim
+still asks every question that writes to a device. To add a profile for new
+hardware:
+
+1. Add `lim/data/profiles/<name>.yml` with `architecture`,
+   `partition_layout`, `command` (`guided`, `image`, `single` or `raid1`) and
+   the `answers` a skill proposes.
+2. For `guided` and `image`, also set `distribution` and `catalog` (`table`
+   and `key` of an entry in `lim/distributions.yml`).
+3. Run `make test-unit`: the profile tests load every profile against the
+   catalog.
 
 ## Remote LUKS Unlock via Tor 🧅
 

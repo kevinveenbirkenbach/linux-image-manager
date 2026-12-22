@@ -1,3 +1,4 @@
+import errno
 import os
 import pwd
 import subprocess
@@ -8,7 +9,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from lim.core import runner, system, ui
+from lim.core import device, runner, system, ui, write_plan
 from lim.core.errors import LimError
 from lim.image.initramfs.update import register
 
@@ -47,6 +48,10 @@ class FakeRunner:
         self.failures: set[str] = set()
         self.success_by_fragment: dict[str, bool] = {}
         self.sudo_log: list[tuple[list[str], bool]] = []
+        self.busy: set[str] = set()
+
+    def busy_reason(self, path: str) -> str:
+        return os.strerror(errno.EBUSY) if path in self.busy else ""
 
     def _fails(self, cmd: list[str]) -> bool:
         joined = " ".join(cmd)
@@ -111,6 +116,7 @@ def fake_runner(monkeypatch):
     monkeypatch.setattr(runner, "succeeds", fake.succeeds)
     monkeypatch.setattr(runner, "pipeline", fake.pipeline)
     monkeypatch.setattr(runner, "sync_disks", fake.sync_disks)
+    monkeypatch.setattr(device, "busy_reason", fake.busy_reason)
     return fake
 
 
@@ -140,3 +146,15 @@ def home(tmp_path, monkeypatch):
     monkeypatch.setattr(system, "real_user", lambda: "op")
     monkeypatch.setattr(register.pwd, "getpwnam", lambda _name: owner)
     return home
+
+
+@pytest.fixture
+def planned(monkeypatch):
+    calls: list[tuple] = []
+    monkeypatch.setattr(write_plan, "confirm_plan", lambda *call: calls.append(call))
+    return calls
+
+
+@pytest.fixture
+def no_plan(monkeypatch):
+    monkeypatch.setattr(write_plan, "confirm_plan", lambda *_call: pytest.fail("plan"))

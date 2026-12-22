@@ -1,4 +1,4 @@
-from lim.core import luks, runner, ui
+from lim.core import luks, runner, ui, write_plan
 from lim.storage.common import StorageTarget, mount_private, select_storage_target
 
 
@@ -12,6 +12,8 @@ def _select_pair() -> tuple[StorageTarget, StorageTarget]:
 
 def setup() -> None:
     first, second = _select_pair()
+    write_plan.confirm_plan(first.device, write_plan.ERASES_DEVICE)
+    write_plan.confirm_plan(second.device, write_plan.ERASES_DEVICE)
 
     ui.info(f"Encrypting {first.device.path}...")
     runner.run(["cryptsetup", "luksFormat", first.device.path], sudo=True)

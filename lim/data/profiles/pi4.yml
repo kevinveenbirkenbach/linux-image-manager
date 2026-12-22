@@ -1,0 +1,10 @@
+architecture: aarch64
+partition_layout: vfat boot partition, ext4 root on LUKS, Tor remote unlock in the initramfs
+command: guided
+distribution: arch
+catalog:
+  table: arch_rpi_images
+  key: "4"
+answers:
+  hostname: raspberry-pi-4
+  login_user: pi
