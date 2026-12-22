@@ -7,8 +7,11 @@ relay_url="$4"
 direct_url="$5"
 
 fetch_both() {
-    curl -s -o /dev/null --max-time 5 "$relay_url" || true
-    curl -s -o /dev/null --max-time 5 "$direct_url" || true
+    for url in "$relay_url" "$direct_url"; do
+        if ! curl -s -o /dev/null --max-time 5 "$url"; then
+            echo "no answer from $url" >&2
+        fi
+    done
 }
 
 lim_tang_unlock_start fetch_both
