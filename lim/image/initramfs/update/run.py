@@ -36,7 +36,7 @@ def refreshes_tor(options: BootUpdateOptions, backend: InitramfsBackend, root: P
     return options.add_tor_unlock or files.tor_enabled(backend, root)
 
 
-def _tor_packages(options: BootUpdateOptions, backend: InitramfsBackend, root: Path) -> list[str]:
+def tor_missing(options: BootUpdateOptions, backend: InitramfsBackend, root: Path) -> list[str]:
     if not refreshes_tor(options, backend, root) or backend.tor_files_installed(root):
         return []
     return backend.missing_tor_packages(backend.package_family(), root)
@@ -134,7 +134,7 @@ def prepare(
     staged: tuple[str, ...],
 ) -> backup.Prepared:
     root = session.root_mount_path
-    tor_packages = _tor_packages(options, backend, root)
+    tor_packages = tor_missing(options, backend, root)
     host_keys = backend.shared_host_key_paths() if options.rotate_host_keys else ()
     tor = backend.boot_config_paths(root) if refreshes_tor(options, backend, root) else ()
     extra = tuple(dict.fromkeys((*host_keys, *tor, *staged)))

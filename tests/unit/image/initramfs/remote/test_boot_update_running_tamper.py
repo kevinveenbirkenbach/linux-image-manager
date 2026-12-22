@@ -4,9 +4,9 @@ import pytest
 
 from lim.core.errors import LimError
 from lim.image.initramfs.initramfs_tools import InitramfsToolsBackend
-from lim.image.initramfs.update import run, running
+from lim.image.initramfs.update import backup, running
 from lim.image.security.tamper import records, transaction
-from lim.image.security.tang import hashes
+from lim.image.security.tang import boot_files, hashes
 from tests.unit.image.initramfs.boot_update_image import make_options
 from tests.unit.image.initramfs.remote.fakes import (
     FULL_LISTING,
@@ -106,37 +106,63 @@ def test_a_left_initrd_names_the_offline_update_as_the_way_to_accept(watched, mo
         watched.update()
 
 
-def test_no_package_transaction_can_start_while_the_update_rebuilds(watched, monkeypatch):
-    lock = watched.root / "var/lib/dpkg/lock-frontend"
-    lock.parent.mkdir(parents=True)
-    rebuild = InitramfsToolsBackend.rebuild_initramfs
-    free = []
+class Probed:
+    def __init__(self, watched, monkeypatch):
+        self.lock = watched.root / "var/lib/dpkg/lock-frontend"
+        self.lock.parent.mkdir(parents=True)
+        self.free = {}
+        self.monkeypatch = monkeypatch
 
-    def rebuild_and_probe(self, root):
-        free.append(could_lock(lock))
-        rebuild(self, root)
+    def at(self, owner, name):
+        original = getattr(owner, name)
 
-    monkeypatch.setattr(InitramfsToolsBackend, "rebuild_initramfs", rebuild_and_probe)
+        def probe(*args):
+            self.free[name] = could_lock(self.lock)
+            return original(*args)
+
+        self.monkeypatch.setattr(owner, name, probe)
+
+
+def test_no_package_transaction_can_start_from_the_backup_to_the_takeover(watched, monkeypatch):
+    probed = Probed(watched, monkeypatch)
+    probed.at(backup, "create")
+    probed.at(InitramfsToolsBackend, "rebuild_initramfs")
+    probed.at(boot_files, "take_over")
     watched.update()
-    assert free == [False]
-    assert could_lock(lock)
+    assert probed.free == {"create": False, "rebuild_initramfs": False, "take_over": False}
+    assert could_lock(probed.lock)
 
 
-def test_a_transaction_that_starts_during_the_update_keeps_its_record(watched, monkeypatch):
-    leave_failed_transaction(watched.root, {}, monkeypatch)
-    prepare = run.prepare
+def test_no_package_transaction_can_start_before_a_failed_update_is_restored(watched, monkeypatch):
+    probed = Probed(watched, monkeypatch)
+    probed.at(backup, "restore")
 
-    def prepare_while_apt_starts(*args):
-        transaction.ADAPTERS["apt"].locked = True
-        return prepare(*args)
+    def broken(_self, _root):
+        raise LimError("update-initramfs failed")
 
-    monkeypatch.setattr(run, "prepare", prepare_while_apt_starts)
-    before, running_now = watched.stored(), records.names(watched.root)
-    with pytest.raises(LimError, match="package transaction"):
+    monkeypatch.setattr(InitramfsToolsBackend, "rebuild_initramfs", broken)
+    with pytest.raises(LimError, match="restored the backup"):
         watched.update()
-    assert records.names(watched.root) == running_now
-    assert records.current_name(watched.root) == running_now[0]
-    assert watched.stored() == before
+    assert probed.free == {"restore": False}
+    assert could_lock(probed.lock)
+
+
+def test_lim_installs_missing_packages_while_the_lock_is_free(watched, monkeypatch):
+    probed = Probed(watched, monkeypatch)
+    missing = [["tor"], []]
+
+    def install(_family, _root, names):
+        if names:
+            probed.free[" ".join(names)] = could_lock(probed.lock)
+
+    monkeypatch.setattr(
+        InitramfsToolsBackend, "missing_tor_packages", lambda *_args: missing.pop(0)
+    )
+    monkeypatch.setattr(InitramfsToolsBackend, "tor_files_installed", lambda *_args: False)
+    monkeypatch.setattr(InitramfsToolsBackend, "install_tor_packages", staticmethod(install))
+    watched.update(add_tor_unlock=True)
+    assert probed.free == {"tor": True}
+    assert watched.stored() == watched.current()
 
 
 def test_a_running_package_transaction_stops_the_update_before_any_write(watched, monkeypatch):

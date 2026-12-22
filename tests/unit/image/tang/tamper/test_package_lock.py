@@ -1,3 +1,7 @@
+import signal
+import subprocess
+import sys
+
 import pytest
 
 from lim.core.errors import LimError
@@ -50,6 +54,32 @@ def test_pacman_refuses_a_lock_of_another_run_and_leaves_it(tmp_path):
     with pytest.raises(LimError, match="package transaction"), pacman.exclusive(tmp_path):
         pass
     assert lock.exists()
+
+
+HOLD_PACMAN = (
+    "import sys\n"
+    "from pathlib import Path\n"
+    "from lim.image.security.tamper import pacman\n"
+    "with pacman.exclusive(Path(sys.argv[1])):\n"
+    "    print('held', flush=True)\n"
+    "    sys.stdin.read()\n"
+)
+
+
+@pytest.mark.parametrize("ending", [signal.SIGHUP, signal.SIGTERM])
+def test_pacman_gives_the_lock_back_when_the_session_ends(tmp_path, ending):
+    lock = tmp_path / "var/lib/pacman/db.lck"
+    lock.parent.mkdir(parents=True)
+    holder = subprocess.Popen(
+        [sys.executable, "-c", HOLD_PACMAN, str(tmp_path)],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+    )
+    assert holder.stdout.readline() == b"held\n"
+    holder.send_signal(ending)
+    holder.communicate()
+    assert holder.returncode == -ending
+    assert not lock.exists()
 
 
 @pytest.mark.parametrize("adapter", [apt, pacman])

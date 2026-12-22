@@ -1,7 +1,10 @@
+import os
+import signal
 import sys
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path, PurePosixPath
+from types import FrameType
 
 from lim.core.errors import LimError
 from lim.image.security.tamper import command
@@ -11,6 +14,7 @@ from lim.image.security.tang.hashes import sha256_file
 
 PRINT_FORMAT = "%n\t%v\t%f"
 DATABASE_LOCK = Path("/var/lib/pacman/db.lck")
+SESSION_ENDINGS = (signal.SIGHUP, signal.SIGTERM)
 
 
 def _cache_dirs(root: Path) -> tuple[Path, ...]:
@@ -74,6 +78,21 @@ def interrupted(_root: Path) -> bool:
 
 
 @contextmanager
+def _released_on(endings: tuple[signal.Signals, ...], lock: Path) -> Iterator[None]:
+    def release(number: int, _frame: FrameType | None) -> None:
+        lock.unlink(missing_ok=True)
+        signal.signal(number, signal.SIG_DFL)
+        os.kill(os.getpid(), number)
+
+    previous = {number: signal.signal(number, release) for number in endings}
+    try:
+        yield
+    finally:
+        for number, handler in previous.items():
+            signal.signal(number, handler)
+
+
+@contextmanager
 def exclusive(root: Path) -> Iterator[None]:
     path = under(root, DATABASE_LOCK)
     if not path.parent.is_dir():
@@ -88,9 +107,10 @@ def exclusive(root: Path) -> Iterator[None]:
             "lock when no pacman runs."
         ) from exc
     try:
-        yield
+        with _released_on(SESSION_ENDINGS, path):
+            yield
     finally:
-        path.unlink()
+        path.unlink(missing_ok=True)
 
 
 def shipped(root: Path, package: Package, boot_dir: Path) -> set[tuple[str, str]]:

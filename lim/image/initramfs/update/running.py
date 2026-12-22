@@ -1,9 +1,8 @@
 import json
-from contextlib import ExitStack
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from lim.core import runner
+from lim.core import runner, ui
 from lim.core.errors import LimError
 from lim.image.initramfs import InitramfsBackend, detect_backend
 from lim.image.initramfs.update import backup, files, guard, register, run
@@ -59,24 +58,18 @@ def _apply_and_guard(
     target: RunningSystem,
     backend: InitramfsBackend,
     prepared: backup.Prepared,
+    refresh: boot_files.Refresh,
 ) -> str:
     root, boot = target.root_mount_path, target.boot_mount_path
     before = guard.stamps(backend.initramfs_images(root, boot))
-    refresh = boot_files.NO_CHECK
-    with ExitStack() as held:
-
-        def rebuild() -> None:
-            nonlocal refresh
-            held.enter_context(boot_files.package_lock(root))
-            refresh = boot_files.check(root, boot, ())
-            backend.rebuild_initramfs(root)
-
-        onion = run.apply_steps(options, target, backend, prepared.tor_packages, rebuild)
-        guard.require_rewritten(backend.initramfs_images(root, boot), before)
-        boot_files.refuse_stale(root, boot, refresh)
-        tor = run.refreshes_tor(options, backend, root)
-        guard.require_unlock_entries(backend, root, boot, tor=tor)
-        boot_files.take_over(root, boot, refresh)
+    onion = run.apply_steps(
+        options, target, backend, prepared.tor_packages, lambda: backend.rebuild_initramfs(root)
+    )
+    guard.require_rewritten(backend.initramfs_images(root, boot), before)
+    boot_files.refuse_stale(root, boot, refresh)
+    tor = run.refreshes_tor(options, backend, root)
+    guard.require_unlock_entries(backend, root, boot, tor=tor)
+    boot_files.take_over(root, boot, refresh)
     return onion
 
 
@@ -112,6 +105,43 @@ def _check(options: BootUpdateOptions, backend: InitramfsBackend, root: Path) ->
         raise SystemExit(CHECK_OUTDATED)
 
 
+def _install_packages(
+    options: BootUpdateOptions, target: RunningSystem, backend: InitramfsBackend
+) -> None:
+    root = target.root_mount_path
+    missing = run.tor_missing(options, backend, root)
+    if not missing:
+        return
+    with boot_files.package_lock(root):
+        boot_files.check(root, target.boot_mount_path, ())
+    ui.warning(f"{' '.join(missing)} is installed before the backup and stays after a rollback.")
+    backend.install_tor_packages(backend.package_family(), root, missing)
+
+
+def _update(
+    options: BootUpdateOptions,
+    target: RunningSystem,
+    backend: InitramfsBackend,
+    backup_parent: Path,
+    sshd: str | None,
+) -> str:
+    refresh = boot_files.check(target.root_mount_path, target.boot_mount_path, ())
+    prepared = run.prepare(options, target, backend, backup_parent, ())
+
+    def steps() -> str:
+        onion = _apply_and_guard(options, target, backend, prepared, refresh)
+        if sshd is not None:
+            _serve_rotated_keys(sshd)
+        return onion
+
+    try:
+        return backup.with_rollback(prepared, target, steps)
+    except LimError as exc:
+        if sshd is not None and isinstance(exc.__cause__, SshdRestartError):
+            _restart_restored(sshd, exc)
+        raise
+
+
 def update_running_system(
     options: BootUpdateOptions, root: Path, backup_parent: Path
 ) -> register.BootResult | None:
@@ -123,22 +153,9 @@ def update_running_system(
     files.report(backend, root, options)
     run.refuse_unsafe(options, backend, root)
     sshd = sshd_unit() if options.rotate_system_host_keys else None
+    _install_packages(options, target, backend)
     with boot_files.package_lock(root):
-        boot_files.check(root, target.boot_mount_path, ())
-    prepared = run.prepare(options, target, backend, backup_parent, ())
-
-    def steps() -> str:
-        onion = _apply_and_guard(options, target, backend, prepared)
-        if sshd is not None:
-            _serve_rotated_keys(sshd)
-        return onion
-
-    try:
-        onion = backup.with_rollback(prepared, target, steps)
-    except LimError as exc:
-        if sshd is not None and isinstance(exc.__cause__, SshdRestartError):
-            _restart_restored(sshd, exc)
-        raise
+        onion = _update(options, target, backend, backup_parent, sshd)
     return register.result_of(backend, root, onion)
 
 
