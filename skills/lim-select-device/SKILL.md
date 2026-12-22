@@ -18,7 +18,8 @@ hand its name to lim. This skill writes nothing and runs no lim command.
    both: the by-id path and the kernel name, which lim asks for.
 
 Before lim erases a disk or rewrites its boot partition, it refuses the disk
-of the running system and any other disk in use, prints the plan and asks for
-the typed device name. Do not repeat or replace these checks.
+of the running system and any other disk in use, prints the plan, asks for the
+typed device name and checks again that the disk is still the same and still
+free. Do not repeat or replace these checks.
 `lim --type chroot` prints no plan: for that command, compare size and model
 of the disk with the user before you pass its name on.

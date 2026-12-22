@@ -74,6 +74,28 @@ def test_single_drive_setup_command_sequence(fake_runner, answers, staging, monk
     assert _volume_steps(fake_runner) == _private_mount_sequence(staging, "encrypteddrive-sdb")
 
 
+@pytest.mark.usefixtures("block_devices", "no_plan")
+def test_single_drive_mount_asks_only_for_the_device(fake_runner, answers):
+    answers("sdb")
+    single_drive.mount()
+    assert len(fake_runner.find("mount", "/dev/mapper/encrypteddrive-sdb")) == 1
+
+
+@pytest.mark.usefixtures("block_devices", "fake_runner")
+@pytest.mark.parametrize("typed", ["sdb", "/dev/sdb", "{by_id}/usb-stick"])
+def test_every_way_to_name_a_disk_selects_its_kernel_name(answers, tmp_path, typed):
+    (tmp_path / "usb-stick").symlink_to("/dev/sdb")
+    answers(typed.format(by_id=tmp_path))
+    assert common.select_storage_target().device == Device("sdb")
+
+
+def test_a_held_name_stays_open(tmp_path):
+    disk = tmp_path / "sdb"
+    disk.touch()
+    device.hold_name(str(disk))
+    assert disk in {descriptor.resolve() for descriptor in Path("/proc/self/fd").iterdir()}
+
+
 def test_single_drive_umount(fake_runner, answers, block_devices):
     answers("sdb")
     single_drive.umount()
@@ -158,5 +180,29 @@ def test_a_wrong_typed_name_writes_nothing(fake_runner, answers, case):
     command, typed = case
     answers(*typed)
     with pytest.raises(LimError, match="did not match"):
+        command()
+    assert {cmd[0] for cmd in fake_runner.commands()} <= {"lsblk", "findmnt"}
+
+
+CHANGES = {"swapped": "is no longer the disk you confirmed", "busy": "is not free"}
+CHANGED_WHILE_LIM_ASKS = {
+    "for its name": (single_drive.setup, ("sdb",), "sdb"),
+    "for the overwrite": (single_drive.setup, ("sdb", "sdb"), "y"),
+    "for the second disk": (raid1.setup, ("sdb", "sdc", "sdb"), "sdc"),
+}
+
+
+@pytest.mark.usefixtures("block_devices")
+@pytest.mark.parametrize("change", CHANGES)
+@pytest.mark.parametrize("case", CHANGED_WHILE_LIM_ASKS.values(), ids=CHANGED_WHILE_LIM_ASKS.keys())
+def test_a_disk_changed_after_its_plan_is_not_written(fake_runner, answers, case, change):
+    command, typed, reply = case
+
+    def change_the_disk() -> str:
+        getattr(fake_runner, change).add("/dev/sdb")
+        return reply
+
+    answers(*typed, change_the_disk)
+    with pytest.raises(LimError, match=f"/dev/sdb {CHANGES[change]}"):
         command()
     assert {cmd[0] for cmd in fake_runner.commands()} <= {"lsblk", "findmnt"}

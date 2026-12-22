@@ -15,4 +15,4 @@ def test_every_run_links_every_skill_even_when_the_paths_hold_a_space(tmp_path):
         for skill_home in (home / ".agents/skills", home / ".claude/skills"):
             links = list(skill_home.iterdir())
             assert {link.name for link in links} == skills
-            assert all((link / "SKILL.md").is_file() for link in links)
+            assert all(link.is_symlink() and (link / "SKILL.md").is_file() for link in links)

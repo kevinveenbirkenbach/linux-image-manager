@@ -66,8 +66,9 @@ def run_setup(tang: TangOptions) -> None:
 
     plan = ImagePlan()
     cache.prepare_image_folder(plan)
-    device = device_module.select_unmounted_device()
-    write_plan.confirm_plan(device, write_plan.ERASES_DEVICE)
+    device = write_plan.confirm_plan(
+        device_module.select_unmounted_device(), write_plan.ERASES_DEVICE
+    )
     _choose_and_verify_image(plan)
     _refuse_tang_without_encryption(plan, tang)
     public_key_path = (
@@ -85,6 +86,7 @@ def run_setup(tang: TangOptions) -> None:
             transfer.transfer_image(plan, session)
         else:
             ui.info("Skipping image transfer...")
+            device_module.refuse_changed(device)
             _refuse_plain_root_for_encryption(plan, session)
 
         if _configures_image(plan):

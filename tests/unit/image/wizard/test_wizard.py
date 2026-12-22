@@ -4,7 +4,7 @@ import pytest
 
 from lim import cli
 from lim.core import profiles
-from lim.core.device import Device
+from lim.core.device import Device, PluggedDisk
 from lim.core.errors import LimError
 from lim.image import wizard
 from lim.image.acquire import choosers, transfer
@@ -15,7 +15,7 @@ from tests.unit.image.wizard.wizard_stubs import stub_image_steps
 
 
 def _session(tmp_path):
-    session = ImageSession(Device("sda"))
+    session = ImageSession(PluggedDisk("sda", "plugged"))
     session.working_folder = tmp_path
     session.boot_mount_path = tmp_path / "boot"
     session.root_mount_path = tmp_path / "root"
@@ -197,7 +197,7 @@ class TestWizardSteps:
 
     def test_select_target_plans_the_erase(self, planned, monkeypatch):
         monkeypatch.setattr(wizard.device_module, "select_device", lambda: Device("sda"))
-        assert wizard._select_target().name == "sda"
+        assert wizard._select_target() == PluggedDisk("sda", "plugged")
         assert planned == [(Device("sda"), wizard.write_plan.ERASES_DEVICE)]
 
 

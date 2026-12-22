@@ -72,6 +72,16 @@ class TestDistributionChoosers:
         assert plan.image_checksum == catalog.retropie_images()["2"]["checksum"]
         assert plan.base_download_url == catalog.retropie_images()["2"]["url"]
 
+    def test_raspios_works_with_a_catalog_older_than_its_memory_limit(
+        self, plan, answers, monkeypatch
+    ):
+        entry = dict(catalog.raspios_images()["lite64"])
+        del entry["luks_memory_cost"]
+        monkeypatch.setattr(catalog, "raspios_images", lambda: {"lite64": entry})
+        answers("lite64")
+        choosers.choose_raspios(plan)
+        assert plan.luks_memory_cost is None
+
     def test_unknown_distribution_raises(self, plan, answers):
         answers("gentoo")
         with pytest.raises(LimError):

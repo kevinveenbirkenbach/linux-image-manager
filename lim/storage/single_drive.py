@@ -9,9 +9,9 @@ CREATE_PARTITION_INPUT = "n\n\n\n\np\nw\n"
 def setup() -> None:
     print("Setups disk encryption")
     target = select_storage_target()
-    write_plan.confirm_plan(target.device, write_plan.ERASES_DEVICE)
+    disk = write_plan.confirm_plan(target.device, write_plan.ERASES_DEVICE)
 
-    device_module.overwrite_device(target.device)
+    device_module.overwrite_device(disk)
 
     ui.info("Creating new GPT partition table...")
     runner.run(

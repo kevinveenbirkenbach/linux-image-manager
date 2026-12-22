@@ -11,6 +11,7 @@ from lim.image.plan import ImagePlan
 
 MIRROR = "http://127.0.0.1:8080/"
 KEYSERVER = "hkp://127.0.0.1:8081"
+SMALLEST_BOARD_KIB = 512 * 1024
 RASPBERRY_PI_PICKS = [
     *[(choosers.choose_raspios, (variant,)) for variant in catalog.raspios_images()],
     *[(choosers.choose_retropie, (version,)) for version in catalog.retropie_images()],
@@ -198,6 +199,15 @@ class TestCatalogAndChooser:
         choosers.choose_raspios(plan)
         verify.confirm_unverified(plan)
         assert plan.verification_waived is False
+
+    @pytest.mark.parametrize("variant", list(catalog.raspios_images()))
+    def test_a_raspios_disk_unlocks_with_a_quarter_of_the_smallest_boards_memory(
+        self, answers, variant
+    ):
+        answers(variant)
+        plan = ImagePlan(distribution="raspios")
+        choosers.choose_raspios(plan)
+        assert int(plan.luks_memory_cost) <= SMALLEST_BOARD_KIB // 4
 
     def test_raspios_download_with_another_digest_is_refused(self, answers, tmp_path):
         answers("lite64")

@@ -21,7 +21,7 @@ SUDOERS_DROP_IN = "/etc/sudoers.d/lim-login-user"
 @dataclass
 class _Answers:
     host_user: str
-    device: device_module.Device
+    device: device_module.PluggedDisk
     pubkey: Path
     hostname: str
     login_user: str
@@ -37,10 +37,8 @@ def _intro() -> None:
     ui.warning("The target device will be COMPLETELY ERASED.")
 
 
-def _select_target() -> device_module.Device:
-    device = device_module.select_device()
-    write_plan.confirm_plan(device, write_plan.ERASES_DEVICE)
-    return device
+def _select_target() -> device_module.PluggedDisk:
+    return write_plan.confirm_plan(device_module.select_device(), write_plan.ERASES_DEVICE)
 
 
 def _ask_pubkey() -> Path:

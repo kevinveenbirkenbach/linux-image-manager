@@ -73,6 +73,19 @@ class TestEncryptionPath:
         setup.run_setup(NO_TANG)
         assert [plan.encrypt_system for plan in steps["configure"]] == [True]
 
+    def test_a_disk_swapped_before_a_skipped_transfer_is_not_configured(
+        self, script, answers, fake_runner
+    ):
+        def swap_the_disk() -> str:
+            fake_runner.swapped.add("/dev/sda")
+            return "N"
+
+        steps = script({"distribution": "arch", "raspberry_pi_version": "4"})
+        answers("sda", "linux", "N", "ext4", swap_the_disk)
+        with pytest.raises(LimError, match="/dev/sda is no longer the disk you confirmed"):
+            setup.run_setup(NO_TANG)
+        assert steps["configure"] == []
+
     def test_encryption_with_a_configuration_path_is_configured(
         self, tmp_path, answers, monkeypatch
     ):

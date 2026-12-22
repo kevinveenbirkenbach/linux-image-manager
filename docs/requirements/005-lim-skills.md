@@ -82,7 +82,9 @@ unlock, repair and update it later without reading lim's code.
     `sudo lim --type guided --profile <name>` for the user to run in their own
     terminal; lim itself asks the passphrases and the typed device name, and
     the agent never types for the user. Rejected: an answers file for lim,
-    because it is more code and still needs a TTY.
+    because it is more code and still needs a TTY. Changed 2026-12-22: the
+    skills print the commands without `sudo`; lim asks for root itself, and
+    `sudo` does not find `~/.local/bin/lim` on Debian, Ubuntu and Fedora.
 12. **Image fields only for image commands**: distribution and catalog
     reference are required only for profiles whose command writes an image
     (`guided`, `image`). The x86 mini-PC profile names `image` (unencrypted)
@@ -147,7 +149,7 @@ flowchart TD
         B0 --> B1["🗣️ Read lim --type profiles, propose answers, lim-select-device"]
         B1 --> B2{"🖥️ Profile command is guided?"}
         B2 -- "❌ no" --> B5["🛑 Stop, name the command and the Raspberry Pi note"]
-        B2 -- "✔️ yes" --> B6["📋 Print sudo lim --type guided --profile name"]
+        B2 -- "✔️ yes" --> B6["📋 Print lim --type guided --profile name"]
         B6 --> B7["👤 User runs it: lim plan, typed name, passphrases"]
         B7 --> B8["🧅 Skill hands the first boot to lim-unlock"]
         B8 --> BT{"🧪 Integration and E2E green?"}
@@ -201,7 +203,11 @@ flowchart TD
 
 - [ ] `lim/data/profiles/` holds one YAML file each for Raspberry Pi 4,
   Raspberry Pi 5, x86 mini-PC and RAID1 server, and the files ship as lim
-  package data.
+  package data. Both Raspberry Pi profiles use Raspberry Pi OS, because
+  `guided` does not finish with Arch Linux ARM yet.
+- [ ] Unlocking an encrypted Raspberry Pi OS disk takes at most a quarter of
+  the memory of a 512 MB board, because the kernel, the initramfs and Tor need
+  room too; a unit test checks every Raspberry Pi OS image of the catalog.
 - [ ] The loader lives in `lim/core/profiles.py`, and `lim/` holds no more than
   12 entries.
 - [ ] Every profile names architecture, partition layout, the lim command it
@@ -245,6 +251,17 @@ flowchart TD
 - [ ] A typed name that differs from the device name aborts with a non-zero
   exit and nothing written; a unit test asserts that no write function is
   called.
+- [ ] The typed name confirms one plugged-in disk, not a device path: right
+  after it, and for an erasing command again before the first command that
+  writes, lim compares the kernel's number of that disk (`diskseq`) with the
+  one it read for the plan and refuses a disk that was unplugged, swapped or
+  taken into use since then. Unit tests prove it for every erasing command,
+  and a root end-to-end test of `single` proves that a disk swapped in while
+  lim asks for the name keeps its data.
+- [ ] From the typed name until lim ends no other disk gets the name of the
+  confirmed one, because lim keeps that disk open; a root end-to-end test of
+  the plan step shows it on a loop device. Not covered: a card swapped in its
+  reader while `cryptsetup` itself asks for a passphrase.
 
 ### lim-setup-device
 
@@ -256,29 +273,34 @@ flowchart TD
 - [ ] Neither skill implements the plan step or the root-disk refusal; both
   stay in lim.
 - [ ] For a profile whose command is `guided` the skill prints
-  `sudo lim --type guided --profile <name>` and does not run it itself.
-- [ ] After lim reports success the skill names the saved record and hands
-  the first boot to `lim-unlock`, which hands over `lim --type remote-unlock`.
+  `lim --type guided --profile <name>` and does not run it itself.
+- [ ] After lim reports that it saved the unlock record and pinned the host
+  key, the skill names the saved record and hands the first boot to
+  `lim-unlock`, which hands over `lim --type remote-unlock`; without one of
+  the two it shows lim's warning instead.
 - [ ] A profile whose lim command is not `guided` stops the skill, names that
   command and, for the x86 mini-PC profile, notes that encryption is Raspberry
   Pi only today.
 
 ### Operations skills
 
-- [ ] `lim-unlock` runs `lim --type remote-unlock` for a saved record and lists
-  the saved names in `~/.config/lim/unlocks/` when the name is unknown.
+- [ ] `lim-unlock` hands over `lim --type remote-unlock` for a saved record and
+  lists the saved names in `~/.config/lim/unlocks/` when the name is unknown.
 - [ ] `lim-rescue` names `lim --type chroot` as its only lim command, read at
   acceptance; a lint test pinning that text is a text-presence test, which
   the repository's quality check refuses.
 - [ ] After `lim --type chroot` ends, `lsblk` lists no LUKS mapper and no
   mount that it opened.
-- [ ] `lim-boot-update` runs `lim --type boot-update --check` first and shows
-  its output.
-- [ ] `lim-boot-update` runs the offline update only after the user confirms,
-  and that run prints the plan step and asks for the typed device name.
+- [ ] `lim-boot-update` hands over `lim --type boot-update --check` first and
+  asks for its output.
+- [ ] `lim-boot-update` hands over the offline update only after the user
+  confirms, and that run prints the plan step and asks for the typed device
+  name.
 - [ ] For a running device `lim-boot-update` names `lim --type boot-update
   --remote NAME --address HOST --remote-user USER`, first with `--check` and
   only after the user confirms without it.
+- [ ] `lim-boot-update` says that the unlock record was updated only when lim
+  reports the record as saved and the host key as pinned.
 
 ### Tests
 
@@ -291,9 +313,9 @@ flowchart TD
     the line limit); they run without root.
   - [ ] The root-disk refusal, the by-id mapping, the plan output, the
     boot-update plan sentence and the typed-name abort are covered by unit
-    tests with a fake `lsblk` and `findmnt` output, placed in existing
-    `tests/unit` subpackages that mirror the code; no new file sits at the top
-    level of `tests/unit`.
+    tests with a fake `lsblk` and `findmnt` output, placed in existing test
+    files or `tests/unit` subpackages; no new file sits at the top level of
+    `tests/unit`.
   - [ ] The `COMMANDS` check of every skill and the no-YAML-parsing check live
     under `tests/lint/` as repository-shape lint and run without root.
 - Integration

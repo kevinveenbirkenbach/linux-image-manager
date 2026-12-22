@@ -22,7 +22,8 @@ Help the user unlock one waiting device with its saved unlock record.
 
    lim numbers the same records: the user picks the one from step 1, keeps
    the saved address with Enter or types the device's IP address, and types
-   the LUKS passphrase into lim, never into the chat.
+   the LUKS passphrase into lim, never into the chat. A saved address that
+   ends in `.onion` needs torsocks and a running tor on this machine.
 4. After the right passphrase the connection closes and the device continues
    to boot. A failure message is the answer to read, not to retry blindly.
    On a host key mismatch stop: another machine may be answering, so never

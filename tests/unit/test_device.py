@@ -5,7 +5,7 @@ import re
 import pytest
 
 from lim.core import device, write_plan
-from lim.core.device import Device
+from lim.core.device import Device, PluggedDisk
 from lim.core.errors import LimError
 
 
@@ -40,7 +40,7 @@ class TestOverwriteDevice:
     @pytest.fixture
     def sda(self, monkeypatch):
         monkeypatch.setattr(Device, "optimal_blocksize", property(lambda self: "4K"))
-        return Device("sda")
+        return PluggedDisk("sda", "plugged")
 
     def test_full_overwrite(self, sda, fake_runner, answers):
         answers("y")
@@ -181,6 +181,23 @@ class TestBusyReason:
         assert device.busy_reason(str(tmp_path / "unplugged")) == os.strerror(errno.ENOENT)
 
 
+class TestDiskSequence:
+    @pytest.mark.parametrize("name", ["sda", "sda1"])
+    def test_a_partition_has_the_number_of_its_disk(self, tmp_path, monkeypatch, name):
+        disk = tmp_path / "devices/sda"
+        (disk / "sda1").mkdir(parents=True)
+        (disk / "sda1/partition").write_text("1\n")
+        (disk / "diskseq").write_text("42\n")
+        (tmp_path / name).symlink_to(next(tmp_path.rglob(name)))
+        monkeypatch.setattr(device, "SYS_CLASS_BLOCK_PATH", tmp_path)
+        assert device.disk_sequence(f"/dev/{name}") == "42"
+
+    def test_a_disk_without_a_number_is_refused(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(device, "SYS_CLASS_BLOCK_PATH", tmp_path)
+        with pytest.raises(LimError, match="which disk /dev/sda is"):
+            device.disk_sequence("/dev/sda")
+
+
 class TestWritePlan:
     @pytest.fixture
     def by_id(self, monkeypatch, tmp_path):
@@ -220,8 +237,10 @@ class TestWritePlan:
             write_plan.confirm_plan(Device("sda"), write_plan.ERASES_DEVICE)
         assert capsys.readouterr().out == ""
 
-    @pytest.mark.usefixtures("by_id", "fake_runner")
+    @pytest.mark.usefixtures("by_id")
     @pytest.mark.parametrize("typed", ["sda", "/dev/sda"])
-    def test_the_typed_device_name_continues(self, answers, typed):
+    def test_the_typed_device_name_continues_and_is_held(self, fake_runner, answers, typed):
         answers(typed)
-        assert write_plan.confirm_plan(Device("sda"), write_plan.REWRITES_BOOT) is None
+        confirmed = write_plan.confirm_plan(Device("sda"), write_plan.REWRITES_BOOT)
+        assert confirmed == PluggedDisk("sda", "plugged")
+        assert fake_runner.held == ["/dev/sda"]

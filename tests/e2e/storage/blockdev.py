@@ -25,6 +25,7 @@ ROOT_TOOLS = (
     "dd",
     "mount",
     "umount",
+    "udevadm",
 )
 
 ROOT_STORAGE = [
@@ -65,6 +66,12 @@ def attach(backing: Path, *, partscan: bool) -> StorageTarget:
         argv.append("--partscan")
     device_path = run([*argv, str(backing)], stdin_text=None).stdout.strip()
     return StorageTarget(Device(Path(device_path).name))
+
+
+def swap(target: StorageTarget, backing: Path) -> None:
+    run(["udevadm", "settle"], stdin_text=None)
+    run(["losetup", "--detach", target.device.path], stdin_text=None)
+    run(["losetup", target.device.path, str(backing)], stdin_text=None)
 
 
 def release_all(targets: list[StorageTarget]) -> None:

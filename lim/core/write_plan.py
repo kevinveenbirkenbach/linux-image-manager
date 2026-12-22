@@ -1,7 +1,7 @@
 from pathlib import Path
 
 from lim.core import runner, ui
-from lim.core.device import Device, refuse_in_use
+from lim.core.device import Device, PluggedDisk, hold_name, plugged_disk, refuse_changed
 from lim.core.errors import LimError
 
 BY_ID_DIRECTORY = Path("/dev/disk/by-id")
@@ -38,9 +38,12 @@ def print_plan(device: Device, effect: str) -> None:
     print(_lsblk("-no", "NAME,SIZE,FSTYPE,LABEL,MOUNTPOINT", device))
 
 
-def confirm_plan(device: Device, effect: str) -> None:
-    refuse_in_use(device)
-    print_plan(device, effect)
-    answer = ui.ask(f"Type the device name {device.name} to continue:")
-    if answer.removeprefix("/dev/") != device.name:
-        raise LimError(f"Typed name did not match {device.name}; aborting.")
+def confirm_plan(device: Device, effect: str) -> PluggedDisk:
+    disk = plugged_disk(device)
+    print_plan(disk, effect)
+    answer = ui.ask(f"Type the device name {disk.name} to continue:")
+    if answer.removeprefix("/dev/") != disk.name:
+        raise LimError(f"Typed name did not match {disk.name}; aborting.")
+    refuse_changed(disk)
+    hold_name(disk.path)
+    return disk

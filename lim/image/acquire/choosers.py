@@ -108,6 +108,7 @@ def apply_raspios(plan: ImagePlan, variant: str) -> None:
     plan.architecture = entry["architecture"]
     plan.source_url = entry["source_url"]
     plan.image_name = entry["image"]
+    plan.luks_memory_cost = entry.get("luks_memory_cost")
     plan.image_checksum = entry["sha256"]
 
 

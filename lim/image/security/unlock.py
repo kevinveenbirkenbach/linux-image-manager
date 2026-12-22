@@ -73,7 +73,10 @@ def _save(entry: pwd.struct_passwd, name: str, record: dict) -> None:
 
 def _pin(entry: pwd.struct_passwd, name: str, record: dict, host_keys: list[str]) -> None:
     if not host_keys:
-        ui.warning("No initramfs host key found; the first unlock asks to confirm it.")
+        ui.warning(
+            f"No initramfs host key found for {name}; lim --type remote-unlock refuses it until "
+            "lim --type boot-update --rotate-host-keys has made and pinned one."
+        )
         return
     alias = hostkeys.pin(entry, name, record["target"], record["key"], host_keys)
     ui.info(f"Pinned the initramfs host key as {alias} in ~/{hostkeys.SSH_CONFIG_SUBPATH}.")

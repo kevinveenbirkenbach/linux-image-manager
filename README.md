@@ -29,6 +29,8 @@ This command makes Linux Image Manager globally available as `lim` in your termi
 
 The only Python dependency is **PyYAML** (`>=6`), used to read the image catalog. The pip/wheel install pulls it in automatically; on the `package-manager`/symlink install path make sure it is present (`python-yaml` on Arch). The commands also call the usual system tools (`cryptsetup`, `fdisk`, `dd`, `rsync`, `wget`, `gpg`, `encfs`, `pv`, `bsdtar`, ...), so those need to be installed for the command you use.
 
+Commands that erase a disk (`guided`, `image`, `single`, `raid1`) and the offline `boot-update` need Linux 5.15 or newer: it gives every disk you plug in a new number, which is how `lim` notices that the disk you confirmed was unplugged or swapped before `lim` writes to it.
+
 ## Usage ⚙️
 
 `lim` provides a unified interface for all image and storage operations. Commands that need root privileges re-execute themselves with `sudo` automatically. The built-in `--help` option displays detailed usage information.
@@ -139,8 +141,10 @@ hardware:
 1. Add `lim/data/profiles/<name>.yml` with `architecture`,
    `partition_layout`, `command` (`guided`, `image`, `single` or `raid1`) and
    the `answers` a skill proposes.
-2. For `guided` and `image`, also set `distribution` and `catalog` (`table`
-   and `key` of an entry in `lim/distributions.yml`).
+2. For `guided` and `image`, also set `distribution` and `catalog`: the
+   `table` (`arch_rpi_images`, `raspios_images` or `manjaro_gnome_releases`)
+   and the `key` of an entry in `lim/distributions.yml`. `guided` needs a
+   Raspberry Pi image, the only kind lim encrypts today.
 3. Run `make test-unit`: the profile tests load every profile against the
    catalog.
 

@@ -7,6 +7,7 @@ from lim.core import runner, ui
 from lim.core.errors import LimError
 
 SYS_BLOCK_PATH = Path("/sys/block")
+SYS_CLASS_BLOCK_PATH = Path("/sys/class/block")
 BASE_TYPES = ("disk", "loop")
 
 PARTITION_TABLE_INFO = """\
@@ -52,6 +53,11 @@ class Device:
         return f"{self.path}{number}"
 
 
+@dataclass(frozen=True)
+class PluggedDisk(Device):
+    sequence: str
+
+
 def is_block_device(path: str) -> bool:
     try:
         return stat_module.S_ISBLK(Path(path).stat().st_mode)
@@ -86,21 +92,23 @@ def refuse_root_disk(device: Device) -> None:
 def select_device() -> Device:
     ui.info("Available devices:")
     runner.run(["lsblk", "-o", "NAME,SIZE,TYPE,MODEL"], check=False)
-    name = ui.ask("Please type in the name of the device: /dev/")
-    device = Device(name)
-    if not name or not is_block_device(device.path):
-        raise LimError(f"{device.path} is not a valid device.")
+    answer = ui.ask("Please type in the name of the device: /dev/")
+    typed = Path("/dev", answer)
+    device = Device(os.path.relpath(typed.resolve(), "/dev"))
+    if not answer or not is_block_device(device.path):
+        raise LimError(f"{typed} is not a valid device.")
     refuse_root_disk(device)
     ui.info(f"Device path set to: {device.path}")
     ui.info(f"Optimal blocksize set to: {device.optimal_blocksize}")
     return device
 
 
-def overwrite_device(device: Device) -> None:
+def overwrite_device(device: PluggedDisk) -> None:
     print(PARTITION_TABLE_INFO)
     answer = ui.ask(
         f"Should {device.path} be overwritten with zeros before copying? (y/N/block count)"
     )
+    refuse_changed(device)
     if answer == "y":
         ui.info("Overwriting entire device...")
         runner.run(
@@ -169,6 +177,35 @@ def refuse_in_use(device: Device) -> None:
             f"{device.path} is not free ({reason}). If swap, LUKS, LVM, RAID, btrfs or ZFS "
             "uses it, release that first."
         )
+
+
+def disk_sequence(path: str) -> str:
+    node = (SYS_CLASS_BLOCK_PATH / Path(path).resolve().name).resolve()
+    disk = node.parent if (node / "partition").exists() else node
+    try:
+        return (disk / "diskseq").read_text().strip()
+    except OSError as exc:
+        raise LimError(
+            f"The kernel does not tell which disk {path} is ({exc}); lim needs Linux 5.15 or newer."
+        ) from exc
+
+
+def plugged_disk(device: Device) -> PluggedDisk:
+    refuse_in_use(device)
+    return PluggedDisk(device.name, disk_sequence(device.path))
+
+
+def refuse_changed(disk: PluggedDisk) -> None:
+    if plugged_disk(disk) != disk:
+        raise LimError(
+            f"{disk.path} is no longer the disk you confirmed: it was unplugged or swapped. "
+            "Start again."
+        )
+
+
+def hold_name(path: str) -> None:
+    # Exception: never closed, so only a card in the same reader can take this name until lim ends.
+    os.open(path, os.O_RDONLY)
 
 
 def select_unmounted_device() -> Device:

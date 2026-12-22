@@ -3,6 +3,7 @@ import os
 import pwd
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -49,9 +50,14 @@ class FakeRunner:
         self.success_by_fragment: dict[str, bool] = {}
         self.sudo_log: list[tuple[list[str], bool]] = []
         self.busy: set[str] = set()
+        self.swapped: set[str] = set()
+        self.held: list[str] = []
 
     def busy_reason(self, path: str) -> str:
         return os.strerror(errno.EBUSY) if path in self.busy else ""
+
+    def disk_sequence(self, path: str) -> str:
+        return "swapped" if path in self.swapped else "plugged"
 
     def _fails(self, cmd: list[str]) -> bool:
         joined = " ".join(cmd)
@@ -117,21 +123,24 @@ def fake_runner(monkeypatch):
     monkeypatch.setattr(runner, "pipeline", fake.pipeline)
     monkeypatch.setattr(runner, "sync_disks", fake.sync_disks)
     monkeypatch.setattr(device, "busy_reason", fake.busy_reason)
+    monkeypatch.setattr(device, "disk_sequence", fake.disk_sequence)
+    monkeypatch.setattr(write_plan, "hold_name", fake.held.append)
     return fake
 
 
 @pytest.fixture
 def answers(monkeypatch):
-    queue: list[str] = []
+    queue: list[str | Callable[[], str]] = []
 
     def fake_ask(question: str) -> str:
         assert queue, f"No scripted answer left for question: {question}"
-        return queue.pop(0)
+        reply = queue.pop(0)
+        return reply() if callable(reply) else reply
 
     monkeypatch.setattr(ui, "ask", fake_ask)
     monkeypatch.setattr(ui, "ask_secret", fake_ask)
 
-    def feed(*items: str) -> None:
+    def feed(*items: str | Callable[[], str]) -> None:
         queue.extend(items)
 
     return feed
@@ -151,7 +160,12 @@ def home(tmp_path, monkeypatch):
 @pytest.fixture
 def planned(monkeypatch):
     calls: list[tuple] = []
-    monkeypatch.setattr(write_plan, "confirm_plan", lambda *call: calls.append(call))
+
+    def confirm_plan(target: device.Device, effect: str) -> device.PluggedDisk:
+        calls.append((target, effect))
+        return device.PluggedDisk(target.name, "plugged")
+
+    monkeypatch.setattr(write_plan, "confirm_plan", confirm_plan)
     return calls
 
 
