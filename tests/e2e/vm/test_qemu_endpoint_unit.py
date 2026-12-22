@@ -6,7 +6,9 @@ from collections.abc import Callable, Iterator
 import pytest
 
 from tests.e2e import tor_harness
-from tests.e2e.qemu.boot import endpoint
+from tests.e2e.qemu import config
+from tests.e2e.qemu.boot import endpoint, unlock
+from tests.e2e.qemu.timing import BootBudget
 from tests.e2e.vm.test_qemu_harness_unit import _spec
 
 GRANTED = b"250 OK\r\n250 OK\r\n250 closing connection\r\n"
@@ -97,17 +99,76 @@ class TestOnionAnswer:
         assert received[0].count(b"NEWNYM") == 1
 
 
+class Clock:
+    def __init__(self):
+        self.now = 1000
+
+    def monotonic(self):
+        return self.now
+
+    def sleep(self, seconds):
+        self.now += seconds
+
+
+class InlineThread:
+    def __init__(self, target, args, daemon):
+        self._run = lambda: target(*args)
+
+    def start(self):
+        self._run()
+
+    def is_alive(self):
+        return False
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    clock = Clock()
+    monkeypatch.setattr(endpoint, "time", clock)
+    monkeypatch.setattr(unlock, "time", clock)
+    return clock
+
+
 class TestProbe:
     def test_a_held_delivery_is_never_probed(self, monkeypatch):
         monkeypatch.setattr(endpoint, "answers", lambda _spec: pytest.fail("asked"))
         assert not endpoint.Probe(_spec(), None, 0).answered()
 
-    def test_probes_keep_their_distance(self, monkeypatch):
-        clock = iter([100, 100, 105, 110, 110])
+    def test_probes_keep_their_distance(self, monkeypatch, clock):
         asked = []
-        monkeypatch.setattr(endpoint.time, "monotonic", lambda: next(clock))
-        monkeypatch.setattr(endpoint, "answers", asked.append)
-        probe = endpoint.Probe(_spec(), 10, 100)
-        for _ in range(3):
+        monkeypatch.setattr(endpoint, "answers", lambda _spec: asked.append(clock.now))
+        probe = endpoint.Probe(_spec(), 10, clock.now)
+        for _ in range(25):
             probe.answered()
-        assert len(asked) == 2
+            clock.sleep(1)
+        assert len(asked) == 3
+
+
+class TestFirstDelivery:
+    BUDGET = BootBudget(
+        unlock_timeout=300, initial_delivery_delay=100, ssh_attempt_timeout=1, probe_interval=2
+    )
+
+    def _delivered_after(self, monkeypatch, clock, tmp_path, answers_after):
+        started, deliveries = clock.now, []
+        spec = _spec(work_dir=tmp_path, tor_control=tmp_path / "control")
+
+        def deliver(_spec, _timeout):
+            deliveries.append(clock.now - started)
+            spec.serial_log.write_text(config.BOOT_OK_MARKER)
+
+        monkeypatch.setattr(unlock.threading, "Thread", InlineThread)
+        monkeypatch.setattr(unlock, "_deliver_holding_session_open", deliver)
+        monkeypatch.setattr(unlock, "_require_qemu_running", lambda *_args: None)
+        monkeypatch.setattr(endpoint, "answers", lambda _s: clock.now - started >= answers_after)
+        asked = []
+        monkeypatch.setattr(endpoint, "forget_failed_lookups", asked.append)
+        unlock._await_boot_ok(spec, None, self.BUDGET)
+        assert len(asked) == len(deliveries) == 1
+        return deliveries[0]
+
+    def test_starts_when_the_guest_answers(self, monkeypatch, clock, tmp_path):
+        assert self._delivered_after(monkeypatch, clock, tmp_path, 20) < 25
+
+    def test_starts_at_the_latest_moment_without_an_answer(self, monkeypatch, clock, tmp_path):
+        assert self._delivered_after(monkeypatch, clock, tmp_path, 10**6) == 100

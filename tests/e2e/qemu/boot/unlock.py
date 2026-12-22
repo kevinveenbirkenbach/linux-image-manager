@@ -139,6 +139,8 @@ def _schedule_delivery(
     idle = delivery is None or not delivery.is_alive()
     if not idle or time.monotonic() < next_delivery:
         return delivery, next_delivery
+    if spec.tor_control is not None:
+        endpoint.forget_failed_lookups(spec.tor_control)
     print("\n[harness] delivering passphrase (holding session open) ...", flush=True)
     delivery = threading.Thread(
         target=_deliver_holding_session_open,

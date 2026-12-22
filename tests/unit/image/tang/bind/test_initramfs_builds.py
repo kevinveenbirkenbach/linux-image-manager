@@ -1,4 +1,5 @@
 import shutil
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -56,10 +57,13 @@ def test_an_encrypted_image_builds_its_initramfs_once(image):
     assert image.builds == ["lim"]
 
 
-def test_a_tang_image_builds_its_initramfs_once(image, tang, monkeypatch):
+def test_a_tang_image_builds_its_initramfs_once(image, tmp_path, monkeypatch):
+    config = tmp_path / "transport.json"
+    config.touch()
+
     def bind(*_args):
         packages.install_packages("raspios", image.root, "clevis-initramfs")
 
     monkeypatch.setattr(encryption.tang_flow, "bind", bind)
-    _encrypt(image, tang.wireguard)
+    _encrypt(image, replace(NO_TANG, transport_config=config))
     assert image.builds == ["lim"]
