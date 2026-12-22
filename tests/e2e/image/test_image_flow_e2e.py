@@ -61,7 +61,7 @@ def _copied_root(target, mountpoint):
     ):
         release = "etc/lim-e2e-release"
         assert (root / release).read_bytes() == (artifacts.ROOTFS / release).read_bytes()
-        assert not (root / artifacts.STOCK_HOST_KEY).exists()
+        assert (root / artifacts.STOCK_HOST_KEY).read_bytes() != artifacts.STOCK_HOST_KEY_CONTENT
         yield root
 
 

@@ -13,6 +13,7 @@ DISTRO_TOOL = FIXTURES / "distro-tool.sh"
 DISTRO_TOOLS = ("pacman", "pacman-key", "mkinitcpio", "ssh-keygen")
 TOOL_LOG = "var/log/lim-e2e-tools.log"
 STOCK_HOST_KEY = "etc/ssh/ssh_host_ed25519_key"
+STOCK_HOST_KEY_CONTENT = b"stock host key of the image\n"
 EMPTY_DIRS = (
     "bin",
     "dev",
@@ -87,7 +88,7 @@ def rootfs_tarball(path: Path, busybox: Path) -> Path:
             archive.addfile(symlink)
         for tool in DISTRO_TOOLS:
             _add_bytes(archive, f"usr/bin/{tool}", DISTRO_TOOL.read_bytes(), 0o755)
-        _add_bytes(archive, STOCK_HOST_KEY, b"stock host key of the image\n", 0o600)
+        _add_bytes(archive, STOCK_HOST_KEY, STOCK_HOST_KEY_CONTENT, 0o600)
     return path
 
 
@@ -120,7 +121,7 @@ def disk_image_xz(path: Path, workdir: Path) -> Path:
     shutil.copytree(ROOTFS, root_tree, ignore=shutil.ignore_patterns("boot"))
     (root_tree / "boot").mkdir()
     (root_tree / STOCK_HOST_KEY).parent.mkdir(parents=True)
-    (root_tree / STOCK_HOST_KEY).write_bytes(b"stock host key of the image\n")
+    (root_tree / STOCK_HOST_KEY).write_bytes(STOCK_HOST_KEY_CONTENT)
     partitions = (
         (BOOT_START, _vfat(workdir / "boot.fs", ROOTFS / "boot", BOOT_SECTORS)),
         (ROOT_START, _ext4(workdir / "root.fs", root_tree, ROOT_SECTORS)),
