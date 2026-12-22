@@ -1,13 +1,20 @@
 import hashlib
+import json
 import os
+from pathlib import Path
 
 from lim.core.device import Device
 from lim.image.initramfs import keygen
 from lim.image.initramfs.initramfs_tools import InitramfsToolsBackend
 from lim.image.initramfs.mkinitcpio import MkinitcpioBackend
+from lim.image.initramfs.update import backup
+from lim.image.initramfs.update import run as boot_update
 from lim.image.initramfs.update.options import BootUpdateOptions
 from lim.image.security import unlock
+from lim.image.security.tang import hashes
+from lim.image.security.tang.options import NO_TANG
 from lim.image.session import ImageSession
+from tests.unit.image.tang.tamper.conftest import watch_image
 
 OLD_KEY = "ssh-ed25519 AAAAold old@host"
 NEW_KEY = "ssh-ed25519 AAAAnew new@host"
@@ -99,3 +106,39 @@ def recorded_image(tmp_path, home, key):
     session = build_image(tmp_path, backend)
     unlock.save_record(home, os.getuid(), os.getgid(), "pi", {"target": KEPT_ONION, "key": key})
     return backend, session
+
+
+WATCHED_BOOT_DIR = Path("/boot/firmware")
+
+
+class WatchedImage:
+    def __init__(self, tmp_path, home, monkeypatch):
+        self.backend, self.session = recorded_image(tmp_path, home, "/k")
+        self.home = home
+        self.root = self.session.root_mount_path
+        self.boot = self.session.boot_mount_path
+        self.hash_file = watch_image(self.root, WATCHED_BOOT_DIR)
+        (self.boot / "config.txt").write_bytes(b"auto_initramfs=1\n")
+        (self.boot / "kernel8.img").write_bytes(b"kernel v1")
+        hashes.write(self.hash_file, hashes.hash_boot_dir(self.boot))
+        monkeypatch.setattr(self.backend, "rebuild_initramfs", self._rebuild)
+
+    def _rebuild(self, _root):
+        (self.boot / "initramfs8").write_bytes(b"initramfs rebuilt by lim")
+
+    def stored(self):
+        return hashes.read(self.hash_file)
+
+    def current(self):
+        return hashes.hash_boot_dir(self.boot)
+
+    def update(self, *accepted):
+        named = tuple(WATCHED_BOOT_DIR / name for name in accepted)
+        options = make_options(accept_boot_files=named)
+        boot_update.update_image(options, self.session, self.backend, NO_TANG)
+
+    def backed_up(self):
+        return (self.home / backup.BACKUPS_SUBPATH).exists()
+
+    def record(self):
+        return json.loads((unlock.records_dir(self.home) / "pi.json").read_text())

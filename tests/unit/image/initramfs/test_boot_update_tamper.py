@@ -1,67 +1,28 @@
-import json
 import os
 from pathlib import Path
 
 import pytest
 
 from lim.core.errors import LimError
-from lim.image.initramfs.update import backup
 from lim.image.initramfs.update import run as boot_update
 from lim.image.security import unlock
 from lim.image.security.tamper import records, transaction
 from lim.image.security.tang import hashes
 from lim.image.security.tang.options import NO_TANG
 from lim.image.session import CHROOT_BINDS
-from tests.unit.image.initramfs.boot_update_image import make_options, recorded_image
+from tests.unit.image.initramfs.boot_update_image import WatchedImage, make_options
 from tests.unit.image.tang.tamper.conftest import (
     leave_failed_transaction,
     sha,
     tamper_found,
-    watch_image,
 )
-
-BOOT_DIR = Path("/boot/firmware")
 
 pytestmark = pytest.mark.usefixtures("fake_runner")
 
 
-class Image:
-    def __init__(self, tmp_path, home):
-        self.backend, self.session = recorded_image(tmp_path, home, "/k")
-        self.home = home
-        self.root = self.session.root_mount_path
-        self.boot = self.session.boot_mount_path
-        self.hash_file = watch_image(self.root, BOOT_DIR)
-        (self.boot / "config.txt").write_bytes(b"auto_initramfs=1\n")
-        (self.boot / "kernel8.img").write_bytes(b"kernel v1")
-        hashes.write(self.hash_file, hashes.hash_boot_dir(self.boot))
-
-    def stored(self):
-        return hashes.read(self.hash_file)
-
-    def current(self):
-        return hashes.hash_boot_dir(self.boot)
-
-    def update(self, *accepted):
-        options = make_options(accept_boot_files=tuple(BOOT_DIR / name for name in accepted))
-        boot_update.update_image(options, self.session, self.backend, NO_TANG)
-
-    def backed_up(self):
-        return (self.home / backup.BACKUPS_SUBPATH).exists()
-
-    def record(self):
-        return json.loads((unlock.records_dir(self.home) / "pi.json").read_text())
-
-
 @pytest.fixture
 def image(tmp_path, home, monkeypatch):
-    built = Image(tmp_path, home)
-
-    def rebuild(_root):
-        (built.boot / "initramfs8").write_bytes(b"initramfs rebuilt by lim")
-
-    monkeypatch.setattr(built.backend, "rebuild_initramfs", rebuild)
-    return built
+    return WatchedImage(tmp_path, home, monkeypatch)
 
 
 def _fail_transaction(image, monkeypatch):
