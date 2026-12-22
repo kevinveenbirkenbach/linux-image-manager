@@ -2,10 +2,12 @@ import contextlib
 import os
 import pwd
 import re
+import shutil
 from collections.abc import Iterator
 from pathlib import Path
 
-from lim.core import fsutil, statefile
+from lim.core import fsutil, runner, statefile
+from lim.image.session import chroot_run
 
 KNOWN_HOSTS_SUBPATH = ".config/lim/known_hosts"
 SSH_CONFIG_SUBPATH = ".ssh/config"
@@ -19,6 +21,13 @@ def host_key_alias(name: str) -> str:
 
 def system_host_key_alias(name: str) -> str:
     return f"system.{name}"
+
+
+def generate_system_keys(root: Path) -> None:
+    fsutil.refuse_symlinks(root, root / "etc/ssh")
+    if shutil.which("ssh-keygen") is not None:
+        runner.run(["ssh-keygen", "-A", "-f", str(root)], sudo=True)
+    chroot_run(root, ["ssh-keygen", "-A"])
 
 
 def system_public_keys(root: Path) -> list[str]:

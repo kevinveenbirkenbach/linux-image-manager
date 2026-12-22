@@ -163,19 +163,18 @@ class TestInitramfsToolsBackend:
         conf.parent.mkdir(parents=True)
         conf.write_text("MODULES=most\nUMASK=0022\n")
 
-        InitramfsToolsBackend().configure_initramfs(debian_plan, tmp_path)
+        backend = InitramfsToolsBackend()
+        backend.configure_initramfs(debian_plan, tmp_path)
+        backend.create_initramfs(tmp_path)
 
         assert conf.read_text().splitlines()[-1] == "UMASK=0077"
         assert len(fake_runner.find("chroot", "update-initramfs", "-c", "-k", "all")) == 1
         assert fake_runner.find("chroot", "update-initramfs", "-u") == []
 
-    def test_initramfs_is_updated_when_creating_fails(self, tmp_path, debian_plan, fake_runner):
-        conf = tmp_path / "etc/initramfs-tools/initramfs.conf"
-        conf.parent.mkdir(parents=True)
-        conf.write_text("MODULES=most\n")
+    def test_initramfs_is_updated_when_creating_fails(self, tmp_path, fake_runner):
         fake_runner.failures.add("update-initramfs -c")
 
-        InitramfsToolsBackend().configure_initramfs(debian_plan, tmp_path)
+        InitramfsToolsBackend().create_initramfs(tmp_path)
 
         assert len(fake_runner.find("chroot", "update-initramfs", "-u", "-k", "all")) == 1
 
@@ -188,7 +187,12 @@ class TestBootPartitionMount:
         session = _session(tmp_path)
         session.root_mount_path = root
         backend = get_backend(plan.distribution)
-        for step in ("install_authorized_key", "configure_initramfs", "configure_bootloader"):
+        for step in (
+            "install_authorized_key",
+            "configure_initramfs",
+            "create_initramfs",
+            "configure_bootloader",
+        ):
             monkeypatch.setattr(backend, step, lambda *_args: None)
         monkeypatch.setattr(backend, "install_tor_unlock", lambda *_args: "x.onion")
         monkeypatch.setattr(encryption, "get_backend", lambda _distribution: backend)

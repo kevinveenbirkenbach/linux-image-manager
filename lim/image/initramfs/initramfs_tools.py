@@ -7,6 +7,7 @@ from lim.core.errors import LimError
 from lim.image.initramfs import keygen, transport
 from lim.image.initramfs.base import InitramfsBackend
 from lim.image.plan import ImagePlan
+from lim.image.security import hostkeys
 from lim.image.session import ImageSession, chroot_run
 
 _NTP_SERVER_IP = "162.159.200.123"
@@ -132,8 +133,10 @@ class InitramfsToolsBackend(InitramfsBackend):
     def configure_initramfs(self, _plan: ImagePlan, root: Path) -> None:
         fsutil.ensure_line_in_file(INITRAMFS_UMASK_LINE, root / INITRAMFS_CONF_PATH)
         ui.info("Generating the sshd host keys and keeping them at first boot...")
-        chroot_run(root, ["ssh-keygen", "-A"])
+        hostkeys.generate_system_keys(root)
         chroot_run(root, ["systemctl", "mask", REGENERATE_HOST_KEYS_UNIT])
+
+    def create_initramfs(self, root: Path) -> None:
         ui.info("Regenerating the Debian initramfs (update-initramfs)...")
         try:
             chroot_run(root, ["update-initramfs", "-c", "-k", "all"])
