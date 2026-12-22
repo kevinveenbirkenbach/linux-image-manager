@@ -6,6 +6,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 from tests.e2e.qemu import config
+from tests.e2e.qemu.boot import endpoint
 from tests.e2e.qemu.config import QemuSpec
 from tests.e2e.qemu.timing import BootBudget
 
@@ -138,6 +139,8 @@ def _schedule_delivery(
     idle = delivery is None or not delivery.is_alive()
     if not idle or time.monotonic() < next_delivery:
         return delivery, next_delivery
+    if spec.tor_control is not None:
+        endpoint.forget_failed_lookups(spec.tor_control)
     print("\n[harness] delivering passphrase (holding session open) ...", flush=True)
     delivery = threading.Thread(
         target=_deliver_holding_session_open,
@@ -151,12 +154,14 @@ def _schedule_delivery(
 def _await_boot_ok(spec: QemuSpec, qemu: subprocess.Popen, budget: BootBudget) -> None:
     deadline = time.monotonic() + budget.unlock_timeout
     offset = 0
-    next_delivery = time.monotonic() + budget.initial_delivery_delay
+    started = time.monotonic()
+    next_delivery = started + budget.initial_delivery_delay
     print(
-        f"[harness] waiting {budget.initial_delivery_delay}s for the unlock endpoint "
+        f"[harness] waiting up to {budget.initial_delivery_delay}s for the unlock endpoint "
         "before delivering...",
         flush=True,
     )
+    probe = endpoint.Probe(spec, budget.probe_interval, started)
     delivery: threading.Thread | None = None
     while time.monotonic() < deadline:
         offset = _stream_new_serial(spec, offset)
@@ -164,6 +169,9 @@ def _await_boot_ok(spec: QemuSpec, qemu: subprocess.Popen, budget: BootBudget) -
             print("\n[harness] boot-ok marker seen: LUKS root unlocked and booted.")
             return
         _require_qemu_running(spec, qemu)
+        if delivery is None and probe.answered():
+            next_delivery = time.monotonic()
+            print(f"\n[harness] the unlock endpoint answers after {next_delivery - started:.0f}s")
         delivery, next_delivery = _schedule_delivery(spec, budget, delivery, next_delivery)
         time.sleep(_POLL_INTERVAL)
     raise RuntimeError(

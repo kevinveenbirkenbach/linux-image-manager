@@ -72,7 +72,10 @@ def delivered(spec: QemuSpec) -> bool:
 def boot_by_tang(spec: QemuSpec, transport: str) -> None:
     _fresh_boot(spec)
     budget = timing.boot_budget(spec.accel, transport)
-    boot_unlock.boot_and_unlock(spec, replace(budget, initial_delivery_delay=budget.unlock_timeout))
+    boot_unlock.boot_and_unlock(
+        spec,
+        replace(budget, initial_delivery_delay=budget.unlock_timeout, probe_interval=None),
+    )
 
 
 def boot_by_passphrase_after(spec: QemuSpec, hold: int) -> None:
@@ -80,7 +83,12 @@ def boot_by_passphrase_after(spec: QemuSpec, hold: int) -> None:
     budget = timing.boot_budget(spec.accel, "direct")
     boot_unlock.boot_and_unlock(
         spec,
-        replace(budget, initial_delivery_delay=hold, unlock_timeout=budget.unlock_timeout + hold),
+        replace(
+            budget,
+            initial_delivery_delay=hold,
+            unlock_timeout=budget.unlock_timeout + hold,
+            probe_interval=None,
+        ),
     )
 
 

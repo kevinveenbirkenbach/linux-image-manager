@@ -88,6 +88,16 @@ volume. QEMU boots the `virt` machine with a
 `cortex-a72` under TCG, so `timing.py` grants emulated boots a larger budget
 (boot, SSH attempt and first-delivery delay) than KVM boots.
 
+## When the passphrase is delivered
+
+`boot/endpoint.py` probes the unlock endpoint while the guest boots, and the
+first delivery starts as soon as an SSH server greets. Without an answer it
+starts after `initial_delivery_delay`, or when a probe that is still waiting on
+Tor returns. Over Tor every probe and every delivery first asks the host's Tor
+client for a new identity, because a client repeats no failed onion lookup for
+15 minutes. Chutney guests and the Tang tests that hold the passphrase back on
+purpose are not probed.
+
 ## Keeping the host rootless
 
 Only the image build needs root (there is no rootless dm-crypt). To keep your

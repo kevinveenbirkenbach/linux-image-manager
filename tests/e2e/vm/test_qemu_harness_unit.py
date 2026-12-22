@@ -23,6 +23,7 @@ def _spec(**overrides) -> QemuSpec:
         "passphrase": "secret",
         "ssh_key_path": Path("/work/unlock_key"),
         "cpus": 2,
+        "tor_control": None,
         "onion_address": "abcd.onion",
         "socks_port": 9052,
     }
@@ -161,11 +162,13 @@ class TestOrchestratorGlue:
             "INITRAMFS=/w/initramfs\n"
         )
         cfg = harness.HarnessConfig(repo_root=Path("/repo"), work_dir=tmp_path)
-        spec = harness._load_spec(cfg, ssh_key=tmp_path / "k", socks_port=9052)
+        net = tor_net.PublicTorClient(tmp_path, 9052)
+        spec = harness._load_spec(cfg, tmp_path / "k", net)
         assert spec.luks_uuid == "abc-123"
         assert spec.onion_address == "xyz.onion"
         assert spec.image_path == Path("/w/image.raw")
         assert spec.socks_port == 9052
+        assert spec.tor_control == net.control_socket
 
     def test_env_parser_ignores_comments_and_blanks(self, tmp_path):
         env = tmp_path / "image.env"
