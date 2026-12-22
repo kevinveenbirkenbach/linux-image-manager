@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from lim.core import device as device_module
-from lim.core import fsutil, ui
+from lim.core import fsutil, profiles, ui, write_plan
 from lim.core.errors import LimError
 from lim.image import crossarch
 from lim.image.acquire import cache, choosers, transfer, verify
@@ -21,7 +21,7 @@ SUDOERS_DROP_IN = "/etc/sudoers.d/lim-login-user"
 @dataclass
 class _Answers:
     host_user: str
-    device: device_module.Device
+    device: device_module.PluggedDisk
     pubkey: Path
     hostname: str
     login_user: str
@@ -37,15 +37,8 @@ def _intro() -> None:
     ui.warning("The target device will be COMPLETELY ERASED.")
 
 
-def _select_target() -> device_module.Device:
-    device = device_module.select_device()
-    if device_module.is_mounted(device.path):
-        raise LimError(f"{device.path} is mounted. Unmount it first (umount {device.path}*).")
-    ui.warning(f"Everything on {device.path} will be destroyed.")
-    answer = ui.ask(f"Retype the device name ({device.name}) to confirm ERASE of {device.path}:")
-    if answer.strip().removeprefix("/dev/") != device.name:
-        raise LimError("Confirmation did not match. Aborting.")
-    return device
+def _select_target() -> device_module.PluggedDisk:
+    return write_plan.confirm_plan(device_module.select_device(), write_plan.ERASES_DEVICE)
 
 
 def _ask_pubkey() -> Path:
@@ -94,11 +87,16 @@ def _ask_hostname(host_user: str, *, auto_confirm: bool) -> tuple[str, bool]:
             return hostname, True
 
 
-def _collect(plan: ImagePlan, *, auto_confirm: bool) -> _Answers | None:
+def _collect(
+    plan: ImagePlan, source: profiles.ImageSource | None, *, auto_confirm: bool
+) -> _Answers | None:
     _intro()
     if not ui.confirm("Continue?"):
         return None
-    choosers.choose_linux_image(plan)
+    if source is None:
+        choosers.choose_linux_image(plan)
+    else:
+        choosers.preselect(plan, source)
     verify.confirm_unverified(plan)
     if not can_encrypt(plan):
         raise LimError(
@@ -220,10 +218,20 @@ def _execute(plan: ImagePlan, answers: _Answers) -> None:
         session.destructor()
 
 
-def run_guided(*, auto_confirm: bool) -> None:
+def guided_profile(name: str) -> profiles.Profile:
+    profile = profiles.load(name)
+    if profile.command != "guided":
+        raise LimError(
+            f"Profile {name} uses lim --type {profile.command}, not guided; run that command."
+        )
+    return profile
+
+
+def run_guided(profile_name: str | None, *, auto_confirm: bool) -> None:
     ui.header()
     plan = ImagePlan(encrypt_system=True, tor_unlock=True)
-    answers = _collect(plan, auto_confirm=auto_confirm)
+    source = None if profile_name is None else guided_profile(profile_name).source
+    answers = _collect(plan, source, auto_confirm=auto_confirm)
     if answers is None:
         ui.info("Aborted.")
         return

@@ -6,7 +6,7 @@ import pytest
 
 from lim import catalog, cli
 from lim.cli import Command
-from lim.core import system
+from lim.core import profiles, system
 from lim.core.errors import LimError
 from lim.image.initramfs.update import running
 from lim.image.initramfs.update.options import CHECK_FAILED
@@ -180,8 +180,39 @@ def test_all_registered_commands_have_descriptions():
         assert callable(command.func), name
 
 
-def test_boot_update_flags_need_the_boot_update_type(monkeypatch):
-    monkeypatch.setitem(cli.COMMANDS, "lock", Command(lambda: None, "d", needs_root=False))
+def test_profiles_lists_every_profile_without_root_or_prompt(monkeypatch, capsys):
+    monkeypatch.setattr(system, "ensure_root", lambda: pytest.fail("profiles asked for root"))
+    cli.main(["--type", "profiles"])
+    listed = [line for line in capsys.readouterr().out.splitlines() if not line.startswith(" ")]
+    assert listed == profiles.names()
+
+
+@pytest.mark.parametrize(("argv", "expected"), [([], None), (["--profile", "pi4"], "pi4")])
+def test_guided_receives_the_profile_name(monkeypatch, argv, expected):
+    seen = []
+    guided = Command(lambda name, **_options: seen.append(name), "d", needs_root=False)
+    monkeypatch.setitem(cli.COMMANDS, "guided", guided)
+    cli.main(["--type", "guided", "--auto-confirm", *argv])
+    assert seen == [expected]
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [["--type", "guided", "--profile", "missing"], ["--type", "raid1", "--profile", "pi4"]],
+)
+def test_profile_flag_is_refused_outside_its_use(monkeypatch, argv):
+    ignored = Command(lambda *_a, **_k: None, "d", needs_root=False)
+    for name in ("guided", "raid1"):
+        monkeypatch.setitem(cli.COMMANDS, name, ignored)
     with pytest.raises(SystemExit) as excinfo:
-        cli.main(["--type", "lock", "--auto-confirm", "--rotate-onion"])
+        cli.main([*argv, "--auto-confirm"])
+    assert excinfo.value.code == 2
+
+
+@pytest.mark.parametrize("name", ["lock", "guided"])
+def test_boot_update_flags_need_the_boot_update_type(monkeypatch, name):
+    ignored = Command(lambda *_a, **_k: None, "d", needs_root=False)
+    monkeypatch.setitem(cli.COMMANDS, name, ignored)
+    with pytest.raises(SystemExit) as excinfo:
+        cli.main(["--type", name, "--auto-confirm", "--rotate-onion"])
     assert excinfo.value.code == 2

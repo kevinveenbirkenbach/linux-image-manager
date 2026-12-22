@@ -1,0 +1,9 @@
+architecture: x86_64
+partition_layout: installer image written to the whole device, unencrypted
+command: image
+distribution: manjaro
+catalog:
+  table: manjaro_gnome_releases
+  key: "25"
+answers:
+  encryption: none, lim encrypts Raspberry Pi images only today

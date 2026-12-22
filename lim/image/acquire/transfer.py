@@ -88,6 +88,7 @@ def transfer_arch_image(plan: ImagePlan, session: ImageSession) -> None:
     boot_size = plan.boot_size or DEFAULT_BOOT_SIZE
     ui.info(f"The boot partition will be set to {boot_size}.")
     ui.info("Creating partitions...")
+    device_module.refuse_changed(session.device)
     runner.run(
         ["fdisk", session.device.path],
         input_text=arch_partition_input(boot_size),
@@ -132,6 +133,7 @@ def drop_stock_host_keys(root: Path) -> None:
 def _create_encrypted_layout(plan: ImagePlan, session: ImageSession) -> None:
     boot_size = plan.boot_size or DEFAULT_BOOT_SIZE
     ui.info(f"Creating partitions (boot {boot_size})...")
+    device_module.refuse_changed(session.device)
     runner.run(
         ["fdisk", session.device.path],
         input_text=arch_partition_input(boot_size),
@@ -210,6 +212,7 @@ def transfer_image(
     if interactive:
         if ui.confirm(f"Should the partition table of {session.device.path} be deleted?"):
             ui.info("Deleting...")
+            device_module.refuse_changed(session.device)
             runner.run(["wipefs", "-a", session.device.path], sudo=True)
         else:
             ui.info("Skipping partition table deletion...")
@@ -224,6 +227,7 @@ def transfer_image(
         return
     blocksize = session.device.optimal_blocksize
     ui.info(f"Transfering {plan.image_path.suffix} file...")
+    device_module.refuse_changed(session.device)
     runner.pipeline(
         decompress_command(plan.image_path),
         [

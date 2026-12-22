@@ -3,7 +3,7 @@ from dataclasses import replace
 import pytest
 
 from lim.core import device as device_module
-from lim.core import system
+from lim.core import system, write_plan
 from lim.core.device import Device
 from lim.core.errors import LimError
 from lim.core.readonly import READ_ONLY_MOUNT_OPTIONS
@@ -53,6 +53,7 @@ class TestRunBootUpdate:
         with pytest.raises(LimError, match="the Tang options need a recording flag"):
             boot_update.run_boot_update(make_options(unlock_target="pi"), tang)
 
+    @pytest.mark.usefixtures("no_plan")
     def test_non_luks_root_is_refused_before_decrypting(self, monkeypatch, fake_runner):
         _plugged_device(monkeypatch, lambda _self: None)
         fake_runner.outputs["TYPE"] = "ext4"
@@ -60,6 +61,18 @@ class TestRunBootUpdate:
             boot_update.run_boot_update(make_options(), NO_TANG)
         assert fake_runner.find("cryptsetup") == []
 
+    def test_a_wrong_typed_name_stops_the_update_before_decrypting(
+        self, monkeypatch, fake_runner, answers, capsys
+    ):
+        _plugged_device(monkeypatch, lambda _self: None)
+        fake_runner.outputs["TYPE"] = "crypto_LUKS"
+        answers("sdb")
+        with pytest.raises(LimError, match="Typed name did not match sda"):
+            boot_update.run_boot_update(make_options(), NO_TANG)
+        assert write_plan.REWRITES_BOOT in capsys.readouterr().out
+        assert fake_runner.find("cryptsetup") == []
+
+    @pytest.mark.usefixtures("no_plan")
     def test_check_reports_and_writes_nothing(self, monkeypatch, fake_runner, tmp_path):
         backend = InitramfsToolsBackend()
         image = build_image(tmp_path, backend)

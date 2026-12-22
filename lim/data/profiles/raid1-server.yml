@@ -1,0 +1,5 @@
+architecture: x86_64
+partition_layout: two whole disks, each LUKS, one btrfs with raid1 data and metadata
+command: raid1
+answers:
+  disks: two disks of equal size, neither holding the running system

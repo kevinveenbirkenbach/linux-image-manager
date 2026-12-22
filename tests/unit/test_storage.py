@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from lim.core import device
+from lim.core import device, write_plan
 from lim.core.device import Device
 from lim.core.errors import LimError
 from lim.storage import common, raid1, single_drive
@@ -55,7 +55,7 @@ def test_storage_target_derives_all_paths():
 @pytest.mark.usefixtures("block_devices")
 def test_single_drive_setup_command_sequence(fake_runner, answers, staging, monkeypatch):
     monkeypatch.setattr("lim.core.system.real_user", lambda: "kevin")
-    answers("sdb", "N")
+    answers("sdb", "sdb", "N")
 
     single_drive.setup()
 
@@ -74,6 +74,28 @@ def test_single_drive_setup_command_sequence(fake_runner, answers, staging, monk
     assert _volume_steps(fake_runner) == _private_mount_sequence(staging, "encrypteddrive-sdb")
 
 
+@pytest.mark.usefixtures("block_devices", "no_plan")
+def test_single_drive_mount_asks_only_for_the_device(fake_runner, answers):
+    answers("sdb")
+    single_drive.mount()
+    assert len(fake_runner.find("mount", "/dev/mapper/encrypteddrive-sdb")) == 1
+
+
+@pytest.mark.usefixtures("block_devices", "fake_runner")
+@pytest.mark.parametrize("typed", ["sdb", "/dev/sdb", "{by_id}/usb-stick"])
+def test_every_way_to_name_a_disk_selects_its_kernel_name(answers, tmp_path, typed):
+    (tmp_path / "usb-stick").symlink_to("/dev/sdb")
+    answers(typed.format(by_id=tmp_path))
+    assert common.select_storage_target().device == Device("sdb")
+
+
+def test_a_held_name_stays_open(tmp_path):
+    disk = tmp_path / "sdb"
+    disk.touch()
+    device.hold_name(str(disk))
+    assert disk in {descriptor.resolve() for descriptor in Path("/proc/self/fd").iterdir()}
+
+
 def test_single_drive_umount(fake_runner, answers, block_devices):
     answers("sdb")
     single_drive.umount()
@@ -86,7 +108,7 @@ def test_raid1_setup_restricts_the_root_before_the_public_mount(
     fake_runner, answers, staging, monkeypatch
 ):
     monkeypatch.setattr("lim.core.system.real_user", lambda: "kevin")
-    answers("sdb", "sdc")
+    answers("sdb", "sdc", "sdb", "sdc")
     raid1.setup()
     assert _volume_steps(fake_runner) == _private_mount_sequence(staging, "encrypteddrive-sdb")
 
@@ -114,7 +136,7 @@ def test_failed_mount_leaves_no_staging_folder(fake_runner, staging, monkeypatch
 @pytest.mark.usefixtures("block_devices", "staging")
 def test_raid1_setup_uses_both_whole_devices(fake_runner, answers, monkeypatch):
     monkeypatch.setattr("lim.core.system.real_user", lambda: "kevin")
-    answers("sdb", "sdc")
+    answers("sdb", "sdc", "sdb", "sdc")
     raid1.setup()
     assert len(fake_runner.find("cryptsetup", "luksFormat", "/dev/sdb")) == 1
     assert len(fake_runner.find("cryptsetup", "luksFormat", "/dev/sdc")) == 1
@@ -130,3 +152,57 @@ def test_raid1_setup_uses_both_whole_devices(fake_runner, answers, monkeypatch):
             "/dev/mapper/encrypteddrive-sdc",
         ]
     ]
+
+
+ERASING = {
+    "single": (single_drive.setup, ("sdb", "N"), ["sdb"]),
+    "raid1": (raid1.setup, ("sdb", "sdc"), ["sdb", "sdc"]),
+}
+WRONG_NAME = {
+    "single": (single_drive.setup, ("sdb", "sdc")),
+    "raid1": (raid1.setup, ("sdb", "sdc", "sdb", "sdb")),
+}
+
+
+@pytest.mark.usefixtures("block_devices", "staging", "fake_runner")
+@pytest.mark.parametrize("case", ERASING.values(), ids=ERASING.keys())
+def test_erasing_storage_commands_plan_each_device(answers, planned, monkeypatch, case):
+    command, typed, names = case
+    monkeypatch.setattr("lim.core.system.real_user", lambda: "kevin")
+    answers(*typed)
+    command()
+    assert planned == [(Device(name), write_plan.ERASES_DEVICE) for name in names]
+
+
+@pytest.mark.usefixtures("block_devices")
+@pytest.mark.parametrize("case", WRONG_NAME.values(), ids=WRONG_NAME.keys())
+def test_a_wrong_typed_name_writes_nothing(fake_runner, answers, case):
+    command, typed = case
+    answers(*typed)
+    with pytest.raises(LimError, match="did not match"):
+        command()
+    assert {cmd[0] for cmd in fake_runner.commands()} <= {"lsblk", "findmnt"}
+
+
+CHANGES = {"swapped": "is no longer the disk you confirmed", "busy": "is not free"}
+CHANGED_WHILE_LIM_ASKS = {
+    "for its name": (single_drive.setup, ("sdb",), "sdb"),
+    "for the overwrite": (single_drive.setup, ("sdb", "sdb"), "y"),
+    "for the second disk": (raid1.setup, ("sdb", "sdc", "sdb"), "sdc"),
+}
+
+
+@pytest.mark.usefixtures("block_devices")
+@pytest.mark.parametrize("change", CHANGES)
+@pytest.mark.parametrize("case", CHANGED_WHILE_LIM_ASKS.values(), ids=CHANGED_WHILE_LIM_ASKS.keys())
+def test_a_disk_changed_after_its_plan_is_not_written(fake_runner, answers, case, change):
+    command, typed, reply = case
+
+    def change_the_disk() -> str:
+        getattr(fake_runner, change).add("/dev/sdb")
+        return reply
+
+    answers(*typed, change_the_disk)
+    with pytest.raises(LimError, match=f"/dev/sdb {CHANGES[change]}"):
+        command()
+    assert {cmd[0] for cmd in fake_runner.commands()} <= {"lsblk", "findmnt"}
