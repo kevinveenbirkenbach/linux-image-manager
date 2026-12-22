@@ -10,14 +10,13 @@ from lim.image.security.tamper.settings import under
 from lim.image.security.tang import hashes
 
 RECORD_KEY = "accepted_boot_files"
-Stamp = tuple[int, int]
 
 
 @dataclass(frozen=True)
 class Left:
     path: str
     digest: str | None
-    stamp: Stamp | None
+    written: int | None
 
 
 @dataclass(frozen=True)
@@ -42,14 +41,6 @@ def _refuse_linked_store(root: Path) -> None:
 def write_store(root: Path, found: dict[str, str]) -> None:
     _refuse_linked_store(root)
     hashes.write(_hash_file(root), found)
-
-
-def _stamp(path: Path) -> Stamp | None:
-    try:
-        status = path.lstat()
-    except FileNotFoundError:
-        return None
-    return status.st_ino, status.st_mtime_ns
 
 
 def _relative(path: Path, boot_dir: Path, known: set[str]) -> str:
@@ -112,7 +103,7 @@ def check(root: Path, boot_mount: Path, boot_files: tuple[Path, ...]) -> Refresh
         )
     _log(found, accepted)
     left = tuple(
-        Left(path, state.current.get(path), _stamp(boot_mount / path))
+        Left(path, state.current.get(path), fsutil.written_at(boot_mount / path))
         for path in found.failed_update
         if path not in names
     )
@@ -153,7 +144,7 @@ def refuse_stale(root: Path, boot_mount: Path, refresh: Refresh) -> None:
         for left in refresh.failed_update
         if left.digest is not None
         and now.get(left.path) == left.digest
-        and _stamp(boot_mount / left.path) == left.stamp
+        and fsutil.written_at(boot_mount / left.path) == left.written
     ]
     if stale:
         raise LimError(

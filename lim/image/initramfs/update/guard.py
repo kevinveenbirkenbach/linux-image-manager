@@ -1,7 +1,7 @@
 import re
 from pathlib import Path
 
-from lim.core import runner, ui
+from lim.core import fsutil, runner, ui
 from lim.core.errors import LimError
 from lim.image.initramfs.base import InitramfsBackend
 
@@ -25,18 +25,15 @@ def missing_entries(listing: str, *, tor: bool) -> list[str]:
     ]
 
 
-def _stamp(image: Path) -> tuple[int, int]:
-    status = image.stat()
-    return status.st_ino, status.st_mtime_ns
+def stamps(images: list[Path]) -> dict[Path, int | None]:
+    return {image: fsutil.written_at(image) for image in images}
 
 
-def stamps(images: list[Path]) -> dict[Path, tuple[int, int]]:
-    return {image: _stamp(image) for image in images}
-
-
-def require_rewritten(images: list[Path], before: dict[Path, tuple[int, int]]) -> None:
+def require_rewritten(images: list[Path], before: dict[Path, int | None]) -> None:
     unchanged = [
-        str(image) for image in images if image in before and before[image] == _stamp(image)
+        str(image)
+        for image in images
+        if image in before and before[image] == fsutil.written_at(image)
     ]
     if unchanged:
         raise LimError(

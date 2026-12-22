@@ -3,11 +3,17 @@ from pathlib import Path
 import pytest
 
 from lim.core.errors import LimError
+from lim.image.initramfs.initramfs_tools import InitramfsToolsBackend
 from lim.image.initramfs.update import running
 from lim.image.security.tamper import records
 from lim.image.security.tang import hashes
 from tests.unit.image.initramfs.boot_update_image import make_options
-from tests.unit.image.initramfs.remote.fakes import FULL_LISTING, rebuilds_images, running_root
+from tests.unit.image.initramfs.remote.fakes import (
+    FULL_LISTING,
+    rebuilds_images,
+    renumber,
+    running_root,
+)
 from tests.unit.image.tang.tamper.conftest import (
     leave_failed_transaction,
     tamper_found,
@@ -69,6 +75,21 @@ def test_an_initrd_the_rebuild_leaves_alone_restores_the_backup(watched, monkeyp
     assert watched.stored() == before
     assert records.names(watched.root) == left
     assert (watched.boot / "initramfs8").read_bytes() == b"old initramfs"
+
+
+def test_a_left_initrd_with_only_a_new_inode_number_stays_stale(watched, monkeypatch):
+    leave_failed_transaction(watched.root, {}, monkeypatch)
+    stale = watched.boot / "initrd.img-stale"
+    stale.write_bytes(b"initrd the rebuild never writes")
+    rebuild = InitramfsToolsBackend.rebuild_initramfs
+
+    def rebuild_and_renumber(self, root):
+        rebuild(self, root)
+        renumber(stale)
+
+    monkeypatch.setattr(InitramfsToolsBackend, "rebuild_initramfs", rebuild_and_renumber)
+    with pytest.raises(LimError, match="left by a failed package transaction"):
+        watched.update()
 
 
 def test_a_rejected_sshd_config_restores_the_stored_hashes(watched, fake_runner):

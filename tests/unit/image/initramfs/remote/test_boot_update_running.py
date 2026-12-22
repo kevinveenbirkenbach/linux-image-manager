@@ -18,6 +18,7 @@ from tests.unit.image.initramfs.remote.fakes import (
     FULL_LISTING,
     SYSTEM_KEY,
     rebuilds_images,
+    renumber,
     running_root,
 )
 
@@ -75,6 +76,17 @@ class TestUpdateRunningSystem:
         with pytest.raises(LimError, match="untouched"):
             running.update_running_system(options, root, backups)
         assert backend.authorized_keys_path(root).read_text() == f"{OLD_KEY}\n"
+
+    def test_an_image_with_only_a_new_inode_number_counts_as_untouched(self, target, monkeypatch):
+        _backend, root, backups = target
+
+        def renumber_only(self, root):
+            for image in self.initramfs_images(root, running.boot_dir(root)):
+                renumber(image)
+
+        monkeypatch.setattr(InitramfsToolsBackend, "rebuild_initramfs", renumber_only)
+        with pytest.raises(LimError, match="untouched"):
+            running.update_running_system(make_options(), root, backups)
 
     def test_check_writes_nothing_and_exits_non_zero_when_outdated(self, target):
         backend, root, backups = target

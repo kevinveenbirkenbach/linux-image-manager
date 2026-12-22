@@ -14,6 +14,14 @@ def refuse_symlinks(root: Path, path: Path) -> None:
             raise LimError(f"Refusing to write through the special file {current} inside {root}.")
 
 
+def written_at(path: Path) -> int | None:
+    # Exception: no st_ino, vfat numbers a file anew whenever its inode leaves the cache.
+    try:
+        return path.stat().st_mtime_ns
+    except FileNotFoundError:
+        return None
+
+
 def replace_in_file(search: str, replace: str, path: str | Path) -> None:
     path = Path(path)
     text = path.read_text()

@@ -139,3 +139,9 @@ class FakeSsh:
 
     def commands(self):
         return [remote_command(argv) for argv in [*self.captured, *self.streamed]]
+
+
+def renumber(path):
+    twin = path.with_name(f"{path.name}.twin")
+    shutil.copy2(path, twin)
+    twin.replace(path)
