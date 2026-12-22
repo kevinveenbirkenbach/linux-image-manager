@@ -17,6 +17,18 @@ COMPANION_FLAGS = (
     ("--tang-relay-url", "relay_url"),
 )
 URL_SCHEMES = ("http", "https")
+INITRAMFS_READ_KEYS = (
+    "Address",
+    "AllowedIPs",
+    "DNS",
+    "MTU",
+    "Table",
+    "PreUp",
+    "PostUp",
+    "PreDown",
+    "PostDown",
+    "SaveConfig",
+)
 
 
 def _check_command(options: TangOptions, command_type: str) -> None:
@@ -67,6 +79,18 @@ def _peer_values(wg_quick_text: str, wanted: str) -> list[str]:
     return values
 
 
+def _check_key_spelling(wg_quick_text: str) -> None:
+    exact = {key.lower(): key for key in INITRAMFS_READ_KEYS}
+    for raw in wg_quick_text.splitlines():
+        key = raw.split("#", 1)[0].partition("=")[0].strip()
+        wanted = exact.get(key.lower(), key)
+        if key != wanted:
+            raise LimError(
+                f"WireGuard config key {key} must be spelled {wanted}: the initramfs reads "
+                "the interface config by that exact name."
+            )
+
+
 def allowed_networks(wg_quick_text: str) -> list:
     return [
         ipaddress.ip_network(item, strict=False)
@@ -109,6 +133,7 @@ def _check_routes_stay_off_the_uplink(networks: list, kept: list) -> None:
 def _check_wireguard_host(
     url: str, host: str, wg_quick_text: str, relay: ipaddress.IPv4Address | ipaddress.IPv6Address
 ) -> None:
+    _check_key_spelling(wg_quick_text)
     try:
         address = ipaddress.ip_address(host)
         networks = allowed_networks(wg_quick_text)
