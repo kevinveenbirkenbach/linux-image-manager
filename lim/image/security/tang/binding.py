@@ -54,7 +54,15 @@ class Pending:
 
 def _added(device: str, before: list[clevis.Binding]) -> list[clevis.Binding]:
     known = {binding.slot for binding in before}
-    return [binding for binding in read_bindings(device) if binding.slot not in known]
+    try:
+        found = read_bindings(device)
+    except LimError as exc:
+        raise LimError(
+            f"{exc} clevis luks bind had already added a keyslot on {device}, and it stays "
+            f"unchecked; find it with clevis luks list -d {device} and remove it with "
+            f"clevis luks unbind -d {device} -s <slot>."
+        ) from exc
+    return [binding for binding in found if binding.slot not in known]
 
 
 def _verify(

@@ -2,6 +2,7 @@ from pathlib import Path
 
 import pytest
 
+from lim.core import runner
 from lim.core.errors import LimError
 from lim.image.security.tang import binding
 from tests.unit.image.tang.conftest import ADV
@@ -86,6 +87,21 @@ class TestBind:
         luks.failing.add("unbind")
         with pytest.raises(LimError, match=r"clevis luks list.*keyslot\(s\) 1 .*failed too"):
             _bind()
+
+    def test_an_unreadable_header_after_the_bind_names_the_keyslot_left_behind(
+        self, luks, monkeypatch
+    ):
+        read = runner.output
+
+        def output(cmd, **options):
+            if "bind" in luks.actions():
+                raise LimError("cryptsetup luksDump failed.")
+            return read(cmd, **options)
+
+        monkeypatch.setattr(runner, "output", output)
+        with pytest.raises(LimError, match=r"luksDump failed.*clevis luks unbind -d /dev/sda2"):
+            _bind()
+        assert sorted(luks.slots) == [0, 1]
 
     def test_a_binding_that_already_carries_the_advertisement_stays(self, luks):
         luks.add(1, (RELAY, DIRECT), ADV)
