@@ -10,6 +10,8 @@ from lim.core.errors import LimError
 from lim.image import raspberry, setup
 from lim.image.acquire import retroflag
 from lim.image.plan import ImagePlan
+from lim.image.security import accounts
+from lim.image.security.tang.options import NO_TANG
 from lim.image.session import ImageSession
 
 
@@ -97,14 +99,14 @@ class TestChangePasswords:
         self, tmp_path, answers, fake_runner
     ):
         answers("it's secret", "it's secret")
-        raspberry._change_passwords(tmp_path, "administrator")
+        accounts.change_passwords(tmp_path, "administrator")
         passwords = [text for _, cmd, text in fake_runner.calls if cmd[-1] == "chpasswd"]
         assert passwords == ["administrator:it's secret\nroot:it's secret\n"]
         assert not any("secret" in " ".join(cmd) for cmd in fake_runner.commands())
 
     def test_empty_password_skips_the_change(self, tmp_path, answers, fake_runner):
         answers("")
-        raspberry._change_passwords(tmp_path, "administrator")
+        accounts.change_passwords(tmp_path, "administrator")
         assert fake_runner.calls == []
 
 
@@ -122,7 +124,7 @@ class TestUsersAndKeys:
         monkeypatch.setattr(setup, "_choose_and_verify_image", chosen)
         answers("")
         with pytest.raises(LimError, match="public key"):
-            setup.run_setup()
+            setup.run_setup(NO_TANG)
         assert fake_runner.calls == []
 
     def test_symlinked_hostname_never_reaches_the_build_host(self, tmp_path, answers):
@@ -135,7 +137,7 @@ class TestUsersAndKeys:
     def test_symlinked_home_is_refused_before_any_rename(self, tmp_path, fake_runner):
         (tmp_path / "home").symlink_to("/home")
         with pytest.raises(LimError, match="symlink"):
-            raspberry._select_target_user(tmp_path)
+            accounts.select_target_user(tmp_path)
         assert fake_runner.calls == []
 
 

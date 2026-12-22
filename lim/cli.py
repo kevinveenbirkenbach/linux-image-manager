@@ -14,6 +14,9 @@ from lim.image import wizard as image_wizard
 from lim.image.initramfs.update import entry as boot_update
 from lim.image.initramfs.update import options as boot_update_options
 from lim.image.security import unlock as image_unlock
+from lim.image.security.tang import options as tang_options
+from lim.image.security.tang import validate as tang_validate
+from lim.image.security.tang.help import TANG_NOTES
 from lim.storage import raid1, single_drive
 
 
@@ -137,7 +140,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="lim",
         description="Linux Image Manager: manages Linux images and encrypted storage.",
-        epilog="\n".join(epilog_lines),
+        epilog="\n".join(epilog_lines) + "\n\n" + TANG_NOTES,
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument(
@@ -163,6 +166,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="sha256 hex digest the --catalog file must match; lim refuses the file otherwise.",
     )
     boot_update_options.add_arguments(parser)
+    tang_options.add_arguments(parser)
     return parser
 
 
@@ -170,11 +174,14 @@ def _command_arguments(
     parser: argparse.ArgumentParser, args: argparse.Namespace
 ) -> tuple[tuple, dict]:
     options = boot_update_options.from_args(args)
+    tang = tang_options.from_args(args)
     mode = boot_update_options.mode_from_args(args)
     if args.type == "boot-update":
-        return (options, mode), {}
+        return (options, mode, tang), {}
     if any(astuple(options)) or any(astuple(mode)):
         parser.error("boot-update options need --type boot-update.")
+    if args.type == "image":
+        return (tang,), {}
     if args.type == "guided":
         return (), {"auto_confirm": args.auto_confirm}
     return (), {}
@@ -213,6 +220,7 @@ def main(argv: list[str] | None = None) -> None:
     print(command.description)
 
     try:
+        tang_validate.validate(tang_options.from_args(args), args.type)
         _use_pinned_catalog(args.catalog, args.catalog_sha256)
         if not args.auto_confirm:
             input("Press Enter to execute or Ctrl+C to cancel...")

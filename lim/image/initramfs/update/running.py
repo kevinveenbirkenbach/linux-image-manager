@@ -5,7 +5,7 @@ from pathlib import Path
 from lim.core import runner
 from lim.core.errors import LimError
 from lim.image.initramfs import InitramfsBackend, detect_backend
-from lim.image.initramfs.update import files, guard, register, run
+from lim.image.initramfs.update import backup, files, guard, register, run
 from lim.image.initramfs.update.options import (
     CHECK_OUTDATED,
     BootUpdateMode,
@@ -56,12 +56,14 @@ def _apply_and_guard(
     options: BootUpdateOptions,
     target: RunningSystem,
     backend: InitramfsBackend,
-    prepared: run.Prepared,
+    prepared: backup.Prepared,
     sshd: str | None,
 ) -> str:
     root, boot = target.root_mount_path, target.boot_mount_path
     before = guard.stamps(backend.initramfs_images(root, boot))
-    onion = run.apply_steps(options, target, backend, prepared.tor_packages)
+    onion = run.apply_steps(
+        options, target, backend, prepared.tor_packages, lambda: backend.rebuild_initramfs(root)
+    )
     guard.require_rewritten(backend.initramfs_images(root, boot), before)
     tor = run.refreshes_tor(options, backend, root)
     guard.require_unlock_entries(backend, root, boot, tor=tor)
@@ -111,7 +113,7 @@ def update_running_system(
     sshd = sshd_unit() if options.rotate_system_host_keys else None
     prepared = run.prepare(options, target, backend, backup_parent)
     try:
-        onion = run.with_rollback(
+        onion = backup.with_rollback(
             prepared, target, lambda: _apply_and_guard(options, target, backend, prepared, sshd)
         )
     except LimError as exc:

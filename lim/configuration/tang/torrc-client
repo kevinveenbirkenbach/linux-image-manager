@@ -1,0 +1,4 @@
+DataDirectory /var/lib/tor-tang
+SocksPort 127.0.0.1:9150
+ClientOnionAuthDir /etc/lim/tor-auth
+Log notice file /run/lim/tor-tang.log

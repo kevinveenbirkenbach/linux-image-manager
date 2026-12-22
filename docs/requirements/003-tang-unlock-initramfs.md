@@ -263,7 +263,9 @@ flowchart TD
   archive sha256 equals the recorded one and the package manager's own
   signature check of the archive passes (its detached `.sig` checked with
   `pacman-key --verify` for pacman, the signed `Release` and `Packages`
-  hashes for APT). A mismatching file equal to that file as shipped in such
+  hashes for APT, each `InRelease` checked with the keyrings its source's
+  `Signed-By` names, else with `trusted.gpg` and `trusted.gpg.d`). A
+  mismatching file equal to that file as shipped in such
   a package is a partial package change: lim logs it, takes over its hash
   and sends no tamper report. The initramfs, which no package ships but a
   package transaction regenerates, cannot be checked that way: while a
@@ -293,7 +295,7 @@ flowchart TD
   keyslots.
   A `lim --type boot-update` without `--tang-adv` changes neither and warns,
   naming both, and `--check` reports the duplicate without changing it.
-- [ ] A unit compares the hashes after each boot and, on a mismatch, logs the
+- [x] A unit compares the hashes after each boot and, on a mismatch, logs the
   changed paths and sends a tamper report through the watcher channel of
   requirement 004.
 - [ ] lim copies the file given to `--tang-transport-config` into the

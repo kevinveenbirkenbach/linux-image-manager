@@ -5,6 +5,7 @@ import pytest
 from lim.core.device import Device
 from lim.core.errors import LimError
 from lim.image import setup
+from lim.image.security.tang.options import NO_TANG
 
 
 @pytest.mark.usefixtures("fake_runner")
@@ -46,7 +47,7 @@ class TestEncryptionPath:
         steps = script({"distribution": distribution})
         answers("linux", "y", "y", "ext4", "y")
         with pytest.raises(LimError, match=distribution) as refusal:
-            setup.run_setup()
+            setup.run_setup(NO_TANG)
         assert ("--type guided" in str(refusal.value)) is wizard_can_encrypt
         assert steps["transfer"] == []
         assert steps["download"] == []
@@ -59,7 +60,7 @@ class TestEncryptionPath:
         steps = self._script_setup(image, tmp_path, monkeypatch)
         answers("linux", "y", "N", "ext4", "N")
         with pytest.raises(LimError, match="not LUKS"):
-            setup.run_setup()
+            setup.run_setup(NO_TANG)
         assert steps["configure"] == []
 
     def test_skipped_transfer_onto_a_luks_root_is_configured(
@@ -69,7 +70,7 @@ class TestEncryptionPath:
         image = {"distribution": "arch", "raspberry_pi_version": "4"}
         steps = self._script_setup(image, tmp_path, monkeypatch)
         answers("linux", "y", "N", "ext4", "N")
-        setup.run_setup()
+        setup.run_setup(NO_TANG)
         assert [plan.encrypt_system for plan in steps["configure"]] == [True]
 
     def test_encryption_with_a_configuration_path_is_configured(
@@ -78,7 +79,7 @@ class TestEncryptionPath:
         image = {"distribution": "arch", "raspberry_pi_version": "4"}
         steps = self._script_setup(image, tmp_path, monkeypatch)
         answers("linux", "y", "N", "ext4", "y")
-        setup.run_setup()
+        setup.run_setup(NO_TANG)
         assert [plan.encrypt_system for plan in steps["configure"]] == [True]
 
     def test_unencrypted_image_without_a_configuration_path_is_still_written(
@@ -86,6 +87,6 @@ class TestEncryptionPath:
     ):
         steps = self._script_setup({"distribution": "torbox"}, tmp_path, monkeypatch)
         answers("linux", "N", "ext4", "y")
-        setup.run_setup()
+        setup.run_setup(NO_TANG)
         assert len(steps["transfer"]) == 1
         assert steps["configure"] == []

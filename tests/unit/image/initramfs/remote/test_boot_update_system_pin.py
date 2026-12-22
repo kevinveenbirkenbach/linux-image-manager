@@ -17,6 +17,7 @@ from lim.image.initramfs.initramfs_tools import (
 from lim.image.initramfs.update import run as boot_update
 from lim.image.plan import ImagePlan
 from lim.image.security import hostkeys, unlock
+from lim.image.security.tang.options import NO_TANG
 from lim.image.session import ImageSession
 from tests.unit.image.initramfs.boot_update_image import (
     DISK_UUID,
@@ -41,7 +42,7 @@ class TestOfflinePin:
         ssh = session.root_mount_path / "etc/ssh"
         (ssh / "ssh_host_ed25519_key.pub").write_text(f"{SYSTEM_KEY}\n")
         (ssh / "ssh_host_rsa_key.pub").write_text("ssh-rsa AAAArsa root@pi\n")
-        boot_update.update_image(make_options(add_tor_unlock=True), session, backend)
+        boot_update.update_image(make_options(add_tor_unlock=True), session, backend, NO_TANG)
         pinned = hostkeys.known_hosts_path(home).read_text().splitlines()
         alias = hostkeys.system_host_key_alias("pi")
         assert [line for line in pinned if line.startswith(f"{alias} ")] == [
@@ -54,14 +55,14 @@ class TestOfflinePin:
         backend, session = recorded_image(tmp_path, home, "/k")
         (session.root_mount_path / "etc/ssh/ssh_host_ed25519_key.pub").write_text(f"{SYSTEM_KEY}\n")
         holds = TrustLockHolds(monkeypatch)
-        boot_update.update_image(make_options(add_tor_unlock=True), session, backend)
+        boot_update.update_image(make_options(add_tor_unlock=True), session, backend, NO_TANG)
         assert holds.seen["record"] is not None
         assert holds.seen[hostkeys.system_host_key_alias("pi")] == holds.seen["record"]
 
     @pytest.mark.usefixtures("fake_runner")
     def test_image_without_sshd_keys_leaves_the_system_alias_unpinned(self, tmp_path, home):
         backend, session = recorded_image(tmp_path, home, "/k")
-        boot_update.update_image(make_options(add_tor_unlock=True), session, backend)
+        boot_update.update_image(make_options(add_tor_unlock=True), session, backend, NO_TANG)
         known_hosts = hostkeys.known_hosts_path(home)
         assert not hostkeys.is_pinned(known_hosts, hostkeys.system_host_key_alias("pi"))
 
@@ -72,7 +73,7 @@ class TestOfflinePin:
         outside.write_text("ssh-ed25519 AAAAhost me@laptop\n")
         (session.root_mount_path / "etc/ssh/ssh_host_ed25519_key.pub").symlink_to(outside)
         with pytest.raises(LimError, match="host key pin failed"):
-            boot_update.update_image(make_options(add_tor_unlock=True), session, backend)
+            boot_update.update_image(make_options(add_tor_unlock=True), session, backend, NO_TANG)
 
 
 def _tree_digest(path):
@@ -104,7 +105,7 @@ class TestUnlockTargetAlone:
         key.write_text(f"{SYSTEM_KEY}\n")
         _plug(monkeypatch, fake_runner, image)
         before = {**_tree_digest(image.root_mount_path), **_tree_digest(image.boot_mount_path)}
-        boot_update.run_boot_update(make_options(unlock_target="pi"))
+        boot_update.run_boot_update(make_options(unlock_target="pi"), NO_TANG)
         after = {**_tree_digest(image.root_mount_path), **_tree_digest(image.boot_mount_path)}
         assert after == before
         assert fake_runner.find("update-initramfs") == []
@@ -120,7 +121,7 @@ class TestUnlockTargetAlone:
         _backend, image = recorded_image(tmp_path, home, "/k")
         _plug(monkeypatch, fake_runner, image)
         with pytest.raises(LimError, match="No sshd host key"):
-            boot_update.run_boot_update(make_options(unlock_target="pi"))
+            boot_update.run_boot_update(make_options(unlock_target="pi"), NO_TANG)
         known_hosts = hostkeys.known_hosts_path(home)
         assert not hostkeys.is_pinned(known_hosts, hostkeys.system_host_key_alias("pi"))
         assert "luks_uuid" not in json.loads((unlock.records_dir(home) / "pi.json").read_text())
@@ -129,7 +130,7 @@ class TestUnlockTargetAlone:
         monkeypatch.setattr(device_module, "select_unmounted_device", lambda: pytest.fail("dev"))
         options = make_options(unlock_target="pi", authorized_keys=(new_key_file(tmp_path),))
         with pytest.raises(LimError, match="--unlock-target alone"):
-            boot_update.run_boot_update(options)
+            boot_update.run_boot_update(options, NO_TANG)
 
 
 @pytest.mark.usefixtures("fake_runner")
@@ -138,7 +139,7 @@ def test_refresh_pins_the_system_alias_of_the_record_bound_by_luks_uuid(tmp_path
     saved = {"target": KEPT_ONION, "key": "/k", "luks_uuid": DISK_UUID}
     unlock.save_record(home, os.getuid(), os.getgid(), "box", saved)
     (session.root_mount_path / "etc/ssh/ssh_host_ed25519_key.pub").write_text(f"{SYSTEM_KEY}\n")
-    boot_update.update_image(make_options(), session, backend)
+    boot_update.update_image(make_options(), session, backend, NO_TANG)
     assert hostkeys.system_host_key_alias("box") in _pins(home)
     assert hostkeys.system_host_key_alias("pi") not in _pins(home)
 

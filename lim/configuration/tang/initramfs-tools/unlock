@@ -1,0 +1,12 @@
+#!/bin/sh
+PREREQ="lim-tang-transport"
+prereqs() { echo "$PREREQ"; }
+case "$1" in
+    prereqs) prereqs; exit 0 ;;
+esac
+
+# shellcheck source=/dev/null
+. /etc/lim/tang-unlock.sh
+
+lim_tang_unlock_start lim_tang_deliver_passfifo
+exit 0

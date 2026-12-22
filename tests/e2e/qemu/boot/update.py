@@ -70,11 +70,12 @@ def export_boot(spec: QemuSpec) -> QemuSpec:
         return _exported(spec, loop)
 
 
-def update(spec: QemuSpec, flags: list[str]) -> QemuSpec:
+def update(spec: QemuSpec, flags: list[str], later_steps: list[Step]) -> QemuSpec:
     with account.throwaway() as user, _attached(spec.image_path) as loop:
         steps = [
             Step("name of the device", loop.removeprefix("/dev/")),
             Step("luksOpen", spec.passphrase),
+            *later_steps,
         ]
         outcome = account.run_lim_as(
             user,

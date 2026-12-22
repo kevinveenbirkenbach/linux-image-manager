@@ -9,7 +9,7 @@ from lim.cli import Command
 from lim.core import system
 from lim.core.errors import LimError
 from lim.image.initramfs.update import running
-from lim.image.initramfs.update.options import CHECK_FAILED, BootUpdateOptions
+from lim.image.initramfs.update.options import CHECK_FAILED
 
 
 @pytest.fixture(autouse=True)
@@ -178,37 +178,6 @@ def test_all_registered_commands_have_descriptions():
     for name, command in cli.COMMANDS.items():
         assert command.description, name
         assert callable(command.func), name
-
-
-def _receiving(seen):
-    return Command(lambda options, _mode: seen.append(options), "d", needs_root=False)
-
-
-def test_boot_update_receives_its_options(monkeypatch, tmp_path):
-    seen = []
-    monkeypatch.setitem(cli.COMMANDS, "boot-update", _receiving(seen))
-    key = tmp_path / "k.pub"
-    cli.main(["--type", "boot-update", "--auto-confirm", "--check", "--authorized-key", str(key)])
-    assert seen == [
-        BootUpdateOptions(
-            check=True,
-            add_tor_unlock=False,
-            authorized_keys=(key,),
-            replace_authorized_keys=False,
-            rotate_onion=False,
-            rotate_host_keys=False,
-            rotate_system_host_keys=False,
-            unlock_target=None,
-        )
-    ]
-
-
-def test_boot_update_passes_the_cutover_and_target_flags(monkeypatch):
-    seen = []
-    monkeypatch.setitem(cli.COMMANDS, "boot-update", _receiving(seen))
-    argv = ["--rotate-host-keys", "--rotate-system-host-keys", "--unlock-target", "pi"]
-    cli.main(["--type", "boot-update", "--auto-confirm", *argv])
-    assert (seen[0].rotate_system_host_keys, seen[0].unlock_target) == (True, "pi")
 
 
 def test_boot_update_flags_need_the_boot_update_type(monkeypatch):

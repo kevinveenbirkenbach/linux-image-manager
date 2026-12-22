@@ -1,0 +1,41 @@
+#!/bin/bash
+
+build() {
+    local staging=/etc/lim/tang auth
+    add_file "$staging/transport-config" /etc/lim/transport-config 0600
+    add_file "$staging/transport.sh" /etc/lim/tang-transport.sh
+    add_binary sha256sum
+
+    if [[ -f $staging/wg0.conf ]]; then
+        add_module wireguard
+        add_binary wg
+        add_binary ip
+        add_file "$staging/wg0.conf" /etc/lim/wg0.conf 0600
+    fi
+
+    if [[ -f $staging/tor-client-torrc ]]; then
+        add_binary tor
+        add_binary date
+        add_binary /usr/lib/libnss_dns.so.2
+        add_binary /usr/lib/libnss_files.so.2
+        add_file "$staging/tor-client-torrc" /etc/lim/tor-client-torrc
+        add_file "$staging/proxy.env" /etc/lim/proxy.env
+        for auth in "$staging"/tor-auth/*.auth_private; do
+            add_file "$auth" "/etc/lim/tor-auth/${auth##*/}" 0600
+        done
+        add_dir /etc/lim
+        date -u +%s > "$BUILDROOT/etc/lim/tor-clock-floor"
+    fi
+    add_runscript
+}
+
+help() {
+    cat <<HELPEOF
+Brings up the WireGuard tunnel or the Tor client that carries the Clevis
+request to Tang, and writes the sha256 of the transport config to
+/run/lim/transport-config.sha256 before switch_root.
+
+Place it between netconf and dropbear, so it runs before the clevis hook:
+  HOOKS=(... netconf lim-tang-transport dropbear clevis encryptssh ...)
+HELPEOF
+}

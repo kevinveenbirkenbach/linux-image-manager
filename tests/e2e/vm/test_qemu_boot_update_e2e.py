@@ -33,7 +33,7 @@ def test_boot_update_refreshes_tor_unlock_of_a_built_image(tmp_path, flags):
     )
     with harness.prepared(cfg) as (ssh_key, net):
         built = harness.build(cfg, ssh_key, net)
-        updated = boot_update.update(built, flags)
+        updated = boot_update.update(built, flags, [])
         assert (updated.onion_address == built.onion_address) is not bool(flags)
         started = time.monotonic()
         harness.boot(cfg, updated)

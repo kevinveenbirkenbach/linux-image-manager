@@ -161,6 +161,22 @@ inside the image, so it runs the image's own `update-initramfs` or
 machine, with `/dev`, `/sys` and `/proc` bound in. Only update images you
 built and control: a tampered image gets root on the machine that updates it.
 
+## Tang Unlock and Tamper Check 🔐
+
+`lim --type image` and `lim --type boot-update` bind the encrypted root to a
+Tang server through Clevis with `--tang-url`, `--tang-transport`
+(`wireguard` or `tor`), `--tang-transport-config`, `--tang-adv` and
+`--tang-relay-url`. The binding gets its own LUKS keyslot, so your passphrase
+keyslot and `lim --type remote-unlock` keep working.
+`--remove-tang-unlock` (boot-update only) removes it. The transport config is
+private: lim refuses a file that group or others can read and deletes it after
+a successful bind. Protection of a stolen device rests on the release window of
+the watcher, not on the transport keys, which sit unencrypted in the initramfs.
+
+The image also records the sha256 of every boot file and reports a mismatch
+after each unlock. `lim --help` states what this tamper check detects, what it
+cannot detect, and how `--accept-boot-file` accepts a hand edit.
+
 ## Development & Tests 🧪
 
 The unit suite mocks all external commands, so it runs safely on any machine. The end-to-end tests run the real `lim` and are grouped by pytest markers, so local runs stay fast and CI runs everything on every pull request and every push to master:

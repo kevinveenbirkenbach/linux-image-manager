@@ -16,6 +16,7 @@ class BootUpdateOptions:
     rotate_host_keys: bool
     rotate_system_host_keys: bool
     unlock_target: str | None
+    accept_boot_files: tuple[Path, ...]
 
 
 @dataclass(frozen=True)
@@ -78,6 +79,14 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
         metavar="NAME",
         help="Unlock record to update when boot-update cannot tell which one belongs to the disk.",
     )
+    boot.add_argument(
+        "--accept-boot-file",
+        action="append",
+        type=Path,
+        metavar="PATH",
+        help="Take over the hash of this hand-edited boot file, given by its path on the "
+        "server (e.g. /boot/firmware/config.txt); repeatable. Offline boot-update only.",
+    )
     _add_remote_arguments(parser)
 
 
@@ -91,6 +100,7 @@ def from_args(args: argparse.Namespace) -> BootUpdateOptions:
         rotate_host_keys=args.rotate_host_keys,
         rotate_system_host_keys=args.rotate_system_host_keys,
         unlock_target=args.unlock_target,
+        accept_boot_files=tuple(args.accept_boot_file or ()),
     )
 
 

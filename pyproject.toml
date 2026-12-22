@@ -34,6 +34,10 @@ lim = [
   "configuration/packages/**/*.txt",
   "configuration/initcpio/*",
   "configuration/initramfs-tools/*",
+  "configuration/tang/*",
+  "configuration/tang/*/*",
+  "configuration/tang/*/*/*",
+  "configuration/tamper/*/*",
   "configuration/chroot/*.sh",
 ]
 

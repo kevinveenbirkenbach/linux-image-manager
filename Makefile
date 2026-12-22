@@ -1,4 +1,4 @@
-.PHONY: install install-hooks check quality test test-unit test-e2e-root test-fuse test-tor test-qemu test-qemu-debian test-qemu-tor test-qemu-aarch64 test-qemu-boot-update test-qemu-boot-update-remote test-docker test-remote-integration test-all
+.PHONY: install install-hooks check quality test test-unit test-e2e-root test-fuse test-tor test-qemu test-qemu-debian test-qemu-tor test-qemu-aarch64 test-qemu-boot-update test-qemu-boot-update-remote test-qemu-tang test-docker test-remote-integration test-all
 
 PREFIX := $(HOME)/.local
 PYTHON := python3
@@ -55,6 +55,9 @@ test-qemu-boot-update:
 
 test-qemu-boot-update-remote:
 	$(PYTEST) -m e2e_vm tests/e2e/vm/test_qemu_boot_update_remote_e2e.py -v -s
+
+test-qemu-tang:
+	$(PYTEST) -m e2e_vm tests/e2e/vm/test_qemu_tang_e2e.py -v -s
 
 test-docker:
 	$(PYTEST) -m e2e_docker --ignore=$(REMOTE_INTEGRATION) -v

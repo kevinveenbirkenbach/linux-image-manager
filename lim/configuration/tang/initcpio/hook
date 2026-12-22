@@ -1,0 +1,14 @@
+#!/usr/bin/ash
+
+run_hook() {
+    . /etc/lim/tang-transport.sh
+    msg "tang: bringing up the transport..."
+    lim_tang_transport_up || msg "tang: transport is down, the dropbear prompt stays"
+}
+
+run_cleanuphook() {
+    . /etc/lim/tang-transport.sh
+    lim_tang_transport_digest
+    lim_tang_transport_down
+    return 0
+}

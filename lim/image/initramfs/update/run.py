@@ -1,6 +1,5 @@
 import shutil
 from collections.abc import Callable
-from dataclasses import dataclass
 from pathlib import Path
 
 from lim.core import device as device_module
@@ -11,14 +10,10 @@ from lim.image.initramfs import InitramfsBackend, detect_backend, keygen
 from lim.image.initramfs.update import backup, files, records, register
 from lim.image.initramfs.update.options import CHECK_OUTDATED, BootUpdateOptions
 from lim.image.security import unlock
+from lim.image.security.tang import binding, boot_files
+from lim.image.security.tang import flow as tang_flow
+from lim.image.security.tang.options import TangOptions
 from lim.image.session import ImageSession
-
-
-@dataclass(frozen=True)
-class Prepared:
-    backup_dir: Path
-    extra: tuple[str, ...]
-    tor_packages: list[str]
 
 
 def validate(options: BootUpdateOptions) -> None:
@@ -32,7 +27,8 @@ def validate(options: BootUpdateOptions) -> None:
     if _pins_only(options) and options.authorized_keys:
         raise LimError(
             "--unlock-target alone only pins the system host keys; with --authorized-key it "
-            "needs --replace-authorized-keys or another recording flag."
+            "needs --replace-authorized-keys or another recording flag (--add-tor-unlock, "
+            "--rotate-onion, --rotate-host-keys or --accept-boot-file)."
         )
 
 
@@ -104,6 +100,7 @@ def apply_steps(
     session: ImageSession,
     backend: InitramfsBackend,
     tor_packages: list[str],
+    rebuild: Callable[[], None],
 ) -> str:
     root = session.root_mount_path
     onion = ""
@@ -111,10 +108,11 @@ def apply_steps(
         files.write_authorized_keys(backend, root, options)
     if refreshes_tor(options, backend, root):
         onion = _refresh_tor(options, backend, root, tor_packages)
-        backend.enable_tor_boot(root, session.boot_mount_path)
+        boot = session.boot_mount_path
+        boot_files.own_edit(root, boot, lambda: backend.enable_tor_boot(root, boot))
     if options.rotate_host_keys:
         backend.rotate_host_keys(root)
-    backend.rebuild_initramfs(root)
+    rebuild()
     return onion
 
 
@@ -124,17 +122,8 @@ def _registers(options: BootUpdateOptions) -> bool:
         or options.rotate_onion
         or options.rotate_host_keys
         or options.replace_authorized_keys
+        or bool(options.accept_boot_files)
     )
-
-
-def _restore(prepared: Prepared, session: ImageSession, failure: BaseException) -> None:
-    try:
-        backup.restore(prepared.backup_dir, session, prepared.extra)
-    except (OSError, LimError) as exc:
-        raise LimError(
-            f"Boot update failed ({failure!r}) and restoring the backup failed too ({exc}); "
-            f"restore {prepared.backup_dir} by hand."
-        ) from failure
 
 
 def _backup_extra(
@@ -147,36 +136,34 @@ def _backup_extra(
 
 def prepare(
     options: BootUpdateOptions, session: ImageSession, backend: InitramfsBackend, parent: Path
-) -> Prepared:
+) -> backup.Prepared:
     root = session.root_mount_path
     tor_packages = _tor_packages(options, backend, root)
     extra = _backup_extra(options, backend, root)
-    return Prepared(backup.create(parent, session, extra), extra, tor_packages)
-
-
-def with_rollback(prepared: Prepared, session: ImageSession, step: Callable[[], str]) -> str:
-    try:
-        return step()
-    except BaseException as exc:
-        if prepared.tor_packages:
-            ui.warning(
-                f"The rollback removes no packages: {' '.join(prepared.tor_packages)} may stay "
-                "installed in the image."
-            )
-        _restore(prepared, session, exc)
-        if not isinstance(exc, Exception):
-            raise
-        raise LimError(
-            f"Boot update failed ({exc}); restored the backup {prepared.backup_dir}."
-        ) from exc
+    return backup.Prepared(backup.create(parent, session, extra), extra, tor_packages)
 
 
 def _pins_only(options: BootUpdateOptions) -> bool:
     return options.unlock_target is not None and not _registers(options)
 
 
+def _finish(
+    prepared: backup.Prepared, session: ImageSession, tang: TangOptions, record: Callable[[], None]
+) -> None:
+    tang_flow.forget(tang)
+    steps = (lambda: backup.restore_resolver(prepared.backup_dir, session), record)
+    failed = [exc for step in steps if (exc := tang_flow.attempt(step)) is not None]
+    if failed:
+        raise LimError(
+            f"Boot side updated, but saving the boot file hashes, the unlock record or "
+            f"host key pin failed, or restoring resolv.conf failed "
+            f"({'; '.join(map(str, failed))}); the previous state is kept in "
+            f"{prepared.backup_dir}."
+        ) from failed[0]
+
+
 def update_image(
-    options: BootUpdateOptions, session: ImageSession, backend: InitramfsBackend
+    options: BootUpdateOptions, session: ImageSession, backend: InitramfsBackend, tang: TangOptions
 ) -> None:
     root = session.root_mount_path
     refuse_unsafe(options, backend, root)
@@ -185,24 +172,32 @@ def update_image(
     if _registers(options):
         name, record = records.select(options.unlock_target, session.root_partition_uuid, hostname)
         selected = (name, {**record, "hostname": hostname})
+    tor = refreshes_tor(options, backend, root)
+    boot_files.refuse_unrecorded(options.accept_boot_files, selected, tor=tor)
+    tang_flow.preflight(session.root_partition_path, tang)
+    session.mount_chroot_binds()
+    refresh = boot_files.check(root, session.boot_mount_path, options.accept_boot_files)
     parent = backup.offline_parent(system.real_home(), unlock.record_name(hostname))
     prepared = prepare(options, session, backend, parent)
-    session.mount_chroot_binds()
     session.copy_resolv_conf()
-    onion = with_rollback(
-        prepared, session, lambda: apply_steps(options, session, backend, prepared.tor_packages)
-    )
-    backup.restore_resolver(prepared.backup_dir, session)
-    try:
-        if selected is not None:
-            register.register(options, selected, register.result_of(backend, root, onion))
-        else:
-            register.pin_bound_system(session.root_partition_uuid, root)
-    except (OSError, LimError) as exc:
-        raise LimError(
-            f"Boot side updated, but saving the unlock record or host key pin failed ({exc}); "
-            f"the previous state is kept in {prepared.backup_dir}."
-        ) from exc
+    change = tang_flow.Change(backend, tang_flow.target(session), tang, [])
+
+    def rebuild() -> None:
+        change.apply()
+        backend.rebuild_initramfs(root)
+        boot_files.refuse_stale(root, session.boot_mount_path, refresh)
+
+    def steps() -> str:
+        boot_files.accept(root, refresh)
+        return apply_steps(options, session, backend, prepared.tor_packages, rebuild)
+
+    onion = change.guarded(lambda: backup.with_rollback(prepared, session, steps))
+
+    def record() -> None:
+        boot_files.take_over(root, session.boot_mount_path, refresh)
+        register.record_result(options, session, backend, onion, boot_files.note(selected, refresh))
+
+    change.commit(lambda: _finish(prepared, session, tang, record))
     ui.success(f"Boot side updated; the previous state is kept in {prepared.backup_dir}.")
 
 
@@ -210,12 +205,18 @@ def _check(options: BootUpdateOptions, session: ImageSession) -> None:
     session.decrypt_root_read_only()
     session.mount_partitions_read_only()
     root = session.root_mount_path
-    if not files.report(detect_backend(root), root, options):
+    current = files.report(detect_backend(root), root, options)
+    if binding.report_duplicates(session.root_partition_path) or not current:
         raise SystemExit(CHECK_OUTDATED)
 
 
-def run_boot_update(options: BootUpdateOptions) -> None:
+def run_boot_update(options: BootUpdateOptions, tang: TangOptions) -> None:
     validate(options)
+    if _pins_only(options) and (tang.binds() or tang.remove):
+        raise LimError(
+            "--unlock-target alone only pins the system host keys and changes no boot file; "
+            "the Tang options need a recording flag or a run without --unlock-target."
+        )
     if not system.is_root():
         raise LimError("This script must be executed as root!")
     device = device_module.select_unmounted_device()
@@ -239,6 +240,6 @@ def run_boot_update(options: BootUpdateOptions) -> None:
         backend = detect_backend(root)
         crossarch.ensure_ready(crossarch.image_architecture(root))
         files.report(backend, root, options)
-        update_image(options, session, backend)
+        update_image(options, session, backend, tang)
     finally:
         session.destructor()

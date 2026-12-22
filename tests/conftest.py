@@ -1,3 +1,5 @@
+import os
+import pwd
 import subprocess
 import sys
 from pathlib import Path
@@ -6,8 +8,9 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from lim.core import runner, ui
+from lim.core import runner, system, ui
 from lim.core.errors import LimError
+from lim.image.initramfs.update import register
 
 E2E_MARKERS = ("e2e", "e2e_root", "e2e_fuse", "e2e_vm", "e2e_net", "e2e_docker")
 
@@ -115,8 +118,8 @@ def fake_runner(monkeypatch):
 def answers(monkeypatch):
     queue: list[str] = []
 
-    def fake_ask(prompt: str) -> str:
-        assert queue, f"No scripted answer left for prompt: {prompt}"
+    def fake_ask(question: str) -> str:
+        assert queue, f"No scripted answer left for question: {question}"
         return queue.pop(0)
 
     monkeypatch.setattr(ui, "ask", fake_ask)
@@ -126,3 +129,14 @@ def answers(monkeypatch):
         queue.extend(items)
 
     return feed
+
+
+@pytest.fixture
+def home(tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    home.mkdir()
+    owner = pwd.struct_passwd(("op", "x", os.getuid(), os.getgid(), "", str(home), "/bin/sh"))
+    monkeypatch.setattr(system, "real_home", lambda: home)
+    monkeypatch.setattr(system, "real_user", lambda: "op")
+    monkeypatch.setattr(register.pwd, "getpwnam", lambda _name: owner)
+    return home

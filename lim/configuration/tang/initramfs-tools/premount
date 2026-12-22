@@ -1,0 +1,16 @@
+#!/bin/sh
+PREREQ="dropbear"
+prereqs() { echo "$PREREQ"; }
+case "$1" in
+    prereqs) prereqs; exit 0 ;;
+esac
+
+# shellcheck source=/dev/null
+. /scripts/functions
+# shellcheck source=/dev/null
+. /etc/lim/tang-transport.sh
+
+log_begin_msg "tang: bringing up the transport"
+configure_networking
+lim_tang_transport_up || log_warning_msg "tang: transport is down, the dropbear prompt stays"
+log_end_msg

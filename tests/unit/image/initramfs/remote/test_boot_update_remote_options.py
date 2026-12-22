@@ -1,6 +1,13 @@
+from dataclasses import replace
+
 import pytest
 
 from lim import cli
+from lim.core.errors import LimError
+from lim.image.initramfs.update import entry
+from lim.image.initramfs.update.options import BootUpdateMode
+from lim.image.security.tang.options import NO_TANG
+from tests.unit.image.initramfs.boot_update_image import make_options
 from tests.unit.image.initramfs.remote.fakes import pinned_record, saved_record
 
 
@@ -65,6 +72,26 @@ class TestRemoteOptions:
         assert _lim([*argv, "--add-tor-unlock", "--unlock-target", "pi"]) == 1
         assert "--unlock-target" in capsys.readouterr().out
         assert fake_ssh.commands() == []
+
+    @pytest.mark.parametrize(
+        "offline_only",
+        [
+            ["--accept-boot-file", "/boot/config.txt"],
+            ["--remove-tang-unlock"],
+        ],
+    )
+    def test_offline_only_flags_are_refused_with_remote(self, home, fake_ssh, offline_only):
+        pinned_record(home)
+        argv = ["--remote", "pi", "--address", "pi.lan", "--remote-user", "op"]
+        assert _lim([*argv, "--add-tor-unlock", *offline_only]) == 1
+        assert fake_ssh.commands() == []
+
+
+def test_a_tang_binding_is_refused_with_remote():
+    mode = BootUpdateMode(remote="pi", address="pi.lan", remote_user="op", running_system=False)
+    tang = replace(NO_TANG, url="http://10.20.0.200", transport="wireguard")
+    with pytest.raises(LimError, match="need the offline boot-update"):
+        entry.boot_update(make_options(), mode, tang)
 
 
 def test_remote_flags_need_the_boot_update_type(monkeypatch):

@@ -4,7 +4,7 @@ from pathlib import Path
 from lim import config
 from lim.core import fsutil, runner, ui
 from lim.core.errors import LimError
-from lim.image.initramfs import keygen
+from lim.image.initramfs import keygen, transport
 from lim.image.initramfs.base import InitramfsBackend
 from lim.image.plan import ImagePlan
 from lim.image.session import ImageSession, chroot_run
@@ -49,6 +49,23 @@ class InitramfsToolsBackend(InitramfsBackend):
             ),
             (source_dir / "torrc", root / keygen.TORRC_STAGING_PATH, "0644"),
         )
+
+    def tang_hook_files(self, root: Path) -> tuple[transport.Placement, ...]:
+        source_dir = transport.TANG_SOURCE_DIR / "initramfs-tools"
+        scripts = root / "etc/initramfs-tools/scripts"
+        return (
+            (
+                source_dir / "hook",
+                root / "etc/initramfs-tools/hooks" / transport.TRANSPORT_HOOK,
+                "0755",
+            ),
+            (source_dir / "premount", scripts / "init-premount" / transport.TRANSPORT_HOOK, "0755"),
+            (source_dir / "bottom", scripts / "init-bottom" / transport.TRANSPORT_HOOK, "0755"),
+            (source_dir / "unlock", scripts / "init-premount" / transport.UNLOCK_HOOK, "0755"),
+        )
+
+    def tang_package_collection(self) -> str:
+        return "server/tang-debian"
 
     def tor_package_collection(self) -> str:
         return "server/tor-debian"

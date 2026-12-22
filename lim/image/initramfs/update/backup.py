@@ -1,18 +1,23 @@
 import shutil
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
 from lim.core import fsutil, ui
+from lim.core.errors import LimError
+from lim.image.security.tang import hashes
 from lim.image.session import ImageSession
 
 BACKUPS_SUBPATH = ".local/share/lim/boot-backups"
 RESOLVER_PATH = "etc/resolv.conf"
+HASH_STORE_PATH = hashes.HASH_FILE.parent.relative_to("/").as_posix()
 ROOT_PATHS = (
     "etc/dropbear",
     "etc/dropbear-initramfs",
     "etc/initcpio",
     "etc/initramfs-tools",
+    HASH_STORE_PATH,
     "etc/mkinitcpio.conf",
     RESOLVER_PATH,
     "etc/tor",
@@ -20,6 +25,13 @@ ROOT_PATHS = (
 
 
 FIRMWARE_MOUNT = "firmware"
+
+
+@dataclass(frozen=True)
+class Prepared:
+    backup_dir: Path
+    extra: tuple[str, ...]
+    tor_packages: list[str]
 
 
 def _root_paths(session: ImageSession, extra: tuple[str, ...]) -> tuple[str, ...]:
@@ -102,3 +114,30 @@ def restore(backup_dir: Path, session: ImageSession, extra: tuple[str, ...]) -> 
         if live.exists() or live.is_symlink():
             _prune(live, saved, skip)
         _copy(saved, live, skip)
+
+
+def _restore_or_fail(prepared: Prepared, session: ImageSession, failure: BaseException) -> None:
+    try:
+        restore(prepared.backup_dir, session, prepared.extra)
+    except (OSError, LimError) as exc:
+        raise LimError(
+            f"Boot update failed ({failure!r}) and restoring the backup failed too ({exc}); "
+            f"restore {prepared.backup_dir} by hand."
+        ) from failure
+
+
+def with_rollback(prepared: Prepared, session: ImageSession, step: Callable[[], str]) -> str:
+    try:
+        return step()
+    except BaseException as exc:
+        if prepared.tor_packages:
+            ui.warning(
+                f"The rollback removes no packages: {' '.join(prepared.tor_packages)} may stay "
+                "installed in the image."
+            )
+        _restore_or_fail(prepared, session, exc)
+        if not isinstance(exc, Exception):
+            raise
+        raise LimError(
+            f"Boot update failed ({exc}); restored the backup {prepared.backup_dir}."
+        ) from exc
