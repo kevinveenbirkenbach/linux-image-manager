@@ -52,12 +52,15 @@ class Pending:
         unbind(self.root, self.device, self.added)
 
 
-def _verify(
-    root: Path, device: str, before: list[clevis.Binding], wanted: BindRequest
-) -> clevis.Binding:
+def _added(device: str, before: list[clevis.Binding]) -> list[clevis.Binding]:
     known = {binding.slot for binding in before}
+    return [binding for binding in read_bindings(device) if binding.slot not in known]
+
+
+def _verify(
+    root: Path, device: str, new: list[clevis.Binding], wanted: BindRequest
+) -> clevis.Binding:
     listed = clevis.parse_list(image_session.chroot_output(root, clevis.list_argv(device)))
-    new = [binding for binding in read_bindings(device) if binding.slot not in known]
     if (
         len(new) != 1
         or not clevis.listed_matches(listed, new[0].slot, wanted.urls())
@@ -68,6 +71,18 @@ def _verify(
             "the old binding stays in place."
         )
     return new[0]
+
+
+def _remove_unchecked(
+    root: Path, device: str, new: list[clevis.Binding], failure: LimError
+) -> None:
+    try:
+        unbind(root, device, new)
+    except LimError as exc:
+        raise LimError(
+            f"{failure} Removing the unchecked new keyslot(s) {clevis.slot_names(new)} failed "
+            f"too ({exc}); remove each with clevis luks unbind -d {device} -s <slot>."
+        ) from failure
 
 
 def preflight(device: str, wanted: BindRequest) -> None:
@@ -93,8 +108,13 @@ def add(root: Path, device: str, wanted: BindRequest) -> tuple[int, Pending]:
         clevis.bind_argv(device, wanted.config()),
         error_msg=f"clevis luks bind failed on {device}; the old binding stays in place.",
     )
-    new = _verify(root, device, before, wanted)
-    return new.slot, Pending(root, device, [new], found)
+    new = _added(device, before)
+    try:
+        checked = _verify(root, device, new, wanted)
+    except LimError as exc:
+        _remove_unchecked(root, device, new, exc)
+        raise
+    return checked.slot, Pending(root, device, [checked], found)
 
 
 def removal(root: Path, device: str) -> Pending:

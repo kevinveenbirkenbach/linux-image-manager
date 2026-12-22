@@ -73,13 +73,19 @@ class TestBind:
         assert sorted(luks.slots) == [0, 1]
         assert "unbind" not in luks.actions()
 
-    def test_new_slot_failing_the_list_check_keeps_the_old_binding(self, luks):
+    def test_new_slot_failing_the_list_check_is_removed_and_the_old_binding_stays(self, luks):
         luks.add(1, (RELAY, DIRECT), OLD_ADV)
         luks.listed_pin = "tang"
         with pytest.raises(LimError, match="clevis luks list"):
             _bind()
-        assert 1 in luks.slots
-        assert "unbind" not in luks.actions()
+        assert sorted(luks.slots) == [0, 1]
+        assert _unbound(luks) == [2]
+
+    def test_a_failed_removal_of_the_unchecked_slot_names_that_slot(self, luks):
+        luks.listed_pin = "tang"
+        luks.failing.add("unbind")
+        with pytest.raises(LimError, match=r"clevis luks list.*keyslot\(s\) 1 .*failed too"):
+            _bind()
 
     def test_a_binding_that_already_carries_the_advertisement_stays(self, luks):
         luks.add(1, (RELAY, DIRECT), ADV)
