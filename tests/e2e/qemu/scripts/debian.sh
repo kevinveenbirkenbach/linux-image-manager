@@ -71,9 +71,13 @@ if [ "$ARCH" != "$(uname -m)" ]; then
 fi
 
 banner "bootstrapping Debian $DEB_ARCH rootfs with debootstrap ($SUITE)"
-debootstrap --arch="$DEB_ARCH" --variant=minbase \
+INITRD=No debootstrap --arch="$DEB_ARCH" --variant=minbase \
   --keyring="$DEBIAN_KEYRING" --force-check-gpg \
   --include="$PACKAGES" "$SUITE" "$ROOTFS" "$MIRROR"
+if compgen -G "$ROOTFS/boot/initrd.img-*"; then
+  echo "The packages built an initramfs that the configured build below replaces" >&2
+  exit 1
+fi
 
 banner "binding chroot filesystems"
 cp /etc/resolv.conf "$ROOTFS/etc/resolv.conf"
