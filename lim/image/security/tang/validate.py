@@ -83,11 +83,10 @@ def _check_key_spelling(wg_quick_text: str) -> None:
     exact = {key.lower(): key for key in INITRAMFS_READ_KEYS}
     for raw in wg_quick_text.splitlines():
         key = raw.split("#", 1)[0].partition("=")[0].strip()
-        wanted = exact.get(key.lower(), key)
-        if key != wanted:
+        if key.lower() in exact and key != exact[key.lower()]:
             raise LimError(
-                f"WireGuard config key {key} must be spelled {wanted}: the initramfs reads "
-                "the interface config by that exact name."
+                f"WireGuard config key {key} must be spelled {exact[key.lower()]}: the "
+                "initramfs reads the interface config by that exact name."
             )
 
 
