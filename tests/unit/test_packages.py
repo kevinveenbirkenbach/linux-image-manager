@@ -74,6 +74,11 @@ class TestDeferredInitramfsBuilds:
         log = root / "builds"
         return len(log.read_text().splitlines()) if log.exists() else 0
 
+    def _leave_the_rest_of_a_killed_run(self, root):
+        with packages.deferred_initramfs_builds(root):
+            shutil.copytree(root / "run", root / "rest", symlinks=True)
+        shutil.copytree(root / "rest", root / "run", symlinks=True, dirs_exist_ok=True)
+
     def test_maintainer_scripts_build_only_outside_of_it(self, root, fake_runner):
         with packages.deferred_initramfs_builds(root):
             self._install(root, fake_runner)
@@ -89,18 +94,14 @@ class TestDeferredInitramfsBuilds:
         assert sorted(path for path in root.rglob("*") if path != root / "run") == before
 
     def test_a_rest_of_a_killed_run_is_replaced(self, root, fake_runner):
-        with packages.deferred_initramfs_builds(root):
-            shutil.copytree(root / "run", root / "rest", symlinks=True)
-        shutil.copytree(root / "rest", root / "run", symlinks=True, dirs_exist_ok=True)
+        self._leave_the_rest_of_a_killed_run(root)
         with packages.deferred_initramfs_builds(root):
             self._install(root, fake_runner)
         assert self._builds(root) == 0
         assert list((root / "run").iterdir()) == []
 
     def test_a_folder_planted_in_the_image_defers_nothing(self, root, fake_runner):
-        with packages.deferred_initramfs_builds(root):
-            shutil.copytree(root / "run", root / "rest", symlinks=True)
-        shutil.copytree(root / "rest", root / "run", symlinks=True, dirs_exist_ok=True)
+        self._leave_the_rest_of_a_killed_run(root)
         self._install(root, fake_runner)
         assert self._builds(root) == 1
 
