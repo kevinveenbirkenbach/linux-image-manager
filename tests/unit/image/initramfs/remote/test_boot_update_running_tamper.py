@@ -4,7 +4,7 @@ import pytest
 
 from lim.core.errors import LimError
 from lim.image.initramfs.initramfs_tools import InitramfsToolsBackend
-from lim.image.initramfs.update import running
+from lim.image.initramfs.update import run, running
 from lim.image.security.tamper import records, transaction
 from lim.image.security.tang import hashes
 from tests.unit.image.initramfs.boot_update_image import make_options
@@ -15,6 +15,7 @@ from tests.unit.image.initramfs.remote.fakes import (
     running_root,
 )
 from tests.unit.image.tang.tamper.conftest import (
+    could_lock,
     leave_failed_transaction,
     tamper_found,
     watch_image,
@@ -105,11 +106,44 @@ def test_a_left_initrd_names_the_offline_update_as_the_way_to_accept(watched, mo
         watched.update()
 
 
+def test_no_package_transaction_can_start_while_the_update_rebuilds(watched, monkeypatch):
+    lock = watched.root / "var/lib/dpkg/lock-frontend"
+    lock.parent.mkdir(parents=True)
+    rebuild = InitramfsToolsBackend.rebuild_initramfs
+    free = []
+
+    def rebuild_and_probe(self, root):
+        free.append(could_lock(lock))
+        rebuild(self, root)
+
+    monkeypatch.setattr(InitramfsToolsBackend, "rebuild_initramfs", rebuild_and_probe)
+    watched.update()
+    assert free == [False]
+    assert could_lock(lock)
+
+
+def test_a_transaction_that_starts_during_the_update_keeps_its_record(watched, monkeypatch):
+    leave_failed_transaction(watched.root, {}, monkeypatch)
+    prepare = run.prepare
+
+    def prepare_while_apt_starts(*args):
+        transaction.ADAPTERS["apt"].locked = True
+        return prepare(*args)
+
+    monkeypatch.setattr(run, "prepare", prepare_while_apt_starts)
+    before, running_now = watched.stored(), records.names(watched.root)
+    with pytest.raises(LimError, match="package transaction"):
+        watched.update()
+    assert records.names(watched.root) == running_now
+    assert records.current_name(watched.root) == running_now[0]
+    assert watched.stored() == before
+
+
 def test_a_running_package_transaction_stops_the_update_before_any_write(watched, monkeypatch):
     leave_failed_transaction(watched.root, {}, monkeypatch)
     transaction.ADAPTERS["apt"].locked = True
     running_now = records.names(watched.root)
-    with pytest.raises(LimError, match="transaction is running"):
+    with pytest.raises(LimError, match="package transaction"):
         watched.update()
     assert records.names(watched.root) == running_now
     assert records.current_name(watched.root) == running_now[0]

@@ -1,5 +1,8 @@
 import hashlib
 import json
+import subprocess
+import sys
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
@@ -12,6 +15,29 @@ from lim.image.security.tamper.watcher import SENDER
 from lim.image.security.tang import hashes
 
 BOOT_DIR = Path("/boot/firmware")
+
+
+TRY_LOCK = (
+    "import fcntl, sys\n"
+    "with open(sys.argv[1], 'a+b') as lock:\n"
+    "    fcntl.lockf(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)\n"
+    "    print('held', flush=True)\n"
+    "    sys.stdin.read()\n"
+)
+
+
+def lock_holder(path):
+    return subprocess.Popen(
+        [sys.executable, "-c", TRY_LOCK, str(path)],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+    )
+
+
+def could_lock(path):
+    holder = lock_holder(path)
+    return holder.communicate(b"")[0] == b"held\n"
 
 
 def sha(data):
@@ -76,8 +102,11 @@ class FakePackages:
     def interrupted(self, _root):
         return self.failed
 
-    def busy(self, _root):
-        return self.locked
+    @contextmanager
+    def exclusive(self, _root):
+        if self.locked:
+            raise LimError("A package transaction holds the lock.")
+        yield
 
     def add(self, name, files):
         self.archives[name] = {path: sha(data) for path, data in files.items()}

@@ -1,5 +1,6 @@
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path, PurePosixPath
 
 from lim.core.errors import LimError
@@ -72,8 +73,24 @@ def interrupted(_root: Path) -> bool:
     return False
 
 
-def busy(root: Path) -> bool:
-    return under(root, DATABASE_LOCK).exists()
+@contextmanager
+def exclusive(root: Path) -> Iterator[None]:
+    path = under(root, DATABASE_LOCK)
+    if not path.parent.is_dir():
+        yield
+        return
+    try:
+        path.touch(mode=0o000, exist_ok=False)
+    except FileExistsError as exc:
+        raise LimError(
+            f"A package transaction holds {path}, or left it behind; the boot-update takes over "
+            "no boot file hash beside it. Run it again when pacman has ended, or remove the "
+            "lock when no pacman runs."
+        ) from exc
+    try:
+        yield
+    finally:
+        path.unlink()
 
 
 def shipped(root: Path, package: Package, boot_dir: Path) -> set[tuple[str, str]]:

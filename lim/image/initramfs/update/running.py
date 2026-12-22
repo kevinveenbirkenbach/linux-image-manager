@@ -1,4 +1,5 @@
 import json
+from contextlib import ExitStack
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
@@ -58,18 +59,24 @@ def _apply_and_guard(
     target: RunningSystem,
     backend: InitramfsBackend,
     prepared: backup.Prepared,
-    refresh: boot_files.Refresh,
 ) -> str:
     root, boot = target.root_mount_path, target.boot_mount_path
     before = guard.stamps(backend.initramfs_images(root, boot))
-    onion = run.apply_steps(
-        options, target, backend, prepared.tor_packages, lambda: backend.rebuild_initramfs(root)
-    )
-    guard.require_rewritten(backend.initramfs_images(root, boot), before)
-    boot_files.refuse_stale(root, boot, refresh)
-    tor = run.refreshes_tor(options, backend, root)
-    guard.require_unlock_entries(backend, root, boot, tor=tor)
-    boot_files.take_over(root, boot, refresh)
+    refresh = boot_files.NO_CHECK
+    with ExitStack() as held:
+
+        def rebuild() -> None:
+            nonlocal refresh
+            held.enter_context(boot_files.package_lock(root))
+            refresh = boot_files.check(root, boot, ())
+            backend.rebuild_initramfs(root)
+
+        onion = run.apply_steps(options, target, backend, prepared.tor_packages, rebuild)
+        guard.require_rewritten(backend.initramfs_images(root, boot), before)
+        boot_files.refuse_stale(root, boot, refresh)
+        tor = run.refreshes_tor(options, backend, root)
+        guard.require_unlock_entries(backend, root, boot, tor=tor)
+        boot_files.take_over(root, boot, refresh)
     return onion
 
 
@@ -116,12 +123,12 @@ def update_running_system(
     files.report(backend, root, options)
     run.refuse_unsafe(options, backend, root)
     sshd = sshd_unit() if options.rotate_system_host_keys else None
-    boot_files.refuse_busy(root)
-    refresh = boot_files.check(root, target.boot_mount_path, ())
+    with boot_files.package_lock(root):
+        boot_files.check(root, target.boot_mount_path, ())
     prepared = run.prepare(options, target, backend, backup_parent, ())
 
     def steps() -> str:
-        onion = _apply_and_guard(options, target, backend, prepared, refresh)
+        onion = _apply_and_guard(options, target, backend, prepared)
         if sshd is not None:
             _serve_rotated_keys(sshd)
         return onion

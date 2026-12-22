@@ -1,4 +1,5 @@
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -110,15 +111,14 @@ def check(root: Path, boot_mount: Path, boot_files: tuple[Path, ...]) -> Refresh
     return Refresh(pending, accepted, left)
 
 
-def refuse_busy(root: Path) -> None:
+@contextmanager
+def package_lock(root: Path) -> Iterator[None]:
     if not _watched(root):
+        yield
         return
     manager = tamper_settings.load(root).package_manager
-    if transaction.ADAPTERS[manager].busy(root):
-        raise LimError(
-            f"A {manager} transaction is running on this system, or left its lock behind. Its "
-            "record of the boot files must stay until it ends; run the boot-update again then."
-        )
+    with transaction.ADAPTERS[manager].exclusive(root):
+        yield
 
 
 def refuse_unrecorded(

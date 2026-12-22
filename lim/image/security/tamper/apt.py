@@ -1,6 +1,7 @@
 import fcntl
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path, PurePosixPath
 
 from lim.core.errors import LimError
@@ -63,15 +64,21 @@ def interrupted(root: Path) -> bool:
     return not states <= SETTLED
 
 
-def busy(root: Path) -> bool:
-    try:
-        with under(root, FRONTEND_LOCK).open("r+b") as lock:
+@contextmanager
+def exclusive(root: Path) -> Iterator[None]:
+    path = under(root, FRONTEND_LOCK)
+    if not path.parent.is_dir():
+        yield
+        return
+    with path.open("a+b") as lock:
+        try:
             fcntl.lockf(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except FileNotFoundError:
-        return False
-    except OSError:
-        return True
-    return False
+        except OSError as exc:
+            raise LimError(
+                f"A package transaction holds {path}; the boot-update takes over no boot file "
+                "hash beside it. Run it again when apt or dpkg has ended."
+            ) from exc
+        yield
 
 
 def shipped(root: Path, package: Package, boot_dir: Path) -> set[tuple[str, str]]:
