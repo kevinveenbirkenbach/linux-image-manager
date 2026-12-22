@@ -48,6 +48,9 @@ class InitramfsBackend(ABC):
     def enable_tor_boot(self, root: Path, boot: Path) -> None: ...
 
     @abstractmethod
+    def create_initramfs(self, root: Path) -> None: ...
+
+    @abstractmethod
     def rebuild_initramfs(self, root: Path) -> None: ...
 
     @abstractmethod

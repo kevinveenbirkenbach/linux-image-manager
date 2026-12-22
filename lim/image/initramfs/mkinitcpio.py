@@ -157,9 +157,10 @@ class MkinitcpioBackend(InitramfsBackend):
             mkinitcpio_path,
         )
         ui.info(f"Content of {mkinitcpio_path}:{mkinitcpio_path.read_text()}")
-        ui.info("Generating mkinitcpio...")
         image_session.chroot_run(root, ["ssh-keygen", "-A"])
-        image_session.chroot_run(root, ["mkinitcpio", "-vP"])
+
+    def create_initramfs(self, root: Path) -> None:
+        self.rebuild_initramfs(root)
 
     def host_public_keys(self, root: Path) -> list[str]:
         paths = (root / f"etc/ssh/ssh_host_{kind}_key.pub" for kind in DROPBEAR_KEY_TYPES)

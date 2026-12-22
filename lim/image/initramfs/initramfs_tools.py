@@ -134,6 +134,8 @@ class InitramfsToolsBackend(InitramfsBackend):
         ui.info("Generating the sshd host keys and keeping them at first boot...")
         chroot_run(root, ["ssh-keygen", "-A"])
         chroot_run(root, ["systemctl", "mask", REGENERATE_HOST_KEYS_UNIT])
+
+    def create_initramfs(self, root: Path) -> None:
         ui.info("Regenerating the Debian initramfs (update-initramfs)...")
         try:
             chroot_run(root, ["update-initramfs", "-c", "-k", "all"])
