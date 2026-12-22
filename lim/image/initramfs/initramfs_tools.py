@@ -28,10 +28,7 @@ class InitramfsToolsBackend(InitramfsBackend):
     def install_authorized_key(self, root: Path, authorized_keys: Path) -> None:
         target = self.authorized_keys_path(root)
         ui.info(f"Adding {authorized_keys} to {target}...")
-        runner.run(
-            ["install", "-D", "-m", "0600", str(authorized_keys), str(target)],
-            sudo=True,
-        )
+        self.install_files(root, ((authorized_keys, target, "0600"),))
 
     def tor_files(self, root: Path) -> tuple[tuple[Path, Path, str], ...]:
         source_dir = config.CONFIGURATION_PATH / "initramfs-tools"
@@ -113,7 +110,9 @@ class InitramfsToolsBackend(InitramfsBackend):
         return sorted(path for path in found if not path.name.endswith(_RETAINED_SUFFIXES))
 
     def register_encrypted_root(self, plan: ImagePlan, session: ImageSession, root: Path) -> None:
-        fstab_path = root / "etc/fstab"
+        fstab_path, crypttab_path = root / "etc/fstab", root / "etc/crypttab"
+        for path in (fstab_path, crypttab_path):
+            fsutil.refuse_symlinks(root, path)
         fstab_line = (
             f"/dev/mapper/{session.root_mapper_name}  /  {plan.root_filesystem}"
             "  defaults,noatime  0  1"
@@ -122,7 +121,6 @@ class InitramfsToolsBackend(InitramfsBackend):
         fsutil.drop_fstab_mount("/", fstab_path)
         fsutil.ensure_line_in_file(fstab_line, fstab_path)
 
-        crypttab_path = root / "etc/crypttab"
         crypttab_line = (
             f"{session.root_mapper_name} UUID={session.root_partition_uuid} none luks,initramfs"
         )
@@ -130,6 +128,7 @@ class InitramfsToolsBackend(InitramfsBackend):
         fsutil.ensure_line_in_file(crypttab_line, crypttab_path)
 
     def configure_initramfs(self, _plan: ImagePlan, root: Path) -> None:
+        fsutil.refuse_symlinks(root, root / INITRAMFS_CONF_PATH)
         fsutil.ensure_line_in_file(INITRAMFS_UMASK_LINE, root / INITRAMFS_CONF_PATH)
         ui.info("Generating the sshd host keys and keeping them at first boot...")
         chroot_run(root, ["ssh-keygen", "-A"])

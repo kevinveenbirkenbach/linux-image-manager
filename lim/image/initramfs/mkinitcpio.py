@@ -28,10 +28,10 @@ class MkinitcpioBackend(InitramfsBackend):
         return root / "etc/dropbear/root_key"
 
     def install_authorized_key(self, root: Path, authorized_keys: Path) -> None:
+        target = self.authorized_keys_path(root)
+        fsutil.refuse_symlinks(root, target)
         ui.info(f"Adding {authorized_keys} to dropbear...")
-        runner.run(
-            ["cp", "-v", str(authorized_keys), str(self.authorized_keys_path(root))], sudo=True
-        )
+        runner.run(["cp", "-v", str(authorized_keys), str(target)], sudo=True)
 
     def tor_package_collection(self) -> str:
         return "server/tor"
@@ -124,7 +124,9 @@ class MkinitcpioBackend(InitramfsBackend):
     def register_encrypted_root(
         self, plan: ImagePlan, session: image_session.ImageSession, root: Path
     ) -> None:
-        fstab_path = root / "etc/fstab"
+        fstab_path, crypttab_path = root / "etc/fstab", root / "etc/crypttab"
+        for path in (fstab_path, crypttab_path):
+            fsutil.refuse_symlinks(root, path)
         fstab_line = (
             f"UUID={session.root_partition_uuid}  / {plan.root_filesystem}"
             "    defaults,noatime  0  1"
@@ -133,7 +135,6 @@ class MkinitcpioBackend(InitramfsBackend):
         fsutil.ensure_line_in_file(fstab_line, fstab_path)
         ui.info(f"Content of {fstab_path}:{fstab_path.read_text()}")
 
-        crypttab_path = root / "etc/crypttab"
         crypttab_line = f"{session.root_mapper_name} UUID={session.root_partition_uuid} none luks"
         ui.info(f"Configuring {crypttab_path}...")
         fsutil.ensure_line_in_file(crypttab_line, crypttab_path)
@@ -141,6 +142,7 @@ class MkinitcpioBackend(InitramfsBackend):
 
     def configure_initramfs(self, plan: ImagePlan, root: Path) -> None:
         mkinitcpio_path = root / MKINITCPIO_CONF_PATH
+        fsutil.refuse_symlinks(root, mkinitcpio_path)
         ui.info(f"Configuring {mkinitcpio_path}...")
         additional_modules = catalog.mkinitcpio_modules_by_rpi().get(plan.raspberry_pi_version)
         if additional_modules is None:
