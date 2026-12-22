@@ -1,3 +1,4 @@
+import functools
 from pathlib import Path
 
 from lim import config
@@ -33,6 +34,11 @@ def package_installed(distribution: str, root_mount_path: Path, name: str) -> bo
     raise LimError("Package manager not supported.")
 
 
+@functools.cache
+def refresh_apt_lists(root_mount_path: Path) -> None:
+    image_session.chroot_run(root_mount_path, ["apt-get", "update"])
+
+
 def install_packages(distribution: str, root_mount_path: Path, package_names: str) -> None:
     ui.info(f"Installing {package_names}...")
     names = package_names.split()
@@ -41,7 +47,7 @@ def install_packages(distribution: str, root_mount_path: Path, package_names: st
             root_mount_path, ["pacman", "--noconfirm", "-Sy", "--needed", *names]
         )
     elif distribution in APT_DISTRIBUTIONS:
-        image_session.chroot_run(root_mount_path, ["apt-get", "update"])
+        refresh_apt_lists(root_mount_path)
         image_session.chroot_run(
             root_mount_path,
             ["DEBIAN_FRONTEND=noninteractive", "apt-get", "install", "-y", *names],
