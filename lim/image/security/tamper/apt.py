@@ -1,3 +1,4 @@
+import fcntl
 import sys
 from collections.abc import Callable
 from pathlib import Path, PurePosixPath
@@ -12,6 +13,7 @@ SHOW_FORMAT = "${Package}\t${Version}\n"
 DPKG_ADMIN_DIR = Path("/var/lib/dpkg")
 STATE_FORMAT = "${db:Status-Eflag}\t${db:Status-Status}\n"
 SETTLED = {("ok", "installed"), ("ok", "config-files"), ("ok", "not-installed")}
+FRONTEND_LOCK = DPKG_ADMIN_DIR / "lock-frontend"
 
 
 def _package(root: Path, line: str) -> Package:
@@ -59,6 +61,17 @@ def interrupted(root: Path) -> bool:
     argv = command.in_image(root, query)
     states = {tuple(line.split("\t")) for line in command.output(argv, b"").decode().splitlines()}
     return not states <= SETTLED
+
+
+def busy(root: Path) -> bool:
+    try:
+        with under(root, FRONTEND_LOCK).open("r+b") as lock:
+            fcntl.lockf(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True
+    return False
 
 
 def shipped(root: Path, package: Package, boot_dir: Path) -> set[tuple[str, str]]:

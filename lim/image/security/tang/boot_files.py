@@ -110,6 +110,17 @@ def check(root: Path, boot_mount: Path, boot_files: tuple[Path, ...]) -> Refresh
     return Refresh(pending, accepted, left)
 
 
+def refuse_busy(root: Path) -> None:
+    if not _watched(root):
+        return
+    manager = tamper_settings.load(root).package_manager
+    if transaction.ADAPTERS[manager].busy(root):
+        raise LimError(
+            f"A {manager} transaction is running on this system, or left its lock behind. Its "
+            "record of the boot files must stay until it ends; run the boot-update again then."
+        )
+
+
 def refuse_unrecorded(
     boot_files: tuple[Path, ...], selected: tuple[str, dict] | None, *, tor: bool
 ) -> None:

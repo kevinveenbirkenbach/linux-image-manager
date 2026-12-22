@@ -116,6 +116,7 @@ def update_running_system(
     files.report(backend, root, options)
     run.refuse_unsafe(options, backend, root)
     sshd = sshd_unit() if options.rotate_system_host_keys else None
+    boot_files.refuse_busy(root)
     refresh = boot_files.check(root, target.boot_mount_path, ())
     prepared = run.prepare(options, target, backend, backup_parent, ())
 

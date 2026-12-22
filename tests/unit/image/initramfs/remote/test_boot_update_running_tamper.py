@@ -5,7 +5,7 @@ import pytest
 from lim.core.errors import LimError
 from lim.image.initramfs.initramfs_tools import InitramfsToolsBackend
 from lim.image.initramfs.update import running
-from lim.image.security.tamper import records
+from lim.image.security.tamper import records, transaction
 from lim.image.security.tang import hashes
 from tests.unit.image.initramfs.boot_update_image import make_options
 from tests.unit.image.initramfs.remote.fakes import (
@@ -90,6 +90,18 @@ def test_a_left_initrd_with_only_a_new_inode_number_stays_stale(watched, monkeyp
     monkeypatch.setattr(InitramfsToolsBackend, "rebuild_initramfs", rebuild_and_renumber)
     with pytest.raises(LimError, match="left by a failed package transaction"):
         watched.update()
+
+
+def test_a_running_package_transaction_stops_the_update_before_any_write(watched, monkeypatch):
+    leave_failed_transaction(watched.root, {}, monkeypatch)
+    transaction.ADAPTERS["apt"].locked = True
+    running_now = records.names(watched.root)
+    with pytest.raises(LimError, match="transaction is running"):
+        watched.update()
+    assert records.names(watched.root) == running_now
+    assert records.current_name(watched.root) == running_now[0]
+    assert not watched.backups.exists()
+    assert (watched.boot / "initramfs8").read_bytes() == b"old initramfs"
 
 
 def test_a_rejected_sshd_config_restores_the_stored_hashes(watched, fake_runner):

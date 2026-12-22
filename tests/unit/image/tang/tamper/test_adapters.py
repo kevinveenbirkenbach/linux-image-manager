@@ -1,4 +1,6 @@
 import io
+import subprocess
+import sys
 import tarfile
 from pathlib import Path
 
@@ -160,3 +162,39 @@ class TestPacman:
         (tmp_path / "var/cache/pacman/pkg/linux.pkg.tar.zst").write_bytes(b"evil")
         monkeypatch.setattr(command, "succeeds", lambda _argv: True)
         assert not pacman.verifier(tmp_path)(package)
+
+
+HOLD_LOCK = (
+    "import fcntl, sys\n"
+    "with open(sys.argv[1], 'r+b') as lock:\n"
+    "    fcntl.lockf(lock, fcntl.LOCK_EX)\n"
+    "    print('held', flush=True)\n"
+    "    sys.stdin.read()\n"
+)
+
+
+def test_apt_is_busy_only_while_another_process_holds_the_frontend_lock(tmp_path):
+    lock = tmp_path / "var/lib/dpkg/lock-frontend"
+    assert apt.busy(tmp_path) is False
+    lock.parent.mkdir(parents=True)
+    lock.touch()
+    assert apt.busy(tmp_path) is False
+    holder = subprocess.Popen(
+        [sys.executable, "-c", HOLD_LOCK, str(lock)],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+    )
+    try:
+        assert holder.stdout.readline() == b"held\n"
+        assert apt.busy(tmp_path) is True
+    finally:
+        holder.communicate(b"")
+    assert apt.busy(tmp_path) is False
+
+
+def test_pacman_is_busy_while_its_database_lock_exists(tmp_path):
+    lock = tmp_path / "var/lib/pacman/db.lck"
+    assert pacman.busy(tmp_path) is False
+    lock.parent.mkdir(parents=True)
+    lock.touch()
+    assert pacman.busy(tmp_path) is True

@@ -9,6 +9,7 @@ from lim.image.security.tamper.settings import under
 from lim.image.security.tang.hashes import sha256_file
 
 PRINT_FORMAT = "%n\t%v\t%f"
+DATABASE_LOCK = Path("/var/lib/pacman/db.lck")
 
 
 def _cache_dirs(root: Path) -> tuple[Path, ...]:
@@ -69,6 +70,10 @@ def verifier(root: Path) -> Callable[[Package], bool]:
 
 def interrupted(_root: Path) -> bool:
     return False
+
+
+def busy(root: Path) -> bool:
+    return under(root, DATABASE_LOCK).exists()
 
 
 def shipped(root: Path, package: Package, boot_dir: Path) -> set[tuple[str, str]]:

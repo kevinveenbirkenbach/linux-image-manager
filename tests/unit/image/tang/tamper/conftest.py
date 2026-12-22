@@ -71,9 +71,13 @@ class FakePackages:
         self.refused = set()
         self.verified = []
         self.failed = False
+        self.locked = False
 
     def interrupted(self, _root):
         return self.failed
+
+    def busy(self, _root):
+        return self.locked
 
     def add(self, name, files):
         self.archives[name] = {path: sha(data) for path, data in files.items()}
