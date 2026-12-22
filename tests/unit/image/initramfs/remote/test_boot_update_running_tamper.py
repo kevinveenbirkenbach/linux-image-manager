@@ -92,6 +92,19 @@ def test_a_left_initrd_with_only_a_new_inode_number_stays_stale(watched, monkeyp
         watched.update()
 
 
+def test_a_tamper_report_names_the_offline_update_as_the_way_to_accept(watched):
+    (watched.boot / "kernel8.img").write_bytes(b"kernel changed by hand")
+    with pytest.raises(LimError, match="--accept-boot-file PATH in an offline boot-update"):
+        watched.update()
+
+
+def test_a_left_initrd_names_the_offline_update_as_the_way_to_accept(watched, monkeypatch):
+    leave_failed_transaction(watched.root, {}, monkeypatch)
+    (watched.boot / "initrd.img-stale").write_bytes(b"initrd the rebuild never writes")
+    with pytest.raises(LimError, match="--accept-boot-file PATH in an offline boot-update"):
+        watched.update()
+
+
 def test_a_running_package_transaction_stops_the_update_before_any_write(watched, monkeypatch):
     leave_failed_transaction(watched.root, {}, monkeypatch)
     transaction.ADAPTERS["apt"].locked = True

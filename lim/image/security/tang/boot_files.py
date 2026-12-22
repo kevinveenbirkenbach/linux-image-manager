@@ -99,7 +99,7 @@ def check(root: Path, boot_mount: Path, boot_files: tuple[Path, ...]) -> Refresh
         raise LimError(
             f"Tamper report: the boot files {', '.join(tamper)} differ from "
             f"{_hash_file(root)}; the refresh stops before any write and takes over no hash. "
-            "Name a hand edit with --accept-boot-file PATH."
+            "Name a hand edit with --accept-boot-file PATH in an offline boot-update."
         )
     _log(found, accepted)
     left = tuple(
@@ -161,7 +161,7 @@ def refuse_stale(root: Path, boot_mount: Path, refresh: Refresh) -> None:
         raise LimError(
             f"Tamper report: the boot files {', '.join(stale)} were left by a failed package "
             "transaction and the initramfs rebuild did not rewrite them; no hash is taken over. "
-            "Remove them or name them with --accept-boot-file PATH."
+            "Remove them or name them with --accept-boot-file PATH in an offline boot-update."
         )
 
 
