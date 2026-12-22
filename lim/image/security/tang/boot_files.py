@@ -2,7 +2,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from lim.core import ui
+from lim.core import fsutil, ui
 from lim.core.errors import LimError
 from lim.image.security.tamper import records, transaction, verdict
 from lim.image.security.tamper import settings as tamper_settings
@@ -32,6 +32,16 @@ NO_CHECK = Refresh((), (), ())
 
 def _hash_file(root: Path) -> Path:
     return under(root, hashes.HASH_FILE)
+
+
+def _refuse_linked_store(root: Path) -> None:
+    for path in (_hash_file(root), records.pending_dir(root)):
+        fsutil.refuse_symlinks(root, path)
+
+
+def write_store(root: Path, found: dict[str, str]) -> None:
+    _refuse_linked_store(root)
+    hashes.write(_hash_file(root), found)
 
 
 def _stamp(path: Path) -> Stamp | None:
@@ -75,6 +85,7 @@ def _log(found: verdict.Verdict, accepted: tuple[dict, ...]) -> None:
 
 
 def check(root: Path, boot_mount: Path, boot_files: tuple[Path, ...]) -> Refresh:
+    _refuse_linked_store(root)
     if not _hash_file(root).is_file():
         if boot_files:
             raise LimError(
@@ -154,9 +165,7 @@ def refuse_stale(root: Path, boot_mount: Path, refresh: Refresh) -> None:
 
 def _store(root: Path, updates: dict[str, str | None]) -> None:
     merged = {**hashes.read(_hash_file(root)), **updates}
-    hashes.write(
-        _hash_file(root), {path: digest for path, digest in merged.items() if digest is not None}
-    )
+    write_store(root, {path: digest for path, digest in merged.items() if digest is not None})
 
 
 def accept(root: Path, refresh: Refresh) -> None:
@@ -191,7 +200,7 @@ def own_edit(root: Path, boot_mount: Path, edit: Callable[[], None]) -> None:
 def take_over(root: Path, boot_mount: Path, refresh: Refresh) -> None:
     if not _watched(root):
         return
-    hashes.write(_hash_file(root), hashes.hash_boot_dir(boot_mount))
+    write_store(root, hashes.hash_boot_dir(boot_mount))
     current = records.current_name(root)
     for record in refresh.pending:
         if record.name == current:

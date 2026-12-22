@@ -8,7 +8,7 @@ from lim.core.errors import LimError
 from lim.image.initramfs.base import InitramfsBackend
 from lim.image.initramfs.transport import Placement
 from lim.image.security.tamper import settings as tamper_settings
-from lim.image.security.tang import hashes
+from lim.image.security.tang import boot_files, hashes
 
 LIM_SOURCE = Path(lim.__file__).parent
 HOOK_SOURCE = config.CONFIGURATION_PATH / "tamper"
@@ -97,6 +97,5 @@ def install(backend: InitramfsBackend, root: Path) -> None:
 
 
 def baseline(root: Path, boot_mount_path: Path) -> None:
-    target = tamper_settings.under(root, hashes.HASH_FILE)
-    hashes.write(target, hashes.hash_boot_dir(boot_mount_path))
-    ui.info(f"Recorded the boot file hashes in {target}.")
+    boot_files.write_store(root, hashes.hash_boot_dir(boot_mount_path))
+    ui.info(f"Recorded the boot file hashes in {tamper_settings.under(root, hashes.HASH_FILE)}.")
