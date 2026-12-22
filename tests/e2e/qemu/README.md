@@ -43,7 +43,7 @@ with `--no-e2e-skips`, so a skip fails there). The cells CI runs:
 | `debian` / `x86_64` / `direct` | host debootstrap | KVM | ~10 min |
 | `arch` / `x86_64` / `direct` | `archlinux:latest` container | KVM | ~10 min |
 | `debian` / `x86_64` / `tor` | host debootstrap | KVM | ~15 min |
-| `debian` / `aarch64` / `direct` | host debootstrap + qemu-user-static | TCG | ~35-60 min |
+| `debian` / `aarch64` / `direct` | host debootstrap + qemu-user-static | TCG | ~7-12 min |
 
 ## Stages
 
