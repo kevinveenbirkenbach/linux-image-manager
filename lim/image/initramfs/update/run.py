@@ -126,14 +126,6 @@ def _registers(options: BootUpdateOptions) -> bool:
     )
 
 
-def _backup_extra(
-    options: BootUpdateOptions, backend: InitramfsBackend, root: Path
-) -> tuple[str, ...]:
-    host_keys = backend.shared_host_key_paths() if options.rotate_host_keys else ()
-    tor = backend.boot_config_paths(root) if refreshes_tor(options, backend, root) else ()
-    return (*host_keys, *tor)
-
-
 def prepare(
     options: BootUpdateOptions,
     session: ImageSession,
@@ -143,7 +135,9 @@ def prepare(
 ) -> backup.Prepared:
     root = session.root_mount_path
     tor_packages = _tor_packages(options, backend, root)
-    extra = tuple(dict.fromkeys((*_backup_extra(options, backend, root), *staged)))
+    host_keys = backend.shared_host_key_paths() if options.rotate_host_keys else ()
+    tor = backend.boot_config_paths(root) if refreshes_tor(options, backend, root) else ()
+    extra = tuple(dict.fromkeys((*host_keys, *tor, *staged)))
     return backup.Prepared(backup.create(parent, session, extra), extra, tor_packages)
 
 
