@@ -9,6 +9,7 @@ from lim.image.initramfs.update.remote_target import Connection
 from tests.e2e.fixtures import remote_operator
 from tests.e2e.fixtures.remote_operator import Operator
 from tests.e2e.qemu import harness, timing
+from tests.e2e.qemu.boot import endpoint
 from tests.e2e.qemu.boot import unlock as boot_unlock
 from tests.e2e.qemu.config import QemuSpec
 from tests.e2e.qemu.harness import HarnessConfig
@@ -59,13 +60,17 @@ def _answered(target: Connection, options: list[str]) -> str | None:
     return None if done.returncode == 0 else done.stderr.strip()
 
 
-def await_system_ssh(target: Connection, options: list[str], qemu: subprocess.Popen) -> None:
+def await_system_ssh(
+    spec: QemuSpec, target: Connection, options: list[str], qemu: subprocess.Popen
+) -> None:
     print(f"\n[harness] waiting for the running system at {target.address} ...", flush=True)
     deadline = time.monotonic() + SYSTEM_SSH_TIMEOUT
     failure = "no attempt finished"
     while time.monotonic() < deadline:
         if qemu.poll() is not None:
             raise RuntimeError(f"QEMU exited (code {qemu.returncode}) before SSH answered.")
+        if spec.tor_control is not None:
+            endpoint.forget_failed_lookups(spec.tor_control)
         failure = _answered(target, options)
         if failure is None:
             return

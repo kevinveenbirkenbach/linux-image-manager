@@ -39,6 +39,7 @@ class PublicTorClient:
     def __init__(self, work_dir: Path, socks_port: int) -> None:
         self.socks_port = socks_port
         self.test_network_conf: Path | None = None
+        self.control_socket: Path | None = work_dir / "control"
         self._work_dir = work_dir
         self._log = work_dir / "tor-client.log"
         self._data = work_dir / "tor-client-data"
@@ -63,6 +64,8 @@ class PublicTorClient:
                 str(empty_torrc),
                 "--SocksPort",
                 str(self.socks_port),
+                "--ControlSocket",
+                f"{self.control_socket} RelaxDirModeCheck",
                 "--DataDirectory",
                 str(self._data),
                 "--Log",
@@ -93,6 +96,7 @@ class ChutneyNetwork:
         self._network = network
         self._work_dir = work_dir
         self.socks_port = 0
+        self.control_socket: Path | None = None
         self.test_network_conf: Path | None = None
 
     def _run(self, *args: str) -> None:
