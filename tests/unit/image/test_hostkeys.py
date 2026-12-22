@@ -194,9 +194,7 @@ class TestBackendHostKeys:
         (tmp_path / "etc").mkdir()
         hooks = f"{mkinitcpio.MKINITCPIO_HOOKS_PREFIX} {mkinitcpio.MKINITCPIO_HOOKS_SUFFIX}"
         (tmp_path / "etc/mkinitcpio.conf").write_text(f"MODULES=()\nBINARIES=()\nHOOKS=({hooks})\n")
-        backend = MkinitcpioBackend()
-        backend.configure_initramfs(ImagePlan(raspberry_pi_version="4"), tmp_path)
-        backend.create_initramfs(tmp_path)
+        MkinitcpioBackend().configure_initramfs(ImagePlan(raspberry_pi_version="4"), tmp_path)
         steps = [cmd[4:] for cmd in fake_runner.commands() if cmd[0] == "chroot"]
         assert steps == [["ssh-keygen", "-A"], ["mkinitcpio", "-vP"]]
 

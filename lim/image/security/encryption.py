@@ -48,9 +48,11 @@ def configure_encryption(
     backend = get_backend(plan.distribution)
     ui.info("Setup encryption...")
     ui.info("Installing neccessary software...")
-    luks_packages = " ".join(packages.get_packages(backend.luks_package_collection()))
-    with packages.deferred_initramfs_builds(root):
-        install_packages(plan.distribution, root, luks_packages)
+    install_packages(
+        plan.distribution,
+        root,
+        " ".join(packages.get_packages(backend.luks_package_collection())),
+    )
 
     backend.install_authorized_key(root, authorized_keys)
 
@@ -62,9 +64,8 @@ def configure_encryption(
     restrict_boot_mount(root / "etc/fstab")
     backend.configure_initramfs(plan, root)
     if tang.binds():
-        with packages.deferred_initramfs_builds(root):
-            tang_flow.bind(backend, tang_flow.target(session), tang)
-    backend.create_initramfs(root)
+        tang_flow.bind(backend, tang_flow.target(session), tang)
+        backend.rebuild_initramfs(root)
     backend.configure_bootloader(plan, session, root)
     if tang.binds():
         package_hooks.baseline(root, session.boot_mount_path)

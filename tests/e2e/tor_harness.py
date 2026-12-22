@@ -85,15 +85,13 @@ def wait_bootstrapped(log_path: Path, process: subprocess.Popen) -> None:
     raise RuntimeError("Tor did not bootstrap in time.")
 
 
-def _socks5_handshake(
-    sock: socket.socket, onion_host: str, onion_port: int, timeout: float
-) -> None:
+def _socks5_handshake(sock: socket.socket, onion_host: str, onion_port: int) -> None:
     sock.sendall(b"\x05\x01\x00")
     if sock.recv(2) != b"\x05\x00":
         raise RuntimeError("SOCKS5 handshake rejected.")
     host = onion_host.encode()
     request = b"\x05\x01\x00\x03" + bytes([len(host)]) + host + struct.pack(">H", onion_port)
-    sock.settimeout(timeout)
+    sock.settimeout(ONION_CONNECT_TIMEOUT)
     sock.sendall(request)
     header = sock.recv(4)
     if len(header) < 2 or header[1] != 0x00:
@@ -106,12 +104,10 @@ def _socks5_handshake(
     sock.recv(tail + 2)
 
 
-def socks5_connect(
-    socks_port: int, onion_host: str, onion_port: int, timeout: float
-) -> socket.socket:
+def socks5_connect(socks_port: int, onion_host: str, onion_port: int) -> socket.socket:
     sock = socket.create_connection(("127.0.0.1", socks_port), timeout=30)
     try:
-        _socks5_handshake(sock, onion_host, onion_port, timeout)
+        _socks5_handshake(sock, onion_host, onion_port)
     except (OSError, RuntimeError):
         sock.close()
         raise

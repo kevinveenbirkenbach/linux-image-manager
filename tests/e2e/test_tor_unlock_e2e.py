@@ -63,9 +63,7 @@ def test_unlock_passphrase_travels_over_onion(workdir):
         deadline = time.monotonic() + ONION_PUBLISH_TIMEOUT
         while True:
             try:
-                stream = tor_harness.socks5_connect(
-                    socks_port, onion_address, 22, tor_harness.ONION_CONNECT_TIMEOUT
-                )
+                stream = tor_harness.socks5_connect(socks_port, onion_address, 22)
                 break
             except (OSError, RuntimeError) as exc:
                 if deadline - time.monotonic() <= ONION_RETRY_INTERVAL:

@@ -8,33 +8,20 @@ class BootBudget:
     unlock_timeout: int
     initial_delivery_delay: int
     ssh_attempt_timeout: int
-    probe_interval: int | None
 
 
 _BUDGETS = {
     ("kvm", "direct"): BootBudget(
-        unlock_timeout=480,
-        initial_delivery_delay=15,
-        ssh_attempt_timeout=45,
-        probe_interval=2,
+        unlock_timeout=480, initial_delivery_delay=15, ssh_attempt_timeout=45
     ),
     ("kvm", "tor"): BootBudget(
-        unlock_timeout=900,
-        initial_delivery_delay=100,
-        ssh_attempt_timeout=90,
-        probe_interval=11,
+        unlock_timeout=900, initial_delivery_delay=100, ssh_attempt_timeout=90
     ),
     ("tcg", "direct"): BootBudget(
-        unlock_timeout=2400,
-        initial_delivery_delay=120,
-        ssh_attempt_timeout=300,
-        probe_interval=2,
+        unlock_timeout=2400, initial_delivery_delay=120, ssh_attempt_timeout=300
     ),
     ("tcg", "tor"): BootBudget(
-        unlock_timeout=3000,
-        initial_delivery_delay=300,
-        ssh_attempt_timeout=300,
-        probe_interval=11,
+        unlock_timeout=3000, initial_delivery_delay=300, ssh_attempt_timeout=300
     ),
 }
 

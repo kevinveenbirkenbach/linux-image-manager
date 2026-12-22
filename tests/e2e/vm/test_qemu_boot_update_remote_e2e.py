@@ -45,7 +45,7 @@ def test_remote_boot_update_over_tor_then_unlock_after_reboot(tmp_path, monkeypa
         target = boot_remote.operator_target(cfg, built, operator)
         options = boot_remote.route_over_tor(monkeypatch, built)
         with boot_remote.running(cfg, built) as qemu:
-            boot_remote.await_system_ssh(built, target, options, qemu)
+            boot_remote.await_system_ssh(target, options, qemu)
             prompts = remote_operator.script_prompts(monkeypatch, "y")
             assert remote_operator.run_lim(remote_operator.remote_argv(target, flags)) == 0
             assert any("Reboot" in prompt for prompt in prompts)

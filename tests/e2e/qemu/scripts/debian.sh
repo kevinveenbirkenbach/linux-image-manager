@@ -65,18 +65,19 @@ require_foreign_emulation() {
   install -D -m0755 "$qemu_user" "$QEMU_USER_IN_ROOTFS"
 }
 
-mkdir -p "$ROOTFS"
-if [ "$ARCH" != "$(uname -m)" ]; then
-  require_foreign_emulation
-fi
-
 banner "bootstrapping Debian $DEB_ARCH rootfs with debootstrap ($SUITE)"
-INITRD=No debootstrap --arch="$DEB_ARCH" --variant=minbase \
-  --keyring="$DEBIAN_KEYRING" --force-check-gpg \
-  --include="$PACKAGES" "$SUITE" "$ROOTFS" "$MIRROR"
-if compgen -G "$ROOTFS/boot/initrd.img-*"; then
-  echo "The packages built an initramfs that the configured build below replaces" >&2
-  exit 1
+mkdir -p "$ROOTFS"
+if [ "$ARCH" = "$(uname -m)" ]; then
+  debootstrap --arch="$DEB_ARCH" --variant=minbase \
+    --keyring="$DEBIAN_KEYRING" --force-check-gpg \
+    --include="$PACKAGES" "$SUITE" "$ROOTFS" "$MIRROR"
+else
+  debootstrap --foreign --arch="$DEB_ARCH" --variant=minbase \
+    --keyring="$DEBIAN_KEYRING" --force-check-gpg \
+    --include="$PACKAGES" "$SUITE" "$ROOTFS" "$MIRROR"
+  require_foreign_emulation
+  banner "running the debootstrap second stage under qemu-$ARCH-static"
+  chroot "$ROOTFS" /debootstrap/debootstrap --second-stage
 fi
 
 banner "binding chroot filesystems"
