@@ -12,7 +12,8 @@ from lim.image import session as image_session
 PACMAN_DISTRIBUTIONS = ("arch", "manjaro")
 APT_DISTRIBUTIONS = ("moode", "retropie", "raspios")
 _DEFERRED_BUILDS = "run/lim-deferred-initramfs"
-_DPKG_PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+_DPKG_PATH = "/usr/sbin:/usr/bin:/sbin:/bin"
+_deferring_roots: set[Path] = set()
 
 
 def get_packages(*collections: str) -> list[str]:
@@ -51,14 +52,16 @@ def deferred_initramfs_builds(root_mount_path: Path) -> Iterator[None]:
     shutil.rmtree(folder, ignore_errors=True)
     folder.mkdir(parents=True)
     (folder / "update-initramfs").symlink_to("/usr/bin/true")
+    _deferring_roots.add(root_mount_path)
     try:
         yield
     finally:
+        _deferring_roots.discard(root_mount_path)
         shutil.rmtree(folder)
 
 
 def _dpkg_options(root_mount_path: Path) -> list[str]:
-    if (root_mount_path / _DEFERRED_BUILDS).is_dir():
+    if root_mount_path in _deferring_roots:
         return ["-o", f"DPkg::Path=/{_DEFERRED_BUILDS}:{_DPKG_PATH}"]
     return []
 

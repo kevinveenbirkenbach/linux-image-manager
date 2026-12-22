@@ -97,6 +97,13 @@ class TestDeferredInitramfsBuilds:
         assert self._builds(root) == 0
         assert list((root / "run").iterdir()) == []
 
+    def test_a_folder_planted_in_the_image_defers_nothing(self, root, fake_runner):
+        with packages.deferred_initramfs_builds(root):
+            shutil.copytree(root / "run", root / "rest", symlinks=True)
+        shutil.copytree(root / "rest", root / "run", symlinks=True, dirs_exist_ok=True)
+        self._install(root, fake_runner)
+        assert self._builds(root) == 1
+
     def test_a_symlinked_run_folder_is_refused(self, root, tmp_path_factory):
         outside = tmp_path_factory.mktemp("outside")
         (root / "run").symlink_to(outside)

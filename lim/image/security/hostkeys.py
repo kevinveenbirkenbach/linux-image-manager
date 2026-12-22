@@ -12,6 +12,7 @@ from lim.image.session import chroot_run
 KNOWN_HOSTS_SUBPATH = ".config/lim/known_hosts"
 SSH_CONFIG_SUBPATH = ".ssh/config"
 LOCK_SUBPATH = ".config/lim/trust.lock"
+RSA_HOST_KEY = "etc/ssh/ssh_host_rsa_key"
 SYSTEM_HOST_KEY_GLOB = "etc/ssh/ssh_host_*_key.pub"
 
 
@@ -24,9 +25,11 @@ def system_host_key_alias(name: str) -> str:
 
 
 def generate_system_keys(root: Path) -> None:
-    fsutil.refuse_symlinks(root, root / "etc/ssh")
-    if shutil.which("ssh-keygen") is not None:
-        runner.run(["ssh-keygen", "-A", "-f", str(root)], sudo=True)
+    rsa_key = root / RSA_HOST_KEY
+    for path in (rsa_key, rsa_key.with_name(f"{rsa_key.name}.pub")):
+        fsutil.refuse_symlinks(root, path)
+    if shutil.which("ssh-keygen") is not None and not rsa_key.exists():
+        runner.run(["ssh-keygen", "-q", "-t", "rsa", "-N", "", "-f", str(rsa_key)], sudo=True)
     chroot_run(root, ["ssh-keygen", "-A"])
 
 

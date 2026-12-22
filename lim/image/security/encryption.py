@@ -62,7 +62,8 @@ def configure_encryption(
     restrict_boot_mount(root / "etc/fstab")
     backend.configure_initramfs(plan, root)
     if tang.binds():
-        tang_flow.bind(backend, tang_flow.target(session), tang)
+        with packages.deferred_initramfs_builds(root):
+            tang_flow.bind(backend, tang_flow.target(session), tang)
     backend.create_initramfs(root)
     backend.configure_bootloader(plan, session, root)
     if tang.binds():
