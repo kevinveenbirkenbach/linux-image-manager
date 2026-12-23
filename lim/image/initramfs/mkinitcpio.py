@@ -10,6 +10,7 @@ from lim.image.initramfs.mkinitcpio_hooks import (
     effective_hooks,
     hook_names,
     insert_hook,
+    remove_hook,
 )
 from lim.image.plan import ImagePlan
 
@@ -28,10 +29,10 @@ class MkinitcpioBackend(InitramfsBackend):
         return root / "etc/dropbear/root_key"
 
     def install_authorized_key(self, root: Path, authorized_keys: Path) -> None:
+        target = self.authorized_keys_path(root)
+        fsutil.refuse_symlinks(root, target)
         ui.info(f"Adding {authorized_keys} to dropbear...")
-        runner.run(
-            ["cp", "-v", str(authorized_keys), str(self.authorized_keys_path(root))], sudo=True
-        )
+        runner.run(["cp", "-v", str(authorized_keys), str(target)], sudo=True)
 
     def tor_package_collection(self) -> str:
         return "server/tor"
@@ -48,7 +49,7 @@ class MkinitcpioBackend(InitramfsBackend):
         _, found = effective_hooks(root)
         return found is not None and "tor" in hook_names(found[1], found[0])
 
-    def tor_boot_config_paths(self, root: Path) -> tuple[str, ...]:
+    def boot_config_paths(self, root: Path) -> tuple[str, ...]:
         _, found = effective_hooks(root)
         return () if found is None else (str(found[0].relative_to(root)),)
 
@@ -82,6 +83,10 @@ class MkinitcpioBackend(InitramfsBackend):
     def enable_tang_transport(self, root: Path) -> None:
         insert_hook(root, transport.TRANSPORT_HOOK, ("dropbear", "clevis"))
         insert_hook(root, transport.UNLOCK_HOOK, ("encryptssh",))
+
+    def disable_tang_transport(self, root: Path) -> None:
+        for name in (transport.TRANSPORT_HOOK, transport.UNLOCK_HOOK):
+            remove_hook(root, name)
 
     def rebuild_initramfs(self, root: Path) -> None:
         ui.info("Rebuilding mkinitcpio...")
@@ -124,7 +129,9 @@ class MkinitcpioBackend(InitramfsBackend):
     def register_encrypted_root(
         self, plan: ImagePlan, session: image_session.ImageSession, root: Path
     ) -> None:
-        fstab_path = root / "etc/fstab"
+        fstab_path, crypttab_path = root / "etc/fstab", root / "etc/crypttab"
+        for path in (fstab_path, crypttab_path):
+            fsutil.refuse_symlinks(root, path)
         fstab_line = (
             f"UUID={session.root_partition_uuid}  / {plan.root_filesystem}"
             "    defaults,noatime  0  1"
@@ -133,7 +140,6 @@ class MkinitcpioBackend(InitramfsBackend):
         fsutil.ensure_line_in_file(fstab_line, fstab_path)
         ui.info(f"Content of {fstab_path}:{fstab_path.read_text()}")
 
-        crypttab_path = root / "etc/crypttab"
         crypttab_line = f"{session.root_mapper_name} UUID={session.root_partition_uuid} none luks"
         ui.info(f"Configuring {crypttab_path}...")
         fsutil.ensure_line_in_file(crypttab_line, crypttab_path)
@@ -141,6 +147,7 @@ class MkinitcpioBackend(InitramfsBackend):
 
     def configure_initramfs(self, plan: ImagePlan, root: Path) -> None:
         mkinitcpio_path = root / MKINITCPIO_CONF_PATH
+        fsutil.refuse_symlinks(root, mkinitcpio_path)
         ui.info(f"Configuring {mkinitcpio_path}...")
         additional_modules = catalog.mkinitcpio_modules_by_rpi().get(plan.raspberry_pi_version)
         if additional_modules is None:
@@ -175,7 +182,10 @@ class MkinitcpioBackend(InitramfsBackend):
             f"cryptdevice=UUID={session.root_partition_uuid}:{session.root_mapper_name} "
             f"root={session.root_mapper_path}"
         )
-        boot_txt_path = session.boot_mount_path / "boot.txt"
+        boot = session.boot_mount_path
+        boot_txt_path, cmdline_txt_path = boot / "boot.txt", boot / "cmdline.txt"
+        for path in (boot_txt_path, cmdline_txt_path):
+            fsutil.refuse_symlinks(boot, path)
         if boot_txt_path.is_file():
             ui.info(f"Configuring {boot_txt_path}...")
             hostname = (root / "etc/hostname").read_text().strip()
@@ -192,7 +202,6 @@ class MkinitcpioBackend(InitramfsBackend):
             ui.info("Generating...")
             image_session.chroot_run(root, ["env", "-C", "/boot", "./mkscr"])
         else:
-            cmdline_txt_path = session.boot_mount_path / "cmdline.txt"
             ui.info(f"Configuring {cmdline_txt_path}...")
             hostname = (root / "etc/hostname").read_text().strip()
             fsutil.replace_in_file(

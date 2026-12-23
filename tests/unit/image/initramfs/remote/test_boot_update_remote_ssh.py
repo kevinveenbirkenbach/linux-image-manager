@@ -1,3 +1,11 @@
+import errno
+import os
+import shutil
+import signal
+import subprocess
+import sys
+from types import SimpleNamespace
+
 import pytest
 
 from lim.core.errors import LimError
@@ -50,6 +58,17 @@ class TestSshArgv:
         assert "-t" in remote_target.ssh_argv(connection, ["true"], tty=True)
         assert "-t" not in remote_target.ssh_argv(connection, ["true"], tty=False)
 
+    def test_a_connection_that_falls_silent_ends_by_itself(self, tmp_path):
+        ssh, *rest = remote_target.ssh_argv(_connection(tmp_path, "pi.lan"), ["true"], tty=True)
+        shown = subprocess.run(
+            [shutil.which(ssh), "-G", "-F", "none", *rest],
+            stdout=subprocess.PIPE,
+            text=True,
+            check=True,
+        ).stdout
+        settings = dict(line.split(" ", 1) for line in shown.splitlines())
+        assert int(settings["serveraliveinterval"]) > 0
+
 
 class TestSystemPinRefusal:
     def test_record_without_system_pin_is_refused_before_connecting(self, home, fake_ssh):
@@ -82,6 +101,16 @@ class TestSystemPinRefusal:
         assert fake_ssh.commands() == []
 
 
+def test_a_closed_terminal_loses_no_output_of_the_target(monkeypatch):
+    def closed(*_args):
+        raise OSError(errno.EIO, os.strerror(errno.EIO))
+
+    monkeypatch.setattr(
+        sys, "stdout", SimpleNamespace(buffer=SimpleNamespace(write=closed, flush=closed))
+    )
+    assert remote.stream(["printf", "log\\nresult\\n"]) == (0, "log\nresult\n")
+
+
 class TestConnectionFailure:
     def test_host_key_mismatch_exits_before_any_file_is_copied(self, home, fake_ssh):
         pinned_record(home)
@@ -90,6 +119,17 @@ class TestConnectionFailure:
             remote.update_remote(make_options(), remote_mode("pi", "pi.lan", "op"))
         assert [command[0] for command in fake_ssh.commands()] == ["python3"]
         assert fake_ssh.uploads == []
+
+    @pytest.mark.parametrize("code", [remote.SSH_FAILED, -signal.SIGKILL])
+    @pytest.mark.parametrize("check", [True, False])
+    def test_a_connection_lost_during_an_update_tells_that_the_backup_is_restored(
+        self, home, fake_ssh, check, code
+    ):
+        pinned_record(home)
+        fake_ssh.run_result = (code, "")
+        with pytest.raises(LimError) as excinfo:
+            remote.update_remote(make_options(check=check), remote_mode("pi", "pi.lan", "op"))
+        assert ("restores its backup" in str(excinfo.value)) is not check
 
     def test_target_without_python3_is_refused_naming_the_package(self, home, fake_ssh):
         pinned_record(home)

@@ -3,7 +3,7 @@ from pathlib import Path
 
 from lim import config
 from lim.core import device as device_module
-from lim.core import fsutil, readonly, runner, ui
+from lim.core import fsutil, readonly, runner, system, ui
 from lim.core.device import Device
 from lim.core.errors import LimError
 
@@ -69,12 +69,12 @@ class ImageSession:
                 ],
                 sudo=True,
             )
+            self.opened_root_mapping = True
         except LimError:
             raise
         except BaseException:
             self.opened_root_mapping = not mapped_before
             raise
-        self.opened_root_mapping = True
 
     def decrypt_root(self) -> None:
         self._open_root([])
@@ -160,6 +160,7 @@ class ImageSession:
         if result.returncode != 0:
             ui.warning(f"Removing {path} failed!")
 
+    @system.unstoppable()
     def destructor(self) -> None:
         ui.info("Cleaning up...")
         ui.info("Unmounting everything...")

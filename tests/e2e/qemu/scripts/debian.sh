@@ -95,6 +95,8 @@ if [ "$PARTITIONED" = 1 ]; then
   mkfs.vfat "${LOOP}p1"
   LUKS_DEV="${LOOP}p2"
   install -d "$ROOTFS/boot/firmware"
+  install -D -m0755 "$(dirname "${BASH_SOURCE[0]}")/copy-initramfs.sh" \
+    "$ROOTFS/etc/initramfs/post-update.d/copy-initramfs"
 else
   LOOP="$(losetup -f --show "$IMAGE")"
   LUKS_DEV="$LOOP"

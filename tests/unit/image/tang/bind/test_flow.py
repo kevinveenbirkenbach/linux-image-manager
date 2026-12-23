@@ -12,9 +12,13 @@ from lim.image.initramfs.update import run as boot_update
 from lim.image.plan import ImagePlan
 from lim.image.security import encryption
 from lim.image.security.tamper import settings as tamper_settings
-from lim.image.security.tang import binding, clevis, flow, hashes
+from lim.image.security.tang import binding, flow, hashes
 from lim.image.security.tang.options import NO_TANG, TangOptions
-from tests.unit.image.initramfs.boot_update_image import build_image, make_options
+from tests.unit.image.initramfs.boot_update_image import (
+    build_image,
+    make_options,
+    writes_images,
+)
 
 UNLOCK_TARGET = "etc/lim/tang/unlock-target"
 
@@ -60,9 +64,9 @@ def bind_run(request, tmp_path, monkeypatch, tang):
     def install(*args):
         installed.append(args)
 
-    def add(root, device, wanted):
+    def add(root, device, wanted, _staged):
         bound.append((root, device, wanted))
-        return 3, binding.Pending(root, device, [], [])
+        return 3
 
     monkeypatch.setattr(flow, "install_packages", install)
     monkeypatch.setattr(binding, "add", add)
@@ -99,36 +103,6 @@ class TestForgetAndRemove:
     def test_the_transport_config_is_deleted_after_a_bind(self, tang):
         flow.forget(tang.wireguard)
         assert not tang.wireguard.transport_config.exists()
-
-    @pytest.mark.parametrize(("finish", "kept"), [("commit", False), ("abort", True)])
-    def test_removal_parks_the_staged_target_until_it_finishes(
-        self, tmp_path, monkeypatch, finish, kept
-    ):
-        where = _where(tmp_path)
-        target = where.root / UNLOCK_TARGET
-        target.parent.mkdir(parents=True)
-        target.write_text("uuid-a 3 rootmap\n")
-        monkeypatch.setattr(binding, "removal", lambda *args: binding.Pending(*args, [], []))
-        staged = []
-        flow.stage_removal(where, staged)
-        assert not target.exists()
-        for item in staged:
-            getattr(item, finish)()
-        assert target.exists() is kept
-        assert [path.name for path in target.parent.iterdir()] == (["unlock-target"] * kept)
-
-    def test_a_failed_parked_delete_names_only_the_parked_path(self, tmp_path, monkeypatch):
-        monkeypatch.setattr(binding, "unbind", lambda *_args: None)
-        parked = tmp_path / "unlock-target.removed"
-        parked.mkdir()
-        slot = clevis.Binding(9876, frozenset(), frozenset())
-        staged = [binding.Pending(tmp_path, "d", [], [slot]), flow.ParkedTarget(parked, parked)]
-        change = flow.Change(InitramfsToolsBackend(), _where(tmp_path), NO_TANG, staged)
-        with pytest.raises(LimError) as excinfo:
-            change.commit(lambda: None)
-        assert str(parked) in str(excinfo.value)
-        assert "keyslot" not in str(excinfo.value)
-        assert isinstance(excinfo.value.__cause__, OSError)
 
     def test_apply_picks_bind_remove_or_the_duplicate_report(self, tmp_path, tang, steps):
         backend, where = InitramfsToolsBackend(), _where(tmp_path)
@@ -193,7 +167,8 @@ class TestBootUpdateFlow:
         backend = InitramfsToolsBackend()
         session = build_image(tmp_path, backend)
         order = []
-        monkeypatch.setattr(backend, "rebuild_initramfs", lambda _root: order.append("rebuild"))
+        rebuild = writes_images(backend, session, lambda _root: order.append("rebuild"))
+        monkeypatch.setattr(backend, "rebuild_initramfs", rebuild)
         monkeypatch.setattr(flow, "stage", lambda *args: order.append(("bind", args[1].device)))
         boot_update.update_image(make_options(), session, backend, options)
         return order

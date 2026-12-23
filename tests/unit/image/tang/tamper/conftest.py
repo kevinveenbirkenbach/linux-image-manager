@@ -1,5 +1,10 @@
+import errno
 import hashlib
 import json
+import os
+import subprocess
+import sys
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
@@ -14,8 +19,44 @@ from lim.image.security.tang import hashes
 BOOT_DIR = Path("/boot/firmware")
 
 
+TRY_LOCK = (
+    "import fcntl, sys\n"
+    "with open(sys.argv[1], 'a+b') as lock:\n"
+    "    fcntl.lockf(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)\n"
+    "    print('held', flush=True)\n"
+    "    sys.stdin.read()\n"
+)
+
+
+def lock_holder(path):
+    return subprocess.Popen(
+        [sys.executable, "-c", TRY_LOCK, str(path)],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+    )
+
+
+def could_lock(path):
+    holder = lock_holder(path)
+    return holder.communicate(b"")[0] == b"held\n"
+
+
 def sha(data):
     return hashlib.sha256(data).hexdigest()
+
+
+def break_reading(monkeypatch, name):
+    def broken_for(function):
+        def reading(path, *args, **options):
+            if Path(path).name == name:
+                raise OSError(errno.EIO, "Input/output error", str(path))
+            return function(path, *args, **options)
+
+        return reading
+
+    monkeypatch.setattr(Path, "open", broken_for(Path.open))
+    monkeypatch.setattr(os, "scandir", broken_for(os.scandir))
 
 
 def leave_failed_transaction(root, files, monkeypatch):
@@ -71,9 +112,16 @@ class FakePackages:
         self.refused = set()
         self.verified = []
         self.failed = False
+        self.locked = False
 
     def interrupted(self, _root):
         return self.failed
+
+    @contextmanager
+    def exclusive(self, _root):
+        if self.locked:
+            raise LimError("A package transaction holds the lock.")
+        yield
 
     def add(self, name, files):
         self.archives[name] = {path: sha(data) for path, data in files.items()}

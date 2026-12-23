@@ -1,9 +1,10 @@
 import re
 from pathlib import Path
 
-from lim.core import runner, ui
+from lim.core import fsutil, runner, ui
 from lim.core.errors import LimError
 from lim.image.initramfs.base import InitramfsBackend
+from lim.image.security.tang import boot_files, hashes
 
 UNLOCK_ENTRIES = {
     "dropbear": re.compile(r"(^|/)s?bin/dropbear$"),
@@ -25,25 +26,61 @@ def missing_entries(listing: str, *, tor: bool) -> list[str]:
     ]
 
 
-def _stamp(image: Path) -> tuple[int, int]:
-    status = image.stat()
-    return status.st_ino, status.st_mtime_ns
+def _accepted(image: Path, boot: Path, refresh: boot_files.Refresh) -> bool:
+    names = {entry["path"] for entry in refresh.accepted}
+    return image.name in names and image.parent.samefile(boot)
 
 
-def stamps(images: list[Path]) -> dict[Path, tuple[int, int]]:
-    return {image: _stamp(image) for image in images}
-
-
-def require_rewritten(images: list[Path], before: dict[Path, tuple[int, int]]) -> None:
-    unchanged = [
-        str(image) for image in images if image in before and before[image] == _stamp(image)
-    ]
-    if unchanged:
+def _refuse_untouched(images: list[str]) -> None:
+    if images:
         raise LimError(
-            f"The rebuild left {', '.join(unchanged)} untouched, so it holds none of this run's "
+            f"The rebuild left {', '.join(images)} untouched, so it holds none of this run's "
             "changes; check that the initramfs rebuild is not disabled (for example "
-            "update_initramfs=no in /etc/initramfs-tools/update-initramfs.conf)."
+            "update_initramfs=no in /etc/initramfs-tools/update-initramfs.conf). Delete the file "
+            "only when nothing builds it any more, for example because its kernel is gone, and "
+            "then together with a kernel file that is left for it (kernel_2712.img with "
+            "initramfs_2712), which could not open the encrypted root alone. On a boot partition "
+            "that lim watches, delete them with the disk plugged in here and name them with "
+            "--accept-boot-file in the next boot-update; else they count as tampering. "
+            "--accept-boot-file lets a file that is still there stay only in a run that changes "
+            "no unlock key or address and adds no Tang binding."
         )
+
+
+def _require_bootable(backend: InitramfsBackend, root: Path, boot: Path) -> None:
+    if not any(image.parent.samefile(boot) for image in backend.initramfs_images(root, boot)):
+        raise LimError(
+            f"No initramfs lies on the boot partition {boot} after the rebuild, so nothing there "
+            "could open the encrypted root at the next boot. Check that whatever copies it there "
+            "is installed and enabled, for example the raspi-firmware package."
+        )
+
+
+def rebuild(
+    backend: InitramfsBackend,
+    root: Path,
+    boot: Path,
+    refresh: boot_files.Refresh,
+    *,
+    changes_unlock: bool,
+) -> None:
+    before = {image: fsutil.written_at(image) for image in backend.initramfs_images(root, boot)}
+    backend.rebuild_initramfs(root)
+    untouched = [image for image, written in before.items() if fsutil.written_at(image) == written]
+    _refuse_untouched(
+        [
+            hashes.escaped(str(image))
+            for image in untouched
+            if changes_unlock or not _accepted(image, boot, refresh)
+        ]
+    )
+    _require_bootable(backend, root, boot)
+    for image in untouched:
+        ui.warning(
+            f"{image} stays as it was, because --accept-boot-file names it: nothing that this run "
+            "added is in it, and what the run removed, keys included, still is."
+        )
+    boot_files.refuse_stale(root, boot, refresh)
 
 
 def require_unlock_entries(backend: InitramfsBackend, root: Path, boot: Path, *, tor: bool) -> None:

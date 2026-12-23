@@ -2,6 +2,7 @@ from pathlib import Path
 
 import pytest
 
+from lim.core import runner
 from lim.core.errors import LimError
 from lim.image.security.tang import binding
 from tests.unit.image.tang.conftest import ADV
@@ -15,13 +16,18 @@ WANTED = binding.BindRequest(ADV, RELAY, DIRECT)
 
 
 def _bind():
-    slot, pending = binding.add(ROOT, DEVICE, WANTED)
-    pending.commit()
+    staged = []
+    slot = binding.add(ROOT, DEVICE, WANTED, staged)
+    for pending in staged:
+        pending.commit()
     return slot
 
 
 def _pending():
-    return binding.add(ROOT, DEVICE, WANTED)[1]
+    staged = []
+    binding.add(ROOT, DEVICE, WANTED, staged)
+    (pending,) = staged
+    return pending
 
 
 def _unbound(luks):
@@ -73,13 +79,34 @@ class TestBind:
         assert sorted(luks.slots) == [0, 1]
         assert "unbind" not in luks.actions()
 
-    def test_new_slot_failing_the_list_check_keeps_the_old_binding(self, luks):
+    def test_new_slot_failing_the_list_check_is_removed_and_the_old_binding_stays(self, luks):
         luks.add(1, (RELAY, DIRECT), OLD_ADV)
         luks.listed_pin = "tang"
         with pytest.raises(LimError, match="clevis luks list"):
             _bind()
-        assert 1 in luks.slots
-        assert "unbind" not in luks.actions()
+        assert sorted(luks.slots) == [0, 1]
+        assert _unbound(luks) == [2]
+
+    def test_a_failed_removal_of_the_unchecked_slot_names_that_slot(self, luks):
+        luks.listed_pin = "tang"
+        luks.failing.add("unbind")
+        with pytest.raises(LimError, match=r"clevis luks list.*keyslot\(s\) 1 .*failed too"):
+            _bind()
+
+    def test_an_unreadable_header_after_the_bind_names_the_keyslot_left_behind(
+        self, luks, monkeypatch
+    ):
+        read = runner.output
+
+        def output(cmd, **options):
+            if "bind" in luks.actions():
+                raise LimError("cryptsetup luksDump failed.")
+            return read(cmd, **options)
+
+        monkeypatch.setattr(runner, "output", output)
+        with pytest.raises(LimError, match=r"luksDump failed.*clevis luks unbind -d /dev/sda2"):
+            _bind()
+        assert sorted(luks.slots) == [0, 1]
 
     def test_a_binding_that_already_carries_the_advertisement_stays(self, luks):
         luks.add(1, (RELAY, DIRECT), ADV)
@@ -124,6 +151,7 @@ class TestRemove:
         luks.add(1, (RELAY, DIRECT), OLD_ADV)
         luks.add(2, (RELAY, DIRECT), ADV)
         pending = binding.removal(ROOT, DEVICE)
+        pending.abort()
         assert luks.actions() == []
         pending.commit()
         assert luks.slots == {0: None}

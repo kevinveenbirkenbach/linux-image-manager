@@ -9,6 +9,7 @@ from lim.image.security import hostkeys, unlock
 
 USER = re.compile(r"[A-Za-z_][A-Za-z0-9_.-]{0,31}")
 ADDRESS = re.compile(r"[A-Za-z0-9][A-Za-z0-9.:-]{0,252}")
+ALIVE_SECONDS = 30
 
 
 @dataclass(frozen=True)
@@ -85,6 +86,8 @@ def ssh_argv(connection: Connection, command: list[str], *, tty: bool) -> list[s
         f"UserKnownHostsFile={connection.known_hosts}",
         "-o",
         "GlobalKnownHostsFile=/dev/null",
+        "-o",
+        f"ServerAliveInterval={ALIVE_SECONDS}",
     ]
     if tty:
         ssh.append("-t")

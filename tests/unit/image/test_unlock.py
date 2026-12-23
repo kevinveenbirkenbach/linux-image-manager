@@ -98,25 +98,63 @@ class TestRecords:
         assert synced == [False, True]
 
 
-def test_records_whose_names_extend_each_other_keep_every_pin(tmp_path):
-    owner = pwd.struct_passwd(("op", "x", os.getuid(), os.getgid(), "", str(tmp_path), "/bin/sh"))
-    for name in ("pi", "pi-system"):
-        record = {"target": f"{name}.lan", "key": "", "luks_uuid": name}
-        keys = unlock.PinKeys([f"ssh-ed25519 BOOT{name}"], [f"ssh-ed25519 SYS{name}"])
-        unlock.store_and_pin(owner, name, record, keys)
-    lines = hostkeys.known_hosts_path(tmp_path).read_text().splitlines()
-    assert sorted(lines) == sorted(
-        [
-            *(
-                f"{hostkeys.host_key_alias(name)} ssh-ed25519 BOOT{name}"
-                for name in ("pi", "pi-system")
-            ),
-            *(
-                f"{hostkeys.system_host_key_alias(name)} ssh-ed25519 SYS{name}"
-                for name in ("pi", "pi-system")
-            ),
-        ]
+def _owner(home):
+    return pwd.struct_passwd(("op", "x", os.getuid(), os.getgid(), "", str(home), "/bin/sh"))
+
+
+def _store_and_pin(home, name):
+    record = {"target": f"{name}.lan", "key": "", "luks_uuid": name}
+    keys = unlock.PinKeys([f"ssh-ed25519 BOOT{name}"], [f"ssh-ed25519 SYS{name}"])
+    unlock.store_and_pin(_owner(home), name, record, keys)
+
+
+def _pins(*names):
+    return sorted(
+        line
+        for name in names
+        for line in (
+            f"{hostkeys.host_key_alias(name)} ssh-ed25519 BOOT{name}",
+            f"{hostkeys.system_host_key_alias(name)} ssh-ed25519 SYS{name}",
+        )
     )
+
+
+def _pinned(home):
+    return sorted(hostkeys.known_hosts_path(home).read_text().splitlines())
+
+
+def test_records_whose_names_extend_each_other_keep_every_pin(tmp_path):
+    for name in ("pi", "pi-system"):
+        _store_and_pin(tmp_path, name)
+    assert _pinned(tmp_path) == _pins("pi", "pi-system")
+
+
+@pytest.mark.parametrize("earlier", [["PI"], ["PI", "pi"]])
+@pytest.mark.parametrize(("retired", "trusted"), [(True, ["pi"]), (False, ["PI", "pi"])])
+def test_a_saved_record_ends_the_trust_in_a_retired_device_of_its_name(
+    tmp_path, earlier, retired, trusted
+):
+    for name in earlier:
+        _store_and_pin(tmp_path, name)
+    if retired:
+        (unlock.records_dir(tmp_path) / "PI.json").unlink()
+    _store_and_pin(tmp_path, "pi")
+    assert _pinned(tmp_path) == _pins(*trusted)
+
+
+@pytest.mark.parametrize(
+    ("earlier", "targets"),
+    [(["PI"], {"PI": "PI.lan"}), (["PI", "pi"], {"PI": "PI.lan", "pi": "new.lan"})],
+)
+def test_a_build_replaces_only_the_record_of_exactly_its_name(tmp_path, earlier, targets):
+    for name in earlier:
+        _store_and_pin(tmp_path, name)
+    built = {"hostname": "pi", "target": "new.lan", "key": "", "luks_uuid": "new"}
+    keys = unlock.PinKeys([], [])
+    saved = unlock.save_and_pin(_owner(tmp_path), built, keys, tmp_path, replace=True)
+    assert saved is ("pi" in earlier)
+    records = unlock.records_dir(tmp_path).iterdir()
+    assert {path.stem: unlock.read_record(path)["target"] for path in records} == targets
 
 
 class TestOwnerIdentity:

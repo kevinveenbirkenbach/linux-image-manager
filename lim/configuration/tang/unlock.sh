@@ -14,6 +14,10 @@ lim_tang_proxy() {
     sed -n -E 's/^ALL_PROXY=(socks5h:\/\/[^[:space:]]+)$/\1/p' "$1" | head -n 1
 }
 
+lim_tang_relay_address() {
+    sed -n -E 's/.*"relay_address"[[:space:]]*:[[:space:]]*"([^"]*)".*/\1/p' "$1" | head -n 1
+}
+
 lim_tang_target_field() {
     cut -d ' ' -f "$1" "$LIM_DIR/tang-unlock-target"
 }
@@ -60,7 +64,10 @@ lim_tang_deliver_open() {
 lim_tang_unlock_start() {
     [ -f "$LIM_DIR/tang-unlock-target" ] || return 0
     lim_proxy=$(lim_tang_proxy "$LIM_DIR/proxy.env")
-    [ -n "$lim_proxy" ] && export ALL_PROXY="$lim_proxy"
+    if [ -n "$lim_proxy" ]; then
+        NO_PROXY=$(lim_tang_relay_address "$LIM_DIR/transport-config")
+        export ALL_PROXY="$lim_proxy" NO_PROXY
+    fi
     mkdir -p "$LIM_RUN"
     lim_tang_retry "$1" lim_tang_unlocked "$(lim_tang_retry_seconds "$LIM_DIR/transport-config")" &
     echo "$!" > "$LIM_RUN/tang-unlock.pid"

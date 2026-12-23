@@ -1,27 +1,29 @@
-import contextlib
-import json
+import signal
 
 import pytest
 
+from lim.core import runner
 from lim.core.errors import LimError
 from lim.image.initramfs.initramfs_tools import InitramfsToolsBackend
-from lim.image.initramfs.update import register, running
+from lim.image.initramfs.update import backup, register, running
 from lim.image.initramfs.update.options import BootUpdateMode
 from tests.unit.image.initramfs.boot_update_image import (
     KEPT_ONION,
     NEW_KEY,
     OLD_KEY,
+    handlers_at,
     make_options,
     new_key_file,
 )
 from tests.unit.image.initramfs.remote.fakes import (
     FULL_LISTING,
+    LOCAL_MODE,
+    RECEIVED_KEY,
     SYSTEM_KEY,
     rebuilds_images,
+    renumber,
     running_root,
 )
-
-LOCAL_MODE = BootUpdateMode(remote=None, address=None, remote_user=None, running_system=True)
 
 
 @pytest.fixture
@@ -76,18 +78,16 @@ class TestUpdateRunningSystem:
             running.update_running_system(options, root, backups)
         assert backend.authorized_keys_path(root).read_text() == f"{OLD_KEY}\n"
 
-    def test_check_writes_nothing_and_exits_non_zero_when_outdated(self, target):
-        backend, root, backups = target
-        backend.tor_files(root)[0][1].write_text("old hook\n")
-        with pytest.raises(SystemExit) as excinfo:
-            running.update_running_system(make_options(check=True), root, backups)
-        assert excinfo.value.code == 1
-        assert not backups.exists()
-
-    def test_current_check_returns_no_result(self, target):
+    def test_an_image_with_only_a_new_inode_number_counts_as_untouched(self, target, monkeypatch):
         _backend, root, backups = target
-        assert running.update_running_system(make_options(check=True), root, backups) is None
-        assert not backups.exists()
+
+        def renumber_only(self, root):
+            for image in self.initramfs_images(root, running.boot_dir(root)):
+                renumber(image)
+
+        monkeypatch.setattr(InitramfsToolsBackend, "rebuild_initramfs", renumber_only)
+        with pytest.raises(LimError, match="untouched"):
+            running.update_running_system(make_options(), root, backups)
 
 
 ROTATE_BOTH = {"rotate_host_keys": True, "rotate_system_host_keys": True}
@@ -144,6 +144,30 @@ class TestSshdRestart:
         assert (root / "boot/initrd.img-6.6-v8").read_bytes() == b"old initrd"
         assert len(_restarts(fake_runner)) == 2
 
+    def test_a_failed_restore_never_counts_as_restored_host_keys(
+        self, target, fake_runner, monkeypatch
+    ):
+        _backend, root, backups = target
+        fake_runner.success_by_fragment["systemctl"] = True
+        fake_runner.failures.add("systemctl restart")
+
+        def full_disk(*_args):
+            raise OSError("No space left on device")
+
+        monkeypatch.setattr(backup, "restore", full_disk)
+        with pytest.raises(LimError, match="serves the host keys that are on the disk now"):
+            running.update_running_system(make_options(**ROTATE_BOTH), root, backups)
+
+    def test_no_stop_signal_reaches_a_restart(self, target, fake_runner, monkeypatch):
+        _backend, root, backups = target
+        fake_runner.success_by_fragment["systemctl cat -- ssh.service"] = True
+        fake_runner.failures.add("systemctl restart")
+        rotated = handlers_at(monkeypatch, runner, "run", "restart")
+        restored = handlers_at(monkeypatch, runner, "succeeds", "restart")
+        with pytest.raises(LimError, match="start it on the console"):
+            running.update_running_system(make_options(**ROTATE_BOTH), root, backups)
+        assert rotated == restored == [{signal.SIG_IGN}]
+
     def test_no_system_key_rotation_restarts_nothing(self, target, fake_runner):
         _backend, root, backups = target
         fake_runner.success_by_fragment["systemctl cat"] = True
@@ -166,28 +190,45 @@ def running_target(target, monkeypatch):
     return target
 
 
-class TestCheckMarker:
-    @pytest.mark.parametrize(("hook", "current"), [("old hook\n", False), (None, True)])
-    def test_check_ends_with_its_completion_marker(self, running_target, capsys, hook, current):
-        backend, root, _backups = running_target
-        if hook is not None:
-            backend.tor_files(root)[0][1].write_text(hook)
-        with contextlib.suppress(SystemExit):
+def _answer(capsys):
+    output = capsys.readouterr().out
+    assert RECEIVED_KEY not in output
+    return register.answered(output, RECEIVED_KEY)
+
+
+@pytest.mark.usefixtures("received_key")
+class TestCheck:
+    def test_outdated_check_writes_nothing_and_exits_non_zero(self, running_target, capsys):
+        backend, root, backups = running_target
+        backend.tor_files(root)[0][1].write_text("old hook\n")
+        with pytest.raises(SystemExit) as excinfo:
             running.run_running_system(make_options(check=True), LOCAL_MODE)
-        last = capsys.readouterr().out.splitlines()[-1]
-        assert register.check_current_from(json.loads(last)) is current
+        assert excinfo.value.code == 1
+        assert register.check_current_from(_answer(capsys)) is False
+        assert not backups.exists()
+
+    def test_current_check_writes_nothing_and_says_so(self, running_target, capsys):
+        _backend, _root, backups = running_target
+        running.run_running_system(make_options(check=True), LOCAL_MODE)
+        assert register.check_current_from(_answer(capsys)) is True
+        assert not backups.exists()
 
 
 class TestRunningSystemEntry:
-    def test_prints_one_json_result_as_the_last_line(self, target, monkeypatch, capsys):
-        _backend, root, backups = target
-        monkeypatch.setattr(running, "ROOT", root)
-        monkeypatch.setattr(running, "BACKUP_PARENT", backups)
+    @pytest.mark.usefixtures("received_key", "running_target")
+    def test_prints_its_sealed_result_and_never_the_key(self, capsys):
         running.run_running_system(make_options(), LOCAL_MODE)
-        lines = capsys.readouterr().out.splitlines()
-        results = [line for line in lines if line.startswith("{")]
-        assert results == [lines[-1]]
-        assert json.loads(lines[-1])["onion"] == KEPT_ONION
+        assert _answer(capsys)["onion"] == KEPT_ONION
+
+    @pytest.mark.parametrize("check", [True, False])
+    def test_without_the_key_of_a_remote_run_nothing_starts(
+        self, running_target, tmp_path, monkeypatch, check
+    ):
+        _backend, _root, backups = running_target
+        monkeypatch.setattr(register, "KEY_FILE", tmp_path / "missing")
+        with pytest.raises(LimError, match="the package that --remote sends"):
+            running.run_running_system(make_options(check=check), LOCAL_MODE)
+        assert not backups.exists()
 
     @pytest.mark.parametrize(
         ("options", "mode"),

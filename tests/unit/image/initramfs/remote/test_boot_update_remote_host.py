@@ -1,43 +1,38 @@
 import io
-import json
+import signal
 import tarfile
 
 import pytest
 
 from lim.core.errors import LimError
 from lim.image.initramfs.update import register, remote
-from lim.image.initramfs.update.options import CHECK_FAILED
-from lim.image.security import hostkeys, unlock
+from lim.image.security import hostkeys
 from tests.unit.image.initramfs.boot_update_image import (
     KEPT_ONION,
     NEW_KEY,
+    ended_by,
     make_options,
+    signal_before,
 )
 from tests.unit.image.initramfs.remote.fakes import (
+    ANSWER,
+    FRESH_ONION,
     INITRAMFS_KEY,
     NEW_SYSTEM_KEY,
     TEMP_DIR,
-    pinned_record,
+    read_record,
     remote_command,
     remote_mode,
-    result_json,
+    result_data,
 )
 
 MODE = remote_mode("pi", KEPT_ONION, "op")
-OUTDATED_MARKER = register.check_marker(current=False)
-CURRENT_MARKER = register.check_marker(current=True)
 
 
 def _key(tmp_path, text):
     path = tmp_path / "unlock.pub"
     path.write_text(text)
     return path
-
-
-@pytest.fixture
-def remote_home(home):
-    pinned_record(home)
-    return home
 
 
 @pytest.mark.usefixtures("remote_home")
@@ -83,10 +78,10 @@ class TestRemoteRun:
         self, remote_home, fake_ssh, answers
     ):
         answers("n")
-        fake_ssh.run_result = (0, f"log\n{result_json('fresh' * 11 + 'a.onion')}\n")
+        fake_ssh.answer = result_data(FRESH_ONION)
         remote.update_remote(make_options(rotate_onion=True), MODE)
-        record = json.loads((unlock.records_dir(remote_home) / "pi.json").read_text())
-        assert record["target"] == "fresh" * 11 + "a.onion"
+        record = read_record(remote_home)
+        assert record["target"] == FRESH_ONION
         assert record["luks_uuid"] == "disk-a"
         pinned = hostkeys.known_hosts_path(remote_home).read_text().splitlines()
         assert f"{hostkeys.host_key_alias('pi')} {INITRAMFS_KEY}" in pinned
@@ -109,6 +104,28 @@ class TestRemoteRun:
         assert remote_command(fake_ssh.captured[-1]) == ["rm", "-rf", "--", TEMP_DIR]
         assert " ".join(NEW_SYSTEM_KEY.split()[:2]) in pins_seen[-1]
 
+    def test_a_stop_between_the_result_and_its_record_waits_for_the_record(
+        self, remote_home, fake_ssh, monkeypatch
+    ):
+        fake_ssh.answer = result_data(FRESH_ONION)
+        signal_before(monkeypatch, register, "register", signal.SIGINT)
+        ended = ended_by(lambda: remote.update_remote(make_options(rotate_onion=True), MODE))
+        assert ended is KeyboardInterrupt
+        assert read_record(remote_home)["target"] == FRESH_ONION
+        assert remote_command(fake_ssh.captured[-1]) == ["rm", "-rf", "--", TEMP_DIR]
+        assert ["sudo", "reboot"] not in fake_ssh.commands()
+
+    @pytest.mark.parametrize("code", [remote.SSH_FAILED, 1])
+    def test_a_reported_update_is_saved_even_when_ssh_fails_after_it(
+        self, remote_home, fake_ssh, code
+    ):
+        fake_ssh.answer = result_data(FRESH_ONION)
+        fake_ssh.run_result = (code, ANSWER)
+        with pytest.raises(LimError, match="complete, and its unlock address and keys are saved"):
+            remote.update_remote(make_options(rotate_onion=True), MODE)
+        assert read_record(remote_home)["target"] == FRESH_ONION
+        assert ["sudo", "reboot"] not in fake_ssh.commands()
+
     def test_unrecorded_result_removes_the_temp_dir_and_offers_no_reboot(
         self, fake_ssh, monkeypatch
     ):
@@ -124,73 +141,6 @@ class TestRemoteRun:
             remote.update_remote(make_options(), MODE)
         assert fake_ssh.commands()[3] == ["rm", "-rf", "--", TEMP_DIR]
         assert ["sudo", "reboot"] not in fake_ssh.commands()
-
-    def test_missing_result_line_is_an_error(self, fake_ssh):
-        fake_ssh.run_result = (0, "[INFO]: done\n")
-        with pytest.raises(LimError, match="no JSON result"):
-            remote.update_remote(make_options(), MODE)
-
-    def test_outdated_check_exits_non_zero_and_records_nothing(self, remote_home, fake_ssh):
-        before = hostkeys.known_hosts_path(remote_home).read_text()
-        fake_ssh.run_result = (
-            remote.CHECK_OUTDATED,
-            f"changed /etc/initramfs-tools/hooks/tor\r\n{OUTDATED_MARKER}\r\n",
-        )
-        with pytest.raises(SystemExit) as excinfo:
-            remote.update_remote(make_options(check=True), MODE)
-        assert excinfo.value.code == 1
-        assert "--check" in fake_ssh.commands()[-1]
-        assert hostkeys.known_hosts_path(remote_home).read_text() == before
-
-    def test_current_check_with_its_marker_succeeds(self, fake_ssh, capsys):
-        fake_ssh.run_result = (0, f"unchanged\n{CURRENT_MARKER}\n")
-        remote.update_remote(make_options(check=True), MODE)
-        assert "is current" in capsys.readouterr().out
-
-    def test_a_failed_remote_check_is_an_error_not_outdated(self, fake_ssh):
-        fake_ssh.run_result = (CHECK_FAILED, "[ERROR]: lsinitramfs is missing\n")
-        with pytest.raises(LimError, match=r"boot file check on .* failed"):
-            remote.update_remote(make_options(check=True), MODE)
-
-    @pytest.mark.parametrize(
-        ("code", "output"),
-        [
-            (remote.CHECK_OUTDATED, "sudo: 3 incorrect password attempts\n"),
-            (remote.CHECK_OUTDATED, "Traceback (most recent call last):\nOSError: boom\n"),
-            (remote.CHECK_OUTDATED, f"{OUTDATED_MARKER}\nTraceback\n"),
-            (remote.CHECK_OUTDATED, f"{CURRENT_MARKER}\n"),
-            (remote.CHECK_OUTDATED, ""),
-            (0, "unchanged\n"),
-            (0, f"{OUTDATED_MARKER}\n"),
-        ],
-    )
-    def test_check_exit_without_its_completion_marker_is_a_failure(self, fake_ssh, code, output):
-        fake_ssh.run_result = (code, output)
-        with pytest.raises(LimError, match=r"boot file check on .* failed"):
-            remote.update_remote(make_options(check=True), MODE)
-
-
-FORGED_RESULTS = [
-    {"onion": f'{KEPT_ONION}\nMatch exec "touch /tmp/owned"'},
-    {"onion": "evil.example"},
-    {"host_keys": [f"{INITRAMFS_KEY}\nHost *"]},
-    {"system_host_keys": NEW_SYSTEM_KEY},
-    {"unlock_command": ["cryptroot-unlock"]},
-    {"unlock_command": "-oProxyCommand=touch /tmp/owned"},
-]
-
-
-@pytest.mark.parametrize("forged", FORGED_RESULTS)
-def test_forged_result_is_refused_before_any_ssh_file_changes(remote_home, fake_ssh, forged):
-    ssh_files = [hostkeys.known_hosts_path(remote_home), remote_home / hostkeys.SSH_CONFIG_SUBPATH]
-    before = [path.read_text() if path.is_file() else "" for path in ssh_files]
-    fake_ssh.run_result = (
-        0,
-        f"log\n{json.dumps({**json.loads(result_json(KEPT_ONION)), **forged})}\n",
-    )
-    with pytest.raises(LimError, match="boot update result"):
-        remote.update_remote(make_options(), MODE)
-    assert [path.read_text() if path.is_file() else "" for path in ssh_files] == before
 
 
 @pytest.mark.usefixtures("remote_home")

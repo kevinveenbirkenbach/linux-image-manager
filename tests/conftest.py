@@ -1,6 +1,7 @@
 import errno
 import os
 import pwd
+import signal
 import subprocess
 import sys
 from collections.abc import Callable
@@ -155,6 +156,24 @@ def home(tmp_path, monkeypatch):
     monkeypatch.setattr(system, "real_user", lambda: "op")
     monkeypatch.setattr(register.pwd, "getpwnam", lambda _name: owner)
     return home
+
+
+@pytest.fixture(autouse=True)
+def own_stop_handlers():
+    before = {number: signal.getsignal(number) for number in system.STOP_SIGNALS}
+    yield
+    for number, handler in before.items():
+        signal.signal(number, handler)
+
+
+@pytest.fixture
+def quiet_signals():
+    def quiet(_number, _frame):
+        return None
+
+    for number in system.STOP_SIGNALS:
+        signal.signal(number, quiet)
+    return quiet
 
 
 @pytest.fixture

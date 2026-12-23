@@ -1,9 +1,11 @@
+import os
+import signal
 from dataclasses import replace
 
 import pytest
 
 from lim.core import device as device_module
-from lim.core import system, write_plan
+from lim.core import runner, system, write_plan
 from lim.core.device import Device
 from lim.core.errors import LimError
 from lim.core.readonly import READ_ONLY_MOUNT_OPTIONS
@@ -12,9 +14,13 @@ from lim.image.initramfs.initramfs_tools import InitramfsToolsBackend
 from lim.image.initramfs.update import run as boot_update
 from lim.image.security.tang.options import NO_TANG
 from tests.unit.image.initramfs.boot_update_image import (
+    WatchedImage,
     build_image,
     digest,
+    ended_by,
+    handlers_at,
     make_options,
+    signal_before,
 )
 
 
@@ -27,6 +33,65 @@ def _plugged_device(monkeypatch, mount_folders):
     monkeypatch.setattr(device_module, "select_unmounted_device", lambda: Device("sda"))
     monkeypatch.setattr(boot_update.ImageSession, "make_working_folder", lambda _self: None)
     monkeypatch.setattr(boot_update.ImageSession, "make_mount_folders", mount_folders)
+
+
+@pytest.fixture
+def plugged(tmp_path, home, monkeypatch, fake_runner):
+    image = WatchedImage(tmp_path, home, monkeypatch)
+
+    def mount_folders(session):
+        session.root_mount_path, session.boot_mount_path = image.root, image.boot
+
+    _plugged_device(monkeypatch, mount_folders)
+    monkeypatch.setattr(crossarch, "image_architecture", lambda _root: "aarch64")
+    monkeypatch.setattr(crossarch, "ensure_ready", lambda _architecture: None)
+    fake_runner.outputs["TYPE"] = "crypto_LUKS"
+    return image
+
+
+@pytest.mark.usefixtures("planned", "quiet_signals")
+class TestStopSignal:
+    @staticmethod
+    def _stopped_in_the_clean_up(monkeypatch, rebuild):
+        monkeypatch.setattr(InitramfsToolsBackend, "rebuild_initramfs", rebuild)
+        signal_before(monkeypatch, boot_update.ImageSession, "_umount", signal.SIGTERM)
+        closed = handlers_at(monkeypatch, runner, "run", "luksClose")
+        ended = ended_by(lambda: boot_update.run_boot_update(make_options(), NO_TANG))
+        assert closed == [{signal.SIG_IGN}]
+        return ended
+
+    def test_a_termination_restores_the_image_and_a_second_one_still_closes_it(
+        self, plugged, monkeypatch
+    ):
+        before = plugged.current(), plugged.stored()
+
+        def rebuild(_backend, _root):
+            (plugged.boot / "initramfs8").write_bytes(b"half written")
+            os.kill(os.getpid(), signal.SIGTERM)
+
+        assert self._stopped_in_the_clean_up(monkeypatch, rebuild) is KeyboardInterrupt
+        assert (plugged.current(), plugged.stored()) == before
+
+    def test_a_finished_update_is_closed_despite_a_termination(self, plugged, monkeypatch):
+        def rebuild(_backend, root):
+            plugged.backend.rebuild_initramfs(root)
+
+        assert self._stopped_in_the_clean_up(monkeypatch, rebuild) is None
+        assert plugged.stored() == plugged.current()
+
+    @pytest.mark.parametrize("check", [True, False])
+    def test_a_stop_right_before_the_clean_up_does_not_skip_it(
+        self, plugged, monkeypatch, fake_runner, check
+    ):
+        def rebuild(_backend, root):
+            plugged.backend.rebuild_initramfs(root)
+
+        monkeypatch.setattr(InitramfsToolsBackend, "rebuild_initramfs", rebuild)
+        monkeypatch.setattr(boot_update, "_check", lambda *_args: None)
+        signal_before(monkeypatch, boot_update.ImageSession, "destructor", signal.SIGTERM)
+        options = make_options(check=check)
+        assert ended_by(lambda: boot_update.run_boot_update(options, NO_TANG)) is None
+        assert fake_runner.find("umount")
 
 
 class TestRunBootUpdate:

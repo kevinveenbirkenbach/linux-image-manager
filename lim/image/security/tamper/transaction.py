@@ -98,10 +98,10 @@ def boot(root: Path) -> None:
     state = load_state(root)
     found = check(state, records.every(root))
     try:
-        digest, problem = watcher.transport_digest(root), None
+        transport, problem = watcher.used_transport(root), None
     except LimError as exc:
-        digest, problem = None, exc
-    payload = {"source": "boot", "transport_config_sha256": digest}
+        transport, problem = {watcher.DIGEST_KEY: None}, exc
+    payload = {"source": "boot", **transport}
     report(state, found, payload, ())
     take_over_explained(state, found)
     if not (found.tamper or found.failed_update):

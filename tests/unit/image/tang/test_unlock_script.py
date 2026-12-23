@@ -1,11 +1,16 @@
+import contextlib
 import json
 import os
+import socket
 import subprocess
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
 
 from lim.image.initramfs import transport
+from tests.unit.image.tang.conftest import ONION
 
 RUNNERS = Path(__file__).parent / "fixtures" / "run"
 FAKE_TOOLS = Path(__file__).parent / "fixtures" / "bin"
@@ -104,3 +109,58 @@ class TestStagedConfig:
         run_dir = tmp_path / "run"
         _call(tmp_path, run_dir, "lim_tang_unlock_start", "false")
         assert not (run_dir / "tang-unlock.pid").exists()
+
+
+class Relay(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.server.asked.append(self.path)
+        self.send_response(200)
+        self.end_headers()
+
+    def log_message(self, *_args):
+        return
+
+
+@pytest.fixture
+def relay():
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Relay)
+    server.asked = []
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield server
+    server.shutdown()
+    server.server_close()
+
+
+@pytest.fixture
+def proxy():
+    listener = socket.create_server(("127.0.0.1", 0))
+    connections = []
+
+    def accept():
+        with contextlib.suppress(OSError):
+            while True:
+                connections.append(listener.accept()[0])
+                connections[-1].close()
+
+    threading.Thread(target=accept, daemon=True).start()
+    yield listener.getsockname()[1], connections
+    listener.close()
+
+
+def test_the_relay_is_asked_on_the_lan_and_tang_through_the_proxy(
+    tmp_path, lim_dir, tor_config, relay, proxy
+):
+    port, connections = proxy
+    config = {**tor_config, "relay_address": "127.0.0.1"}
+    (lim_dir / "transport-config").write_text(json.dumps(config, indent=2))
+    (lim_dir / "proxy.env").write_text(f"ALL_PROXY=socks5h://127.0.0.1:{port}\n")
+    urls = [f"http://127.0.0.1:{relay.server_address[1]}/rec/kid", f"http://{ONION}/rec/kid"]
+    subprocess.run(
+        ["sh", str(RUNNERS / "relay_fetch.sh"), str(LIBRARY), str(lim_dir), str(tmp_path), *urls],
+        check=True,
+        capture_output=True,
+        timeout=30,
+        env={"PATH": os.environ["PATH"]},
+    )
+    assert relay.asked == ["/rec/kid"]
+    assert len(connections) == 1

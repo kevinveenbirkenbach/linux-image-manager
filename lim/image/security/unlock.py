@@ -30,6 +30,16 @@ def record_name(hostname: str) -> str:
     return hostname or "device"  # nocheck: clean.default-value -- an empty /etc/hostname is allowed
 
 
+def _names(directory: Path) -> set[str]:
+    return {path.stem for path in directory.glob("*.json")}
+
+
+def saved_as(directory: Path, name: str) -> str | None:
+    # Exception: ssh ignores the case of a host alias, so pi would also trust the keys of PI.
+    same = sorted(other for other in _names(directory) if other.casefold() == name.casefold())
+    return name if name in same else next(iter(same), None)
+
+
 def build_unlock_argv(target: str, key: str, unlock_command: str, alias: str) -> list[str]:
     ssh = [
         "ssh",
@@ -66,8 +76,14 @@ def save_record(home: Path, uid: int, gid: int, name: str, record: dict) -> None
         pass
 
 
+def save(entry: pwd.struct_passwd, name: str, record: dict) -> None:
+    home = Path(entry.pw_dir)
+    hostkeys.forget(entry, name, _names(records_dir(home)))
+    save_record(home, entry.pw_uid, entry.pw_gid, name, record)
+
+
 def _save(entry: pwd.struct_passwd, name: str, record: dict) -> None:
-    save_record(Path(entry.pw_dir), entry.pw_uid, entry.pw_gid, name, record)
+    save(entry, name, record)
     ui.info("Saved unlock target; run later with: lim --type remote-unlock")
 
 
@@ -112,19 +128,20 @@ def save_and_pin(
     name = record_name(record["hostname"])
     try:
         with hostkeys.trust_lock(entry):
-            existing = records_dir(Path(entry.pw_dir)) / f"{name}.json"
-            if not replace and existing.exists():
+            directory = records_dir(Path(entry.pw_dir))
+            saved = saved_as(directory, name)
+            if saved is not None and not (replace and saved == name):
                 ui.warning(
-                    f"Another run saved the unlock record {existing} during this build; it was "
-                    "kept, and this device's record was neither saved nor pinned. Give this "
-                    "device its own hostname to record it."
+                    f"Another run saved the unlock record {directory / saved}.json during this "
+                    "build; it was kept, and this device's record was neither saved nor pinned. "
+                    "Give this device its own hostname to record it."
                 )
                 return False
             _save_then_try_pin(entry, name, record, keys)
     except OSError as exc:
         ui.warning(
             f"Could not save unlock record: {exc}; nothing pinned. Plug the disk in and run "
-            "lim --type boot-update --add-tor-unlock "
+            f"lim --type boot-update --add-tor-unlock --unlock-target {name} "
             f"--authorized-key {shlex.quote(str(pubkey))} to record and pin it."
         )
         return False

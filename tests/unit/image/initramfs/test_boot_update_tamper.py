@@ -1,67 +1,38 @@
-import json
 import os
+import signal
 from pathlib import Path
 
 import pytest
 
+from lim.core import system
 from lim.core.errors import LimError
-from lim.image.initramfs.update import backup
 from lim.image.initramfs.update import run as boot_update
 from lim.image.security import unlock
 from lim.image.security.tamper import records, transaction
-from lim.image.security.tang import hashes
+from lim.image.security.tang import boot_files, hashes
 from lim.image.security.tang.options import NO_TANG
 from lim.image.session import CHROOT_BINDS
-from tests.unit.image.initramfs.boot_update_image import make_options, recorded_image
+from tests.unit.image.initramfs.boot_update_image import (
+    WATCHED_BOOT_DIR,
+    WatchedImage,
+    ended_by,
+    make_options,
+    new_key_file,
+    signal_before,
+    stub_new_onion,
+)
 from tests.unit.image.tang.tamper.conftest import (
     leave_failed_transaction,
     sha,
     tamper_found,
-    watch_image,
 )
-
-BOOT_DIR = Path("/boot/firmware")
 
 pytestmark = pytest.mark.usefixtures("fake_runner")
 
 
-class Image:
-    def __init__(self, tmp_path, home):
-        self.backend, self.session = recorded_image(tmp_path, home, "/k")
-        self.home = home
-        self.root = self.session.root_mount_path
-        self.boot = self.session.boot_mount_path
-        self.hash_file = watch_image(self.root, BOOT_DIR)
-        (self.boot / "config.txt").write_bytes(b"auto_initramfs=1\n")
-        (self.boot / "kernel8.img").write_bytes(b"kernel v1")
-        hashes.write(self.hash_file, hashes.hash_boot_dir(self.boot))
-
-    def stored(self):
-        return hashes.read(self.hash_file)
-
-    def current(self):
-        return hashes.hash_boot_dir(self.boot)
-
-    def update(self, *accepted):
-        options = make_options(accept_boot_files=tuple(BOOT_DIR / name for name in accepted))
-        boot_update.update_image(options, self.session, self.backend, NO_TANG)
-
-    def backed_up(self):
-        return (self.home / backup.BACKUPS_SUBPATH).exists()
-
-    def record(self):
-        return json.loads((unlock.records_dir(self.home) / "pi.json").read_text())
-
-
 @pytest.fixture
 def image(tmp_path, home, monkeypatch):
-    built = Image(tmp_path, home)
-
-    def rebuild(_root):
-        (built.boot / "initramfs8").write_bytes(b"initramfs rebuilt by lim")
-
-    monkeypatch.setattr(built.backend, "rebuild_initramfs", rebuild)
-    return built
+    return WatchedImage(tmp_path, home, monkeypatch)
 
 
 def _fail_transaction(image, monkeypatch):
@@ -74,6 +45,33 @@ def test_own_writes_are_taken_over(image):
     image.update()
     assert image.stored() == image.current()
     assert image.stored()["initramfs8"] == sha(b"initramfs rebuilt by lim")
+
+
+@pytest.mark.usefixtures("quiet_signals")
+@pytest.mark.parametrize(
+    ("owner", "name"), [(boot_update.tang_flow.Change, "commit"), (boot_files, "take_over")]
+)
+def test_a_stop_signal_waits_until_the_hashes_of_a_finished_update_are_saved(
+    image, monkeypatch, owner, name
+):
+    signal_before(monkeypatch, owner, name, signal.SIGTERM)
+    with system.on_stop(system.interrupt):
+        ended = ended_by(image.update)
+    assert ended is None
+    assert image.stored() == image.current()
+
+
+def test_a_stop_while_the_resolver_is_borrowed_puts_the_own_one_back(image, monkeypatch):
+    resolver = image.root / "etc/resolv.conf"
+    resolver.write_text("nameserver 192.168.7.1\n")
+
+    def borrow():
+        resolver.write_text("nameserver 10.0.0.1\n")
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(image.session, "copy_resolv_conf", borrow)
+    assert ended_by(image.update) is KeyboardInterrupt
+    assert resolver.read_text() == "nameserver 192.168.7.1\n"
 
 
 def test_a_chroot_install_sees_the_accepted_hashes_already_written(image, monkeypatch):
@@ -131,6 +129,13 @@ def test_an_accepted_file_leaves_the_other_mismatches_a_tamper_report(image):
     with pytest.raises(LimError, match=r"boot files kernel8\.img differ"):
         image.update("config.txt")
     assert image.stored() == before
+    assert not image.backed_up()
+
+
+def test_a_link_on_the_boot_partition_is_never_accepted(image):
+    (image.boot / "linked").symlink_to("kernel8.img")
+    with pytest.raises(LimError, match="Refusing to accept linked "):
+        image.update("linked")
     assert not image.backed_up()
 
 
@@ -201,12 +206,39 @@ def test_an_initrd_the_rebuild_leaves_alone_rolls_the_boot_side_back(image, monk
     assert records.names(image.root) == left
 
 
+def test_a_left_initramfs_the_rebuild_rewrites_byte_for_byte_is_taken_over(image, monkeypatch):
+    _fail_transaction(image, monkeypatch)
+    left = image.boot / "initramfs8"
+    left.write_bytes(b"initramfs rebuilt by lim")
+    os.utime(left, ns=(1, 1))
+    image.update()
+    assert image.stored() == image.current()
+    assert records.names(image.root) == ()
+
+
 def test_an_accepted_stale_initrd_is_taken_over(image, monkeypatch):
     _fail_transaction(image, monkeypatch)
     (image.boot / "initrd.img-stale").write_bytes(b"initrd the operator keeps")
     image.update("initrd.img-stale")
     assert image.stored() == image.current()
     assert records.names(image.root) == ()
+
+
+@pytest.mark.parametrize(
+    "flag", ["rotate_onion", "rotate_host_keys", "add_tor_unlock", "authorized_keys"]
+)
+def test_an_accepted_initramfs_left_alone_undoes_a_run_that_changes_the_unlock(
+    image, monkeypatch, tmp_path, flag
+):
+    stub_new_onion(monkeypatch, "fresh.onion")
+    monkeypatch.setattr(image.backend, "rebuild_initramfs", lambda _root: None)
+    value = (new_key_file(tmp_path),) if flag == "authorized_keys" else True
+    named = (WATCHED_BOOT_DIR / "initramfs8",)
+    options = make_options(accept_boot_files=named, **{flag: value})
+    before = image.stored(), image.current(), image.record()
+    with pytest.raises(LimError, match=r"untouched.*restored the backup"):
+        boot_update.update_image(options, image.session, image.backend, NO_TANG)
+    assert (image.stored(), image.current(), image.record()) == before
 
 
 def test_a_stopped_refresh_keeps_the_pending_records(image, monkeypatch):
