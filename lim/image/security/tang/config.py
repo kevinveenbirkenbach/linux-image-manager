@@ -44,13 +44,22 @@ def check_private(path: Path) -> None:
         )
 
 
+def _unique_keys(pairs: list[tuple[str, object]]) -> dict:
+    data = dict(pairs)
+    if len(data) < len(pairs):
+        raise ValueError("a key is repeated")
+    return data
+
+
 def _read_json(path: Path) -> dict:
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        data = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=_unique_keys)
     except OSError as exc:
         raise LimError(f"--tang-transport-config {path} is unreadable.") from exc
     except ValueError as exc:
-        raise LimError(f"--tang-transport-config {path} holds no valid UTF-8 JSON.") from exc
+        raise LimError(
+            f"--tang-transport-config {path} must hold valid UTF-8 JSON that names each key once."
+        ) from exc
     if not isinstance(data, dict):
         raise LimError(f"--tang-transport-config {path} must hold a JSON object.")
     return data

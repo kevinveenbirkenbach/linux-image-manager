@@ -1,54 +1,20 @@
-from pathlib import Path
+import shutil
 
 import pytest
 
 from lim.core.errors import LimError
 from lim.image.initramfs.initramfs_tools import InitramfsToolsBackend
-from lim.image.initramfs.update import backup, running
-from lim.image.security.tamper import records, transaction
-from lim.image.security.tang import boot_files, hashes
-from tests.unit.image.initramfs.boot_update_image import make_options
-from tests.unit.image.initramfs.remote.fakes import (
-    FULL_LISTING,
-    rebuilds_images,
-    renumber,
-    running_root,
-)
+from lim.image.initramfs.update import backup
+from lim.image.security.tamper import records, transaction, watcher
+from lim.image.security.tang import boot_files
+from tests.unit.image.initramfs.remote.fakes import renumber
 from tests.unit.image.tang.tamper.conftest import (
     could_lock,
     leave_failed_transaction,
     tamper_found,
-    watch_image,
 )
 
-BOOT_DIR = Path("/boot/firmware")
 ROTATE_BOTH = {"rotate_host_keys": True, "rotate_system_host_keys": True}
-
-
-class Watched:
-    def __init__(self, tmp_path):
-        _backend, self.root = running_root(tmp_path)
-        self.boot = self.root / "boot/firmware"
-        self.backups = tmp_path / "backups"
-        self.store = watch_image(self.root, BOOT_DIR)
-        (self.boot / "kernel8.img").write_bytes(b"kernel v1")
-        hashes.write(self.store, hashes.hash_boot_dir(self.boot))
-
-    def stored(self):
-        return hashes.read(self.store)
-
-    def current(self):
-        return hashes.hash_boot_dir(self.boot)
-
-    def update(self, **flags):
-        return running.update_running_system(make_options(**flags), self.root, self.backups)
-
-
-@pytest.fixture
-def watched(tmp_path, fake_runner, monkeypatch):
-    rebuilds_images(monkeypatch)
-    fake_runner.outputs["lsinitramfs"] = FULL_LISTING
-    return Watched(tmp_path)
 
 
 def test_the_rebuilt_boot_files_are_taken_over(watched):
@@ -133,7 +99,12 @@ def test_no_package_transaction_can_start_from_the_backup_to_the_takeover(watche
     assert could_lock(probed.lock)
 
 
-def test_no_package_transaction_can_start_before_a_failed_update_is_restored(watched, monkeypatch):
+@pytest.mark.parametrize("tamper_check", [True, False])
+def test_no_package_transaction_can_start_before_a_failed_update_is_restored(
+    watched, monkeypatch, tamper_check
+):
+    if not tamper_check:
+        shutil.rmtree(watched.store.parent)
     probed = Probed(watched, monkeypatch)
     probed.at(backup, "restore")
 
@@ -175,6 +146,21 @@ def test_a_running_package_transaction_stops_the_update_before_any_write(watched
     assert records.current_name(watched.root) == running_now[0]
     assert not watched.backups.exists()
     assert (watched.boot / "initramfs8").read_bytes() == b"old initramfs"
+
+
+@pytest.mark.parametrize("flags", [{}, {"add_tor_unlock": True}])
+def test_a_changed_boot_file_is_reported_once_and_nothing_is_installed(
+    watched, fake_runner, monkeypatch, flags
+):
+    for _, target, _ in InitramfsToolsBackend().tor_files(watched.root):
+        target.unlink()
+    sent = []
+    monkeypatch.setattr(watcher, "send", lambda _root, *report: sent.append(report))
+    (watched.boot / "kernel8.img").write_bytes(b"evil kernel")
+    with pytest.raises(LimError, match="Tamper report"):
+        watched.update(**flags)
+    assert sent == [("tamper", {"source": "boot-update", "paths": ["kernel8.img"]})]
+    assert fake_runner.find("apt-get") == []
 
 
 def test_a_rejected_sshd_config_restores_the_stored_hashes(watched, fake_runner):

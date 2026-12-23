@@ -140,6 +140,25 @@ def test_hooks_mutation_is_refused_naming_the_line(tmp_path, mutation):
     assert _contents(main, dropin) == [TOR, f"{PLAIN}{mutation}\n"]
 
 
+@pytest.mark.parametrize(
+    ("hooks", "left"),
+    [
+        (
+            "base lim-tang-transport dropbear 'lim-tang-unlock' encryptssh",
+            "base dropbear encryptssh",
+        ),
+        ("base dropbear encryptssh\n  lim-tang-unlock", "base dropbear encryptssh\n  "),
+        ("base dropbear # lim-tang-transport\n encryptssh", None),
+        ("base dropbear encryptssh", None),
+    ],
+)
+def test_disabling_the_tang_transport_takes_only_its_active_hooks_out(tmp_path, hooks, left):
+    conf = _write(tmp_path, "etc/mkinitcpio.conf", f"HOOKS=({hooks})\nMODULES=()\n")
+
+    MkinitcpioBackend().disable_tang_transport(tmp_path)
+    assert conf.read_text() == f"HOOKS=({hooks if left is None else left})\nMODULES=()\n"
+
+
 def test_preset_with_a_shell_expansion_is_refused(tmp_path):
     _write(tmp_path, "etc/mkinitcpio.conf", TOR)
     _write(

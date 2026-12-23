@@ -1,10 +1,7 @@
-import os
-import signal
 import sys
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path, PurePosixPath
-from types import FrameType
 
 from lim.core.errors import LimError
 from lim.image.security.tamper import command
@@ -77,23 +74,6 @@ def interrupted(_root: Path) -> bool:
 
 
 @contextmanager
-def _released_on_hangup(lock: Path) -> Iterator[None]:
-    def release(number: int, _frame: FrameType | None) -> None:
-        lock.unlink(missing_ok=True)
-        signal.signal(number, signal.SIG_DFL)
-        os.kill(os.getpid(), number)
-
-    if signal.getsignal(signal.SIGHUP) == signal.SIG_IGN:
-        yield
-        return
-    previous = signal.signal(signal.SIGHUP, release)
-    try:
-        yield
-    finally:
-        signal.signal(signal.SIGHUP, previous)
-
-
-@contextmanager
 def exclusive(root: Path) -> Iterator[None]:
     path = under(root, DATABASE_LOCK)
     if not path.parent.is_dir():
@@ -103,13 +83,12 @@ def exclusive(root: Path) -> Iterator[None]:
         path.touch(mode=0o000, exist_ok=False)
     except FileExistsError as exc:
         raise LimError(
-            f"A package transaction holds {path}, or left it behind; the boot-update takes over "
-            "no boot file hash beside it. Run it again when pacman has ended, or remove the "
-            "lock when no pacman runs."
+            f"A package transaction or another boot-update holds {path}, or left it behind. Run "
+            "the boot-update again when that has ended; remove the lock only when neither pacman "
+            "nor lim runs."
         ) from exc
     try:
-        with _released_on_hangup(path):
-            yield
+        yield
     finally:
         path.unlink(missing_ok=True)
 

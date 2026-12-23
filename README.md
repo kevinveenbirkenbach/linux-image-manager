@@ -188,6 +188,12 @@ inside the image, so it runs the image's own `update-initramfs` or
 machine, with `/dev`, `/sys` and `/proc` bound in. Only update images you
 built and control: a tampered image gets root on the machine that updates it.
 
+**Boot update keeps a backup:** before its first write, `lim boot-update`
+copies the old boot side with its private keys (onion key, SSH host keys and
+Tang transport) to `~/.local/share/lim/boot-backups/` on your machine or, with
+`--remote`, to `/var/backups/lim/boot/` on the device. Only root can read it.
+Delete the backup once the device has booted.
+
 ## Tang Unlock and Tamper Check 🔐
 
 `lim --type image` and `lim --type boot-update` bind the encrypted root to a
@@ -195,7 +201,8 @@ Tang server through Clevis with `--tang-url`, `--tang-transport`
 (`wireguard` or `tor`), `--tang-transport-config`, `--tang-adv` and
 `--tang-relay-url`. The binding gets its own LUKS keyslot, so your passphrase
 keyslot and `lim --type remote-unlock` keep working.
-`--remove-tang-unlock` (boot-update only) removes it. The transport config is
+`--remove-tang-unlock` (boot-update only) removes it together with the
+transport and its keys; the tamper check stays. The transport config is
 private: lim refuses a file that group or others can read and deletes it after
 a successful bind. Protection of a stolen device rests on the release window of
 the watcher, not on the transport keys, which sit unencrypted in the initramfs.

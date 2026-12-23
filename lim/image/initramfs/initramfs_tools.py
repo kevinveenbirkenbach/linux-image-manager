@@ -1,3 +1,4 @@
+import contextlib
 import re
 from pathlib import Path
 
@@ -134,10 +135,10 @@ class InitramfsToolsBackend(InitramfsBackend):
         chroot_run(root, ["ssh-keygen", "-A"])
         chroot_run(root, ["systemctl", "mask", REGENERATE_HOST_KEYS_UNIT])
         ui.info("Regenerating the Debian initramfs (update-initramfs)...")
-        try:
+        with contextlib.suppress(LimError):
             chroot_run(root, ["update-initramfs", "-c", "-k", "all"])
-        except LimError:
-            chroot_run(root, ["update-initramfs", "-u", "-k", "all"])
+            return
+        chroot_run(root, ["update-initramfs", "-u", "-k", "all"])
 
     def configures_boot(self, _plan: ImagePlan) -> bool:
         return True
@@ -145,13 +146,14 @@ class InitramfsToolsBackend(InitramfsBackend):
     def configure_bootloader(self, plan: ImagePlan, session: ImageSession, root: Path) -> None:
         hostname = (root / "etc/hostname").read_text().strip()
         boot = session.boot_mount_path
+        config_txt, cmdline_txt = boot / "config.txt", boot / "cmdline.txt"
+        for path in (config_txt, cmdline_txt):
+            fsutil.refuse_symlinks(boot, path)
 
-        config_txt = boot / "config.txt"
         if config_txt.is_file():
             ui.info(f"Enabling an initramfs in {config_txt}...")
             fsutil.ensure_line_in_file("auto_initramfs=1", config_txt)
 
-        cmdline_txt = boot / "cmdline.txt"
         ui.info(f"Configuring {cmdline_txt}...")
         text = cmdline_txt.read_text().strip()
         text = re.sub(r"root=\S+", f"root=/dev/mapper/{session.root_mapper_name}", text)

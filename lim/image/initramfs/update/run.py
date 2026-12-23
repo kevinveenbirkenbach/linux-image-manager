@@ -7,7 +7,7 @@ from lim.core import fsutil, system, ui, write_plan
 from lim.core.errors import LimError
 from lim.image import crossarch
 from lim.image.initramfs import InitramfsBackend, detect_backend, keygen
-from lim.image.initramfs.update import backup, files, records, register
+from lim.image.initramfs.update import backup, files, guard, records, register
 from lim.image.initramfs.update.options import CHECK_OUTDATED, BootUpdateOptions
 from lim.image.security import unlock
 from lim.image.security.tang import binding, boot_files
@@ -24,7 +24,7 @@ def validate(options: BootUpdateOptions) -> None:
             raise LimError(f"Authorized key {path} does not exist.")
     if options.rotate_system_host_keys and not options.rotate_host_keys:
         raise LimError("--rotate-system-host-keys needs --rotate-host-keys.")
-    if _pins_only(options) and options.authorized_keys:
+    if options.pins_only() and options.authorized_keys:
         raise LimError(
             "--unlock-target alone only pins the system host keys; with --authorized-key it "
             "needs --replace-authorized-keys or another recording flag (--add-tor-unlock, "
@@ -116,16 +116,6 @@ def apply_steps(
     return onion
 
 
-def _registers(options: BootUpdateOptions) -> bool:
-    return (
-        options.add_tor_unlock
-        or options.rotate_onion
-        or options.rotate_host_keys
-        or options.replace_authorized_keys
-        or bool(options.accept_boot_files)
-    )
-
-
 def prepare(
     options: BootUpdateOptions,
     session: ImageSession,
@@ -139,10 +129,6 @@ def prepare(
     tor = backend.boot_config_paths(root) if refreshes_tor(options, backend, root) else ()
     extra = tuple(dict.fromkeys((*host_keys, *tor, *staged)))
     return backup.Prepared(backup.create(parent, session, extra), extra, tor_packages)
-
-
-def _pins_only(options: BootUpdateOptions) -> bool:
-    return options.unlock_target is not None and not _registers(options)
 
 
 def _finish(
@@ -167,7 +153,7 @@ def update_image(
     refuse_unsafe(options, backend, root)
     hostname = register.hostname_of(root)
     selected = None
-    if _registers(options):
+    if options.registers():
         name, record = records.select(options.unlock_target, session.root_partition_uuid, hostname)
         selected = (name, {**record, "hostname": hostname})
     tor = refreshes_tor(options, backend, root)
@@ -178,17 +164,22 @@ def update_image(
     parent = backup.offline_parent(system.real_home(), unlock.record_name(hostname))
     staged = tang_flow.written_paths(backend, root, tang)
     prepared = prepare(options, session, backend, parent, staged)
-    session.copy_resolv_conf()
     change = tang_flow.Change(backend, tang_flow.target(session), tang, [])
+
+    changes_unlock = options.changes_unlock() or tang.binds()
 
     def rebuild() -> None:
         change.apply()
-        backend.rebuild_initramfs(root)
-        boot_files.refuse_stale(root, session.boot_mount_path, refresh)
+        guard.rebuild(
+            backend, root, session.boot_mount_path, refresh, changes_unlock=changes_unlock
+        )
 
     def steps() -> str:
+        session.copy_resolv_conf()
         boot_files.accept(root, refresh)
-        return apply_steps(options, session, backend, prepared.tor_packages, rebuild)
+        onion = apply_steps(options, session, backend, prepared.tor_packages, rebuild)
+        system.ignore_stops()
+        return onion
 
     onion = change.guarded(lambda: backup.with_rollback(prepared, session, steps))
 
@@ -209,37 +200,42 @@ def _check(options: BootUpdateOptions, session: ImageSession) -> None:
         raise SystemExit(CHECK_OUTDATED)
 
 
+def _run_on(session: ImageSession, options: BootUpdateOptions, tang: TangOptions) -> None:
+    session.make_working_folder()
+    session.make_mount_folders()
+    if not session.root_is_luks():
+        raise LimError(f"{session.device.path} is not a lim-encrypted image: its root is no LUKS.")
+    if options.check:
+        _check(options, session)
+        return
+    if options.pins_only():
+        session.decrypt_root_read_only()
+        session.mount_partitions_read_only()
+        register.pin_only(options.unlock_target, session)
+        return
+    write_plan.confirm_plan(session.device, write_plan.REWRITES_BOOT)
+    session.decrypt_root()
+    session.mount_partitions()
+    root = session.root_mount_path
+    backend = detect_backend(root)
+    crossarch.ensure_ready(crossarch.image_architecture(root))
+    files.report(backend, root, options)
+    update_image(options, session, backend, tang)
+
+
+@system.on_stop(system.interrupt)
 def run_boot_update(options: BootUpdateOptions, tang: TangOptions) -> None:
     validate(options)
-    if _pins_only(options) and (tang.binds() or tang.remove):
+    if options.pins_only() and (tang.binds() or tang.remove):
         raise LimError(
             "--unlock-target alone only pins the system host keys and changes no boot file; "
             "the Tang options need a recording flag or a run without --unlock-target."
         )
     if not system.is_root():
         raise LimError("This script must be executed as root!")
-    device = device_module.select_unmounted_device()
-    session = ImageSession(device)
+    session = ImageSession(device_module.select_unmounted_device())
     try:
-        session.make_working_folder()
-        session.make_mount_folders()
-        if not session.root_is_luks():
-            raise LimError(f"{device.path} is not a lim-encrypted image: its root is no LUKS.")
-        if options.check:
-            _check(options, session)
-            return
-        if _pins_only(options):
-            session.decrypt_root_read_only()
-            session.mount_partitions_read_only()
-            register.pin_only(options.unlock_target, session)
-            return
-        write_plan.confirm_plan(device, write_plan.REWRITES_BOOT)
-        session.decrypt_root()
-        session.mount_partitions()
-        root = session.root_mount_path
-        backend = detect_backend(root)
-        crossarch.ensure_ready(crossarch.image_architecture(root))
-        files.report(backend, root, options)
-        update_image(options, session, backend, tang)
+        _run_on(session, options, tang)
+        system.ignore_stops()
     finally:
         session.destructor()

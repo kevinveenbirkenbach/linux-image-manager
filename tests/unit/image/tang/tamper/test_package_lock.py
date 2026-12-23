@@ -1,7 +1,3 @@
-import signal
-import subprocess
-import sys
-
 import pytest
 
 from lim.core.errors import LimError
@@ -54,55 +50,6 @@ def test_pacman_refuses_a_lock_of_another_run_and_leaves_it(tmp_path):
     with pytest.raises(LimError, match="package transaction"), pacman.exclusive(tmp_path):
         pass
     assert lock.exists()
-
-
-HOLD_PACMAN = (
-    "import sys\n"
-    "from pathlib import Path\n"
-    "from lim.image.security.tamper import pacman\n"
-    "with pacman.exclusive(Path(sys.argv[1])):\n"
-    "    print('held', flush=True)\n"
-    "    sys.stdin.readline()\n"
-    "    print('still held', flush=True)\n"
-    "    sys.stdin.read()\n"
-)
-
-
-IGNORE_HANGUP = "import signal\nsignal.signal(signal.SIGHUP, signal.SIG_IGN)\n"
-
-
-def _pacman_holder(root, script):
-    holder = subprocess.Popen(
-        [sys.executable, "-c", script, str(root)],
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-    )
-    assert holder.stdout.readline() == b"held\n"
-    return holder
-
-
-def test_pacman_gives_the_lock_back_when_the_session_hangs_up(tmp_path):
-    lock = tmp_path / "var/lib/pacman/db.lck"
-    lock.parent.mkdir(parents=True)
-    holder = _pacman_holder(tmp_path, HOLD_PACMAN)
-    holder.send_signal(signal.SIGHUP)
-    holder.communicate()
-    assert holder.returncode == -signal.SIGHUP
-    assert not lock.exists()
-
-
-def test_a_run_that_ignores_the_hangup_goes_on_and_keeps_the_lock(tmp_path):
-    lock = tmp_path / "var/lib/pacman/db.lck"
-    lock.parent.mkdir(parents=True)
-    holder = _pacman_holder(tmp_path, IGNORE_HANGUP + HOLD_PACMAN)
-    holder.send_signal(signal.SIGHUP)
-    holder.stdin.write(b"go on\n")
-    holder.stdin.flush()
-    assert holder.stdout.readline() == b"still held\n"
-    assert lock.exists()
-    holder.communicate()
-    assert holder.returncode == 0
-    assert not lock.exists()
 
 
 @pytest.mark.parametrize("adapter", [apt, pacman])

@@ -1,16 +1,26 @@
 import os
+import signal
 from pathlib import Path
 
 import pytest
 
+from lim.core import system
 from lim.core.errors import LimError
 from lim.image.initramfs.update import run as boot_update
 from lim.image.security import unlock
 from lim.image.security.tamper import records, transaction
-from lim.image.security.tang import hashes
+from lim.image.security.tang import boot_files, hashes
 from lim.image.security.tang.options import NO_TANG
 from lim.image.session import CHROOT_BINDS
-from tests.unit.image.initramfs.boot_update_image import WatchedImage, make_options
+from tests.unit.image.initramfs.boot_update_image import (
+    WATCHED_BOOT_DIR,
+    WatchedImage,
+    ended_by,
+    make_options,
+    new_key_file,
+    signal_before,
+    stub_new_onion,
+)
 from tests.unit.image.tang.tamper.conftest import (
     leave_failed_transaction,
     sha,
@@ -35,6 +45,33 @@ def test_own_writes_are_taken_over(image):
     image.update()
     assert image.stored() == image.current()
     assert image.stored()["initramfs8"] == sha(b"initramfs rebuilt by lim")
+
+
+@pytest.mark.usefixtures("quiet_signals")
+@pytest.mark.parametrize(
+    ("owner", "name"), [(boot_update.tang_flow.Change, "commit"), (boot_files, "take_over")]
+)
+def test_a_stop_signal_waits_until_the_hashes_of_a_finished_update_are_saved(
+    image, monkeypatch, owner, name
+):
+    signal_before(monkeypatch, owner, name, signal.SIGTERM)
+    with system.on_stop(system.interrupt):
+        ended = ended_by(image.update)
+    assert ended is None
+    assert image.stored() == image.current()
+
+
+def test_a_stop_while_the_resolver_is_borrowed_puts_the_own_one_back(image, monkeypatch):
+    resolver = image.root / "etc/resolv.conf"
+    resolver.write_text("nameserver 192.168.7.1\n")
+
+    def borrow():
+        resolver.write_text("nameserver 10.0.0.1\n")
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(image.session, "copy_resolv_conf", borrow)
+    assert ended_by(image.update) is KeyboardInterrupt
+    assert resolver.read_text() == "nameserver 192.168.7.1\n"
 
 
 def test_a_chroot_install_sees_the_accepted_hashes_already_written(image, monkeypatch):
@@ -92,6 +129,13 @@ def test_an_accepted_file_leaves_the_other_mismatches_a_tamper_report(image):
     with pytest.raises(LimError, match=r"boot files kernel8\.img differ"):
         image.update("config.txt")
     assert image.stored() == before
+    assert not image.backed_up()
+
+
+def test_a_link_on_the_boot_partition_is_never_accepted(image):
+    (image.boot / "linked").symlink_to("kernel8.img")
+    with pytest.raises(LimError, match="Refusing to accept linked "):
+        image.update("linked")
     assert not image.backed_up()
 
 
@@ -178,6 +222,23 @@ def test_an_accepted_stale_initrd_is_taken_over(image, monkeypatch):
     image.update("initrd.img-stale")
     assert image.stored() == image.current()
     assert records.names(image.root) == ()
+
+
+@pytest.mark.parametrize(
+    "flag", ["rotate_onion", "rotate_host_keys", "add_tor_unlock", "authorized_keys"]
+)
+def test_an_accepted_initramfs_left_alone_undoes_a_run_that_changes_the_unlock(
+    image, monkeypatch, tmp_path, flag
+):
+    stub_new_onion(monkeypatch, "fresh.onion")
+    monkeypatch.setattr(image.backend, "rebuild_initramfs", lambda _root: None)
+    value = (new_key_file(tmp_path),) if flag == "authorized_keys" else True
+    named = (WATCHED_BOOT_DIR / "initramfs8",)
+    options = make_options(accept_boot_files=named, **{flag: value})
+    before = image.stored(), image.current(), image.record()
+    with pytest.raises(LimError, match=r"untouched.*restored the backup"):
+        boot_update.update_image(options, image.session, image.backend, NO_TANG)
+    assert (image.stored(), image.current(), image.record()) == before
 
 
 def test_a_stopped_refresh_keeps_the_pending_records(image, monkeypatch):

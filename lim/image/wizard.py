@@ -70,9 +70,20 @@ def _ask_hostname(host_user: str, *, auto_confirm: bool) -> tuple[str, bool]:
         if not hostname:
             ui.warning("A hostname is required: its unlock record is checked before the write.")
             continue
-        existing = records / f"{unlock.record_name(hostname)}.json"
-        if not existing.exists():
+        saved = unlock.saved_as(records, unlock.record_name(hostname))
+        if saved is None:
             return hostname, False
+        if saved != hostname:
+            twin = (
+                f"{hostname!r} differs only in case from {saved!r}, which has an unlock record, "
+                "and ssh would trust the host keys of both. Choose another hostname, or type "
+                f"{saved} to re-flash that device."
+            )
+            if auto_confirm:
+                raise LimError(twin)
+            ui.warning(twin)
+            continue
+        existing = records / f"{saved}.json"
         if auto_confirm:
             raise LimError(
                 f"An unlock record for {hostname!r} already exists at {existing}. Run without "

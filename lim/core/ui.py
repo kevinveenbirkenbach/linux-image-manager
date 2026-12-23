@@ -1,3 +1,4 @@
+import contextlib
 import getpass
 import sys
 
@@ -19,7 +20,9 @@ COLOR_RESET = _color("0")
 
 
 def message(color: str, tag: str, text: str) -> None:
-    print(f"{color}[{tag}]:{COLOR_RESET} {text}")
+    # Exception: a closed terminal fails every print, and the rollback must not end with it.
+    with contextlib.suppress(OSError):
+        print(f"{color}[{tag}]:{COLOR_RESET} {text}")
 
 
 def question(text: str) -> None:

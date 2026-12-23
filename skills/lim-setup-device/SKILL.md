@@ -52,7 +52,8 @@ Tell them what lim asks, in this order:
    the plan.
 4. The hostname from step 1. When an unlock record for it exists, lim asks
    whether to replace it: `y` only when this same device is flashed again,
-   otherwise another hostname.
+   otherwise another hostname. lim also asks for another one when it differs
+   from a saved record's name only in case.
 5. The login user from step 1, its password twice, and the full path of the
    SSH public key, such as `/home/<user>/.ssh/id_ed25519.pub`. lim runs as
    root, so `~` would be root's home.

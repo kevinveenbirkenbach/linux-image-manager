@@ -1,5 +1,7 @@
+import errno
 import hashlib
 import json
+import os
 import subprocess
 import sys
 from contextlib import contextmanager
@@ -42,6 +44,19 @@ def could_lock(path):
 
 def sha(data):
     return hashlib.sha256(data).hexdigest()
+
+
+def break_reading(monkeypatch, name):
+    def broken_for(function):
+        def reading(path, *args, **options):
+            if Path(path).name == name:
+                raise OSError(errno.EIO, "Input/output error", str(path))
+            return function(path, *args, **options)
+
+        return reading
+
+    monkeypatch.setattr(Path, "open", broken_for(Path.open))
+    monkeypatch.setattr(os, "scandir", broken_for(os.scandir))
 
 
 def leave_failed_transaction(root, files, monkeypatch):

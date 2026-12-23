@@ -1,7 +1,8 @@
+import contextlib
 import io
-import json
 import pwd
 import re
+import secrets
 import shlex
 import subprocess
 import sys
@@ -16,23 +17,24 @@ from lim.image.initramfs.update.options import (
     CHECK_OUTDATED,
     BootUpdateMode,
     BootUpdateOptions,
+    forward_flags,
 )
 from lim.image.initramfs.update.remote_target import Connection, ssh_argv
 
 SSH_FAILED = 255
 COMMAND_NOT_FOUND = 127
 CHUNK_SIZE = 4096
+RUN_AGAIN = (
+    "Run the same command again before that system reboots; if ssh then refuses a new host key, "
+    "run it without --remote and with the disk plugged in here."
+)
+LOST_UPDATE = (
+    "If the connection broke during the update, lim on that system restores its backup unless "
+    f"the update was already complete. {RUN_AGAIN}"
+)
 TEMP_DIR = re.compile(r"/[A-Za-z0-9._/-]+")
 MAIN_SCRIPT = config.REPOSITORY_PATH / "main.py"
 PYTHON_CHECK = ["python3", "-I", "-c", "import yaml"]
-FORWARDED_FLAGS = (
-    ("check", "--check"),
-    ("add_tor_unlock", "--add-tor-unlock"),
-    ("replace_authorized_keys", "--replace-authorized-keys"),
-    ("rotate_onion", "--rotate-onion"),
-    ("rotate_host_keys", "--rotate-host-keys"),
-    ("rotate_system_host_keys", "--rotate-system-host-keys"),
-)
 
 
 def capture(argv: list[str], data: bytes) -> subprocess.CompletedProcess:
@@ -49,9 +51,10 @@ def stream(argv: list[str]) -> tuple[int, str]:
         raise LimError(f"Command {argv[0]} is missing; please install it.") from None
     chunks = []
     for chunk in iter(lambda: process.stdout.read1(CHUNK_SIZE), b""):
-        sys.stdout.buffer.write(chunk)
-        sys.stdout.buffer.flush()
         chunks.append(chunk)
+        with contextlib.suppress(OSError):
+            sys.stdout.buffer.write(chunk)
+            sys.stdout.buffer.flush()
     return process.wait(), b"".join(chunks).decode(errors="replace")
 
 
@@ -92,50 +95,33 @@ def _skip_cache(info: tarfile.TarInfo) -> tarfile.TarInfo | None:
     return None if "__pycache__" in info.name.split("/") else info
 
 
-def package_archive(keys: tuple[Path, ...]) -> bytes:
+def package_archive(keys: tuple[Path, ...], answer_key: str) -> bytes:
     buffer = io.BytesIO()
+    texts = {f"keys/{index}.pub": files.public_key(key) for index, key in enumerate(keys)}
     with tarfile.open(fileobj=buffer, mode="w") as archive:
         archive.add(MAIN_SCRIPT, arcname="main.py")
         archive.add(config.PACKAGE_ROOT, arcname="lim", filter=_skip_cache)
-        for index, key in enumerate(keys):
-            data = files.public_key(key).encode()
-            info = tarfile.TarInfo(f"keys/{index}.pub")
+        for name, text in {register.KEY_FILE.name: answer_key, **texts}.items():
+            data = text.encode()
+            info = tarfile.TarInfo(name)
             info.size = len(data)
             info.mode = 0o600
             archive.addfile(info, io.BytesIO(data))
     return buffer.getvalue()
 
 
-def forward_flags(options: BootUpdateOptions, directory: str) -> list[str]:
-    flags = [flag for field, flag in FORWARDED_FLAGS if getattr(options, field)]
-    for index in range(len(options.authorized_keys)):
-        flags += ["--authorized-key", f"{directory}/keys/{index}.pub"]
-    return flags
-
-
-def _last_json(output: str) -> object:
-    lines = [line.strip() for line in output.splitlines() if line.strip()]
-    if not lines:
-        raise LimError("The boot update on the running system printed no result.")
-    try:
-        return json.loads(lines[-1])
-    except ValueError as exc:
-        raise LimError(f"The boot update's last line is no JSON result: {lines[-1]!r}.") from exc
-
-
-def parse_result(output: str) -> register.BootResult:
-    return register.result_from(_last_json(output))
-
-
-def _check_outcome(connection: Connection, code: int, output: str) -> None:
+def _check_outcome(connection: Connection, code: int, answer: object) -> None:
+    if code == SSH_FAILED:
+        raise _ssh_failure(connection, "")
     if code not in (0, CHECK_OUTDATED):
         raise LimError(f"The boot file check on {connection.address} failed (exit {code}).")
     try:
-        current = register.check_current_from(_last_json(output))
+        current = register.check_current_from(answer)
     except LimError as exc:
         raise LimError(
             f"The boot file check on {connection.address} failed (exit {code}): no completion "
-            f"result arrived, so the command stopped there before it finished. {exc}"
+            "result arrived that lim can trust. The command stopped there before it finished, or "
+            f"foreign text got into its answer; run it again. {exc}"
         ) from exc
     if current != (code == 0):
         raise LimError(
@@ -146,26 +132,52 @@ def _check_outcome(connection: Connection, code: int, output: str) -> None:
         raise SystemExit(CHECK_OUTDATED)
 
 
+def _update_outcome(
+    connection: Connection, record: dict, options: BootUpdateOptions, code: int, answer: object
+) -> None:
+    try:
+        result = register.result_from(answer)
+    except LimError as exc:
+        if code == 0:
+            raise LimError(
+                f"The boot update on {connection.address} is complete, but no result arrived that "
+                f"lim can trust, so nothing is recorded or pinned here. {exc} {RUN_AGAIN}"
+            ) from exc
+        if code == SSH_FAILED:
+            raise _ssh_failure(connection, LOST_UPDATE) from None
+        if code < 0:
+            raise LimError(f"ssh was killed by signal {-code}. {LOST_UPDATE}") from None
+        raise LimError(
+            f"The boot update on {connection.address} failed (exit {code}). The messages above "
+            "say why and, once the update had written, whether its backup is restored there. No "
+            "reboot is offered."
+        ) from None
+    register.register_or_fail(options, (connection.name, record), result)
+    if code != 0:
+        raise LimError(
+            f"ssh ended with exit {code}, but the boot update on {connection.address} is "
+            "complete, and its unlock address and keys are saved here. No reboot is offered."
+        )
+
+
 def _run_update(
-    connection: Connection, directory: str, options: BootUpdateOptions
-) -> register.BootResult | None:
+    connection: Connection,
+    record: dict,
+    directory: str,
+    options: BootUpdateOptions,
+    answer_key: str,
+) -> None:
     command = [
         *("sudo", "python3", "-I", "-B", f"{directory}/main.py"),
         *("--type", "boot-update", "--running-system", "--auto-confirm"),
         *forward_flags(options, directory),
     ]
     code, output = stream(ssh_argv(connection, command, tty=True))
-    if code == SSH_FAILED:
-        raise _ssh_failure(connection, "")
+    answer = register.answered(output, answer_key)
     if options.check:
-        _check_outcome(connection, code, output)
-        return None
-    if code != 0:
-        raise LimError(
-            f"The boot update on {connection.address} failed (exit {code}); once it had "
-            "written, it restored its backup there. No reboot is offered."
-        )
-    return parse_result(output)
+        _check_outcome(connection, code, answer)
+    else:
+        _update_outcome(connection, record, options, code, answer)
 
 
 def _make_dir(connection: Connection) -> str:
@@ -183,18 +195,20 @@ def _remove_dir(connection: Connection, directory: str) -> None:
 
 
 def _session(
-    connection: Connection, options: BootUpdateOptions, archive: bytes
-) -> tuple[register.BootResult | None, str]:
+    connection: Connection,
+    record: dict,
+    options: BootUpdateOptions,
+    archive: bytes,
+    answer_key: str,
+) -> None:
     _require_python(connection)
     directory = _make_dir(connection)
-    result = None
     try:
         _remote(connection, ["tar", "-x", "-C", directory], archive)
-        result = _run_update(connection, directory, options)
+        with system.finish_first():
+            _run_update(connection, record, directory, options, answer_key)
     finally:
-        if result is None:
-            _remove_dir(connection, directory)
-    return result, directory
+        _remove_dir(connection, directory)
 
 
 def offer_reboot(connection: Connection, record: dict) -> None:
@@ -224,22 +238,10 @@ def update_remote(options: BootUpdateOptions, mode: BootUpdateMode) -> None:
         raise LimError(f"--remote ships {MAIN_SCRIPT}; run lim from its repository checkout.")
     home = Path(pwd.getpwnam(system.real_user()).pw_dir)
     connection, record = remote_target.connect(mode, home)
-    result, directory = _session(connection, options, package_archive(options.authorized_keys))
-    if result is None:
+    answer_key = secrets.token_hex(32)
+    archive = package_archive(options.authorized_keys, answer_key)
+    _session(connection, record, options, archive, answer_key)
+    if options.check:
         ui.success(f"The boot side of {connection.name} is current.")
         return
-    try:
-        recorded = register.register(options, (connection.name, record), result)
-    except (OSError, LimError) as exc:
-        raise LimError(
-            f"The boot side of {connection.name} is updated, but saving the unlock record or "
-            f"host key pin failed ({exc})."
-        ) from exc
-    finally:
-        _remove_dir(connection, directory)
-    if not recorded:
-        raise LimError(
-            f"The boot side of {connection.name} is updated, but no unlock target is known, so "
-            "nothing was recorded or pinned; not offering a reboot."
-        )
     offer_reboot(connection, record)

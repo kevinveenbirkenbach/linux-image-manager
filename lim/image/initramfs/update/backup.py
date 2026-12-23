@@ -3,6 +3,7 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
+from typing import TypeVar
 
 from lim.core import fsutil, ui
 from lim.core.errors import LimError
@@ -22,9 +23,13 @@ ROOT_PATHS = (
     RESOLVER_PATH,
     "etc/tor",
 )
-
-
 FIRMWARE_MOUNT = "firmware"
+
+Result = TypeVar("Result")
+
+
+class RestoreError(LimError):
+    pass
 
 
 @dataclass(frozen=True)
@@ -55,6 +60,13 @@ def _pairs(
         yield session.root_mount_path / relative, backup_dir / "root" / relative, skip
 
 
+def _copy_file(source: str | Path, target: str | Path) -> None:
+    if not Path(source).is_symlink():
+        # Exception: copy2 creates a private key readable for everyone and sets its mode afterwards.
+        Path(target).touch(mode=0o600)
+    shutil.copy2(source, target, follow_symlinks=False)
+
+
 def _copy(source: Path, target: Path, skip: set[str]) -> None:
     if source.is_dir() and not source.is_symlink():
         shutil.copytree(
@@ -62,11 +74,12 @@ def _copy(source: Path, target: Path, skip: set[str]) -> None:
             target,
             symlinks=True,
             dirs_exist_ok=True,
+            copy_function=_copy_file,
             ignore=lambda directory, names: skip & set(names) if directory == str(source) else (),
         )
     elif source.exists() or source.is_symlink():
         target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(source, target, follow_symlinks=False)
+        _copy_file(source, target)
 
 
 def offline_parent(home: Path, name: str) -> Path:
@@ -81,7 +94,10 @@ def create(parent: Path, session: ImageSession, extra: tuple[str, ...]) -> Path:
     backup_dir.chmod(0o700)
     for live, saved, skip in _pairs(backup_dir, session, extra):
         _copy(live, saved, skip)
-    ui.info(f"Backed up the boot side to {backup_dir}.")
+    ui.info(
+        f"Backed up the boot side, private keys included, to {backup_dir}; delete that folder "
+        "once the device has booted."
+    )
     return backup_dir
 
 
@@ -120,13 +136,13 @@ def _restore_or_fail(prepared: Prepared, session: ImageSession, failure: BaseExc
     try:
         restore(prepared.backup_dir, session, prepared.extra)
     except (OSError, LimError) as exc:
-        raise LimError(
+        raise RestoreError(
             f"Boot update failed ({failure!r}) and restoring the backup failed too ({exc}); "
             f"restore {prepared.backup_dir} by hand."
         ) from failure
 
 
-def with_rollback(prepared: Prepared, session: ImageSession, step: Callable[[], str]) -> str:
+def with_rollback(prepared: Prepared, session: ImageSession, step: Callable[[], Result]) -> Result:
     try:
         return step()
     except BaseException as exc:
@@ -137,6 +153,7 @@ def with_rollback(prepared: Prepared, session: ImageSession, step: Callable[[], 
             )
         _restore_or_fail(prepared, session, exc)
         if not isinstance(exc, Exception):
+            ui.warning(f"Restored the backup {prepared.backup_dir}.")
             raise
         raise LimError(
             f"Boot update failed ({exc}); restored the backup {prepared.backup_dir}."

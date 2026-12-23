@@ -1,9 +1,14 @@
+import os
+import shutil
+from pathlib import Path
+
 import pytest
 
 from lim.core.errors import LimError
 from lim.image.initramfs.initramfs_tools import InitramfsToolsBackend
 from lim.image.initramfs.mkinitcpio import MkinitcpioBackend
-from lim.image.initramfs.update import guard, running
+from lim.image.initramfs.update import backup, guard, running
+from lim.image.security.tang import boot_files
 from tests.unit.image.initramfs.boot_update_image import (
     digest,
     make_options,
@@ -77,6 +82,86 @@ class TestImages:
             )
 
 
+class TestRebuild:
+    @pytest.fixture
+    def rebuild(self, tmp_path, monkeypatch):
+        backend, boot = InitramfsToolsBackend(), tmp_path / "boot"
+        (boot / "firmware").mkdir(parents=True)
+        image = boot / "initrd.img-6.6"
+        image.write_bytes(b"old initrd")
+        os.utime(image, ns=(1, 1))
+
+        def run(write, partition, accepted):
+            monkeypatch.setattr(backend, "rebuild_initramfs", lambda _root: write(image))
+            entries = tuple({"path": name, "old": None, "new": None} for name in accepted)
+            refresh = boot_files.Refresh((), entries, ())
+            guard.rebuild(backend, tmp_path, boot / partition, refresh, changes_unlock=False)
+
+        return run
+
+    def test_a_rewritten_image_passes(self, rebuild):
+        rebuild(os.utime, partition=".", accepted=())
+
+    def test_an_image_that_only_the_encrypted_root_holds_is_refused(self, rebuild):
+        with pytest.raises(LimError, match="No initramfs lies on the boot partition"):
+            rebuild(os.utime, partition="firmware", accepted=())
+
+    def test_an_untouched_image_is_refused(self, rebuild):
+        with pytest.raises(LimError, match=r"initrd\.img-6\.6 untouched"):
+            rebuild(lambda _image: None, partition=".", accepted=())
+
+    def test_an_odd_image_name_never_reaches_the_terminal_raw(self, rebuild, tmp_path):
+        (tmp_path / "boot/initrd.img-\x1b[2K").write_bytes(b"foreign")
+        with pytest.raises(LimError, match=r"initrd\.img-\\x1b\[2K") as excinfo:
+            rebuild(os.utime, partition=".", accepted=())
+        assert str(excinfo.value).isprintable()
+
+    @pytest.mark.parametrize(("write", "named"), [(lambda _image: None, True), (os.utime, False)])
+    def test_an_accepted_image_may_stay_and_lim_names_it(self, rebuild, capsys, write, named):
+        rebuild(write, partition=".", accepted=("initrd.img-6.6",))
+        assert ("initrd.img-6.6" in capsys.readouterr().out) is named
+
+    def test_an_accepted_name_covers_only_the_file_on_the_boot_partition(self, rebuild):
+        with pytest.raises(LimError, match=r"boot/initrd\.img-6\.6 untouched"):
+            rebuild(lambda _image: None, partition="firmware", accepted=("initrd.img-6.6",))
+
+
+SYSTEM_KEY_PATH = "etc/ssh/ssh_host_ecdsa_key"
+
+
+@pytest.fixture
+def usual_umask():
+    before = os.umask(0o022)
+    yield
+    os.umask(before)
+
+
+@pytest.mark.usefixtures("usual_umask")
+@pytest.mark.parametrize(
+    "relative", [SYSTEM_KEY_PATH, "etc/dropbear/initramfs/dropbear_ecdsa_host_key"]
+)
+def test_a_restored_private_key_is_never_readable_for_others(tmp_path, monkeypatch, relative):
+    _backend, root = running_root(tmp_path)
+    target = running.RunningSystem(root, running.boot_dir(root))
+    key = root / relative
+    key.write_text("private")
+    key.chmod(0o600)
+    saved = backup.create(tmp_path / "backups", target, (SYSTEM_KEY_PATH,))
+    key.unlink()
+    modes = []
+    copystat = shutil.copystat
+
+    def watched(source, copy, **options):
+        if Path(copy) == key:
+            modes.append(key.stat().st_mode & 0o777)
+        copystat(source, copy, **options)
+
+    monkeypatch.setattr(shutil, "copystat", watched)
+    backup.restore(saved, target, (SYSTEM_KEY_PATH,))
+    assert modes == [0o600]
+    assert key.read_text() == "private"
+
+
 class TestLockOutRestore:
     @pytest.fixture
     def rebuilt(self, tmp_path, fake_runner, monkeypatch):
@@ -96,6 +181,24 @@ class TestLockOutRestore:
             running.update_running_system(options, rebuilt, tmp_path / "backups")
         assert digest(keys) == before
         assert (rebuilt / "boot/firmware/initramfs8").read_bytes() == b"old initramfs"
+
+    def test_a_boot_partition_must_be_mounted_before_anything_changes(
+        self, rebuilt, tmp_path, fake_runner, monkeypatch
+    ):
+        fake_runner.outputs["lsinitramfs"] = FULL_LISTING
+        boot = rebuilt / "boot/firmware"
+        (rebuilt / "etc/fstab").write_text(
+            "UUID=1 /boot/firmware/ auto nofail 0 2\nUUID=2 /boot/efi vfat noauto 0 2\n"
+        )
+        with pytest.raises(LimError, match="nothing is mounted there"):
+            running.update_running_system(make_options(), rebuilt, tmp_path / "backups")
+        with pytest.raises(LimError, match="nothing is mounted there"):
+            running.check_running_system(make_options(check=True), rebuilt)
+        assert (boot / "initramfs8").read_bytes() == b"old initramfs"
+        assert not (tmp_path / "backups").exists()
+        monkeypatch.setattr(Path, "is_mount", lambda path: path == boot)
+        running.update_running_system(make_options(), rebuilt, tmp_path / "backups")
+        assert (boot / "initramfs8").read_bytes() == b"new initramfs"
 
     def test_full_listing_keeps_the_new_initramfs(self, rebuilt, tmp_path, fake_runner):
         fake_runner.outputs["lsinitramfs"] = FULL_LISTING

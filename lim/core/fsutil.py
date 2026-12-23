@@ -48,14 +48,17 @@ def is_vfat_boot_entry(fields: list[str]) -> bool:
     return fields[2] == "vfat" and (mount_point == "/boot" or mount_point.startswith("/boot/"))
 
 
-def vfat_boot_mount_point(fstab_path: Path) -> Path:
+def mount_entries(fstab_path: Path) -> list[list[str]]:
     lines = fstab_path.read_text().splitlines() if fstab_path.is_file() else []
-    entries = [
+    return [
         line.split()
         for line in lines
         if not line.lstrip().startswith("#") and len(line.split()) > len(("source", "target"))
     ]
-    points = [fields[1] for fields in entries if is_vfat_boot_entry(fields)]
+
+
+def vfat_boot_mount_point(fstab_path: Path) -> Path:
+    points = [fields[1] for fields in mount_entries(fstab_path) if is_vfat_boot_entry(fields)]
     if len(points) != 1:
         raise LimError(f"{fstab_path} mounts {len(points)} vfat boot partitions; expected one.")
     return Path(points[0])

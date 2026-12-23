@@ -10,6 +10,7 @@ from lim.image.initramfs.mkinitcpio_hooks import (
     effective_hooks,
     hook_names,
     insert_hook,
+    remove_hook,
 )
 from lim.image.plan import ImagePlan
 
@@ -82,6 +83,10 @@ class MkinitcpioBackend(InitramfsBackend):
     def enable_tang_transport(self, root: Path) -> None:
         insert_hook(root, transport.TRANSPORT_HOOK, ("dropbear", "clevis"))
         insert_hook(root, transport.UNLOCK_HOOK, ("encryptssh",))
+
+    def disable_tang_transport(self, root: Path) -> None:
+        for name in (transport.TRANSPORT_HOOK, transport.UNLOCK_HOOK):
+            remove_hook(root, name)
 
     def rebuild_initramfs(self, root: Path) -> None:
         ui.info("Rebuilding mkinitcpio...")
@@ -177,7 +182,10 @@ class MkinitcpioBackend(InitramfsBackend):
             f"cryptdevice=UUID={session.root_partition_uuid}:{session.root_mapper_name} "
             f"root={session.root_mapper_path}"
         )
-        boot_txt_path = session.boot_mount_path / "boot.txt"
+        boot = session.boot_mount_path
+        boot_txt_path, cmdline_txt_path = boot / "boot.txt", boot / "cmdline.txt"
+        for path in (boot_txt_path, cmdline_txt_path):
+            fsutil.refuse_symlinks(boot, path)
         if boot_txt_path.is_file():
             ui.info(f"Configuring {boot_txt_path}...")
             hostname = (root / "etc/hostname").read_text().strip()
@@ -194,7 +202,6 @@ class MkinitcpioBackend(InitramfsBackend):
             ui.info("Generating...")
             image_session.chroot_run(root, ["env", "-C", "/boot", "./mkscr"])
         else:
-            cmdline_txt_path = session.boot_mount_path / "cmdline.txt"
             ui.info(f"Configuring {cmdline_txt_path}...")
             hostname = (root / "etc/hostname").read_text().strip()
             fsutil.replace_in_file(

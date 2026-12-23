@@ -7,7 +7,7 @@ description: >
   "boot-update", or an outdated unlock setup.
 ---
 
-Help the user update the boot side of one lim device. Steps 1 to 4 work on
+Help the user update the boot side of one lim device. Steps 1 to 5 work on
 its plugged-in disk; for a device that keeps running, read the last section
 first.
 
@@ -29,24 +29,33 @@ first.
    Add `--add-tor-unlock`, `--authorized-key PATH`, `--rotate-onion` or
    `--rotate-host-keys` only when the user asked for that change, and
    `--unlock-target NAME` only when lim could not tell which unlock record
-   belongs to the disk. On Arch, lim also wants `--rotate-system-host-keys`
-   for new host keys: every SSH client of the device then sees a new key, so
-   ask first. lim prints the plan ('rewrites the boot partition') and asks
-   for the typed device name; the user answers lim, not the chat.
+   belongs to the disk. NAME is then a listed record the user knows to be
+   this device's or, when it has none, the hostname lim offers. On Arch, lim
+   also wants `--rotate-system-host-keys` for new host keys: every SSH client
+   of the device then sees a new key, so ask first. lim prints the plan
+   ('rewrites the boot partition') and asks for the typed device name; the
+   user answers lim, not the chat.
 4. Report lim's result. After a rotated onion address or host key, say that
-   the unlock record was updated only when lim ended without an error and
-   printed `Saved unlock target` and `Pinned the initramfs host key`. When lim
+   the unlock record was updated only when lim printed `Saved unlock target`
+   and `Pinned the initramfs host key`. That also holds when lim then ends with
+   the error that ssh failed but the update is complete and saved here. When lim
    says that the boot side is updated but saving the record or the pin failed,
    the device already has the new address or keys and this machine does not
    know them. Before the device boots again, the user fixes the cause lim
    names and runs the same command once more: lim rotates again, then saves
    and pins the result. When ssh refuses a running device because of its new
    host key, that run needs the disk plugged in, without `--remote`.
+5. Once the device has booted, tell the user to delete the backup folder lim
+   named (as root, on the device after a `--remote` run): it holds the private
+   keys of the old boot side.
 
 When lim stops with a tamper report, show it and ask whether the user changed
 the named files. Add `--accept-boot-file PATH` (the path on the device, such
 as `/boot/firmware/config.txt`) only for a file the user changed on purpose;
-otherwise treat the disk as tampered with and stop.
+otherwise treat the disk as tampered with and stop. An initramfs named this way
+may stay as it was only in a run without `--add-tor-unlock`,
+`--authorized-key`, a rotation or a Tang option other than
+`--remove-tang-unlock`.
 
 ## Running device
 
@@ -54,7 +63,7 @@ Instead of step 1, ask for the record name (a file in
 `~/.config/lim/unlocks/`, without its `.json`), a login with sudo on the
 device, and the address the running system answers on. The record's onion
 address is not that one: it answers only before the unlock. Then follow steps
-2 to 4 with this command, first with `--check`, after the user's confirmation
+2 to 5 with this command, first with `--check`, after the user's confirmation
 without it:
 
 ```text
@@ -65,4 +74,5 @@ There is no plan and no typed device name here, and lim refuses
 `--unlock-target` and `--accept-boot-file` together with `--remote`. It checks
 the host key pinned for that record and asks before it reboots the device.
 When it refuses because no key is pinned, hand over the command it names, with
-the disk plugged in.
+the disk plugged in. When the connection breaks during the update, hand over
+the same command again before the device reboots.

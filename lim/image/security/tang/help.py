@@ -3,7 +3,8 @@ Tang unlock (--type image, --type boot-update):
   --tang-url, --tang-transport, --tang-transport-config, --tang-adv and
   --tang-relay-url bind the root's LUKS keyslot to a Tang server through
   Clevis. The passphrase keyslot stays, so --type remote-unlock keeps
-  working. --remove-tang-unlock (boot-update only) removes the binding.
+  working. --remove-tang-unlock (boot-update only) removes the binding, the
+  transport and its keys; the tamper check stays.
 
 Tamper check, what it detects:
   The image records the sha256 of every boot file in the encrypted root.
@@ -34,4 +35,5 @@ Tamper check, what it cannot detect:
   loader/random-seed, which the system rewrites by design, are not checked,
   and the hash of cmdline.txt ignores the Raspberry Pi OS firstboot token
   init=/usr/lib/raspberrypi-sys-mods/firstboot, which the first boot removes.
+  The marker file ssh may disappear, because that boot deletes it as well.
 """

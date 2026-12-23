@@ -75,8 +75,8 @@ def exclusive(root: Path) -> Iterator[None]:
             fcntl.lockf(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError as exc:
             raise LimError(
-                f"A package transaction holds {path}; the boot-update takes over no boot file "
-                "hash beside it. Run it again when apt or dpkg has ended."
+                f"A package transaction or another boot-update holds {path}. Run the boot-update "
+                "again when that has ended."
             ) from exc
         yield
 

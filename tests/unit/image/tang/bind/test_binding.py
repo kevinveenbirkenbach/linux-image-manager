@@ -16,13 +16,18 @@ WANTED = binding.BindRequest(ADV, RELAY, DIRECT)
 
 
 def _bind():
-    slot, pending = binding.add(ROOT, DEVICE, WANTED)
-    pending.commit()
+    staged = []
+    slot = binding.add(ROOT, DEVICE, WANTED, staged)
+    for pending in staged:
+        pending.commit()
     return slot
 
 
 def _pending():
-    return binding.add(ROOT, DEVICE, WANTED)[1]
+    staged = []
+    binding.add(ROOT, DEVICE, WANTED, staged)
+    (pending,) = staged
+    return pending
 
 
 def _unbound(luks):
@@ -146,6 +151,7 @@ class TestRemove:
         luks.add(1, (RELAY, DIRECT), OLD_ADV)
         luks.add(2, (RELAY, DIRECT), ADV)
         pending = binding.removal(ROOT, DEVICE)
+        pending.abort()
         assert luks.actions() == []
         pending.commit()
         assert luks.slots == {0: None}

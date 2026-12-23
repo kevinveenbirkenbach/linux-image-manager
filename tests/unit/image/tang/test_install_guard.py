@@ -5,6 +5,7 @@ import pytest
 from lim.core.errors import LimError
 from lim.image.initramfs.base import InitramfsBackend
 from lim.image.initramfs.mkinitcpio import MkinitcpioBackend
+from lim.image.initramfs.transport import TRANSPORT_HOOK
 from lim.image.security import package_hooks
 from lim.image.security.tamper import records
 from tests.unit.image.initramfs.boot_update_image import WatchedImage
@@ -50,6 +51,18 @@ def test_plain_targets_are_installed_with_their_modes(tmp_path, fake_runner):
     ]
 
 
+@pytest.mark.parametrize("folder", ["etc/lim", "etc/initcpio"])
+def test_removing_the_transport_deletes_nothing_behind_a_symlink(tmp_path, folder):
+    root, host, link = _planted(tmp_path, folder)
+    kept = [host / "tang/wg0.conf", host / "hooks" / TRANSPORT_HOOK]
+    for path in kept:
+        path.parent.mkdir()
+        path.touch()
+    with pytest.raises(LimError, match=re.escape(str(link))):
+        MkinitcpioBackend().remove_tang_transport(root)
+    assert all(path.exists() for path in kept)
+
+
 def test_package_hooks_refuse_a_planted_module_dir(tmp_path, fake_runner):
     root, _, link = _planted(tmp_path, "usr/lib")
     (root / "etc").mkdir()
@@ -76,7 +89,8 @@ def _link_out(folder, outside):
 
 
 @pytest.fixture
-def watched(tmp_path, home, monkeypatch, fake_runner):
+def watched(request, tmp_path, home, monkeypatch):
+    request.getfixturevalue("fake_runner")
     return WatchedImage(tmp_path, home, monkeypatch)
 
 

@@ -1,8 +1,12 @@
+import hmac
 import json
 import pwd
+import re
 from dataclasses import dataclass, fields
+from itertools import islice
 from pathlib import Path
 
+from lim import config
 from lim.core import system, ui
 from lim.core.errors import LimError
 from lim.image.initramfs import keygen
@@ -14,6 +18,9 @@ from lim.image.session import ImageSession
 
 UNLOCK_COMMANDS = ("", "cryptroot-unlock")
 CHECK_STATES = {True: "current", False: "outdated"}
+KEY_FILE = config.REPOSITORY_PATH / "answer-key"
+ANSWER = re.compile(r"lim:([0-9a-f]{64}):([0-9]{1,5}):")
+MAX_MARKS = 1000
 
 
 @dataclass(frozen=True)
@@ -71,8 +78,34 @@ def result_from(data: object) -> BootResult:
     )
 
 
-def check_marker(*, current: bool) -> str:
-    return json.dumps({"check": CHECK_STATES[current]})
+def received_key() -> str:
+    if not KEY_FILE.is_file():
+        raise LimError("--running-system works only in the package that --remote sends.")
+    return KEY_FILE.read_text()
+
+
+def _seal(key: str, text: str) -> str:
+    return hmac.new(key.encode(), text.encode(), "sha256").hexdigest()
+
+
+def answer(key: str, data: dict) -> None:
+    text = json.dumps(data)
+    print(f"lim:{_seal(key, text)}:{len(text)}:{text}", flush=True)
+
+
+def answered(output: str, key: str) -> object:
+    # Exception: other accounts of the target may write into its terminal at any moment (wall,
+    # write), even into the middle of the answer, so only a text with the right seal is read, and
+    # a flood of false marks ends in "no answer" instead of hours of checking.
+    for match in islice(ANSWER.finditer(output), MAX_MARKS):
+        text = output[match.end() : match.end() + int(match[2])]
+        if hmac.compare_digest(match[1], _seal(key, text)):
+            return json.loads(text)
+    return None
+
+
+def check_state(*, current: bool) -> dict[str, str]:
+    return {"check": CHECK_STATES[current]}
 
 
 def check_current_from(data: object) -> bool:
@@ -92,7 +125,7 @@ def hostname_of(root: Path) -> str:
 
 def pin_only(unlock_target: str, session: ImageSession) -> None:
     root = session.root_mount_path
-    name, record = records.select(unlock_target, session.root_partition_uuid, hostname_of(root))
+    name, record = records.named(unlock_target, session.root_partition_uuid)
     system_keys = hostkeys.system_public_keys(root)
     if not system_keys:
         raise LimError(
@@ -101,7 +134,7 @@ def pin_only(unlock_target: str, session: ImageSession) -> None:
         )
     entry = pwd.getpwnam(system.real_user())
     with hostkeys.trust_lock(entry):
-        unlock.save_record(Path(entry.pw_dir), entry.pw_uid, entry.pw_gid, name, record)
+        unlock.save(entry, name, record)
         unlock.pin_system(entry, name, system_keys)
 
 
@@ -133,6 +166,23 @@ def register(options: BootUpdateOptions, selected: tuple[str, dict], result: Boo
     keys = unlock.PinKeys(result.host_keys, result.system_host_keys)
     unlock.store_and_pin(entry, name, record, keys)
     return True
+
+
+def register_or_fail(
+    options: BootUpdateOptions, selected: tuple[str, dict], result: BootResult
+) -> None:
+    updated = f"The boot side of {selected[0]} is updated"
+    try:
+        recorded = register(options, selected, result)
+    except (OSError, LimError) as exc:
+        raise LimError(
+            f"{updated}, but saving the unlock record or host key pin failed ({exc})."
+        ) from exc
+    if not recorded:
+        raise LimError(
+            f"{updated}, but no unlock target is known, so nothing was recorded or pinned; not "
+            "offering a reboot."
+        )
 
 
 def record_result(

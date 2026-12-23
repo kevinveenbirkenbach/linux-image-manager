@@ -58,6 +58,19 @@ def insert_hook(root: Path, name: str, anchors: tuple[str, ...]) -> None:
     path.write_text(f"{array.string[:position]}{name} {array.string[position:]}")
 
 
+def remove_hook(root: Path, name: str) -> None:
+    _, found = effective_hooks(root)
+    if found is None:
+        return
+    path, array = found
+    match = active_hook(array.group(1), name)
+    if match is None:
+        return
+    ui.info(f"Removing the {name} hook from {path}...")
+    start, end = array.start(1) + match.start(), array.start(1) + match.end()
+    path.write_text(f"{array.string[:start]}{array.string[end:].removeprefix(' ')}")
+
+
 def _version_sorted(directory: Path, names: list[str]) -> list[Path]:
     if not names:
         return []

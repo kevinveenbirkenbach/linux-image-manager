@@ -35,17 +35,29 @@ def _configure(backend, root, _tmp_path):
     backend.configure_initramfs(PLANS[type(backend)], root)
 
 
+def _boot(backend, root, _tmp_path):
+    (root / "etc").mkdir()
+    (root / "etc/hostname").write_text("pi\n")
+    session = _session()
+    session.boot_mount_path = root / "boot"
+    backend.configure_bootloader(PLANS[type(backend)], session, root)
+
+
 CASES = [
     (InitramfsToolsBackend, _install_key, "etc/dropbear/initramfs/authorized_keys"),
     (InitramfsToolsBackend, _install_key, "etc/dropbear"),
     (InitramfsToolsBackend, _register, "etc/fstab"),
     (InitramfsToolsBackend, _register, "etc/crypttab"),
     (InitramfsToolsBackend, _configure, "etc/initramfs-tools/initramfs.conf"),
+    (InitramfsToolsBackend, _boot, "boot/config.txt"),
+    (InitramfsToolsBackend, _boot, "boot/cmdline.txt"),
     (MkinitcpioBackend, _install_key, "etc/dropbear/root_key"),
     (MkinitcpioBackend, _install_key, "etc/dropbear"),
     (MkinitcpioBackend, _register, "etc/fstab"),
     (MkinitcpioBackend, _register, "etc/crypttab"),
     (MkinitcpioBackend, _configure, "etc/mkinitcpio.conf"),
+    (MkinitcpioBackend, _boot, "boot/boot.txt"),
+    (MkinitcpioBackend, _boot, "boot/cmdline.txt"),
 ]
 
 
@@ -59,7 +71,7 @@ def test_a_symlink_in_the_image_keeps_the_encryption_setup_off_the_host(
     link = root / relative
     link.parent.mkdir(parents=True)
     link.symlink_to(outside)
-    with pytest.raises(LimError, match="symlink"):
+    with pytest.raises(LimError, match="Refusing to follow the symlink"):
         step(backend(), root, tmp_path)
     assert outside.read_text() == HOST_TEXT
     assert fake_runner.commands() == []

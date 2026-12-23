@@ -1,5 +1,4 @@
-from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -11,6 +10,12 @@ from lim.image.security.tamper.settings import under
 from lim.image.security.tang import hashes
 
 RECORD_KEY = "accepted_boot_files"
+
+
+class TamperedBootError(LimError):
+    def __init__(self, message: str, paths: list[str]) -> None:
+        super().__init__(message)
+        self.paths = paths
 
 
 @dataclass(frozen=True)
@@ -94,13 +99,15 @@ def check(root: Path, boot_mount: Path, boot_files: tuple[Path, ...]) -> Refresh
     pending = records.every(root)
     found = transaction.check(state, pending)
     accepted = _accepted(state, boot_files)
+    hashes.refuse_unhashed({entry["path"]: entry["new"] for entry in accepted})
     names = {entry["path"] for entry in accepted}
     tamper = [path for path in found.tamper if path not in names]
     if tamper:
-        raise LimError(
+        raise TamperedBootError(
             f"Tamper report: the boot files {', '.join(tamper)} differ from "
             f"{_hash_file(root)}; the refresh stops before any write and takes over no hash. "
-            "Name a hand edit with --accept-boot-file PATH in an offline boot-update."
+            "Name a hand edit with --accept-boot-file PATH in an offline boot-update.",
+            tamper,
         )
     _log(found, accepted)
     left = tuple(
@@ -109,16 +116,6 @@ def check(root: Path, boot_mount: Path, boot_files: tuple[Path, ...]) -> Refresh
         if path not in names
     )
     return Refresh(pending, accepted, left)
-
-
-@contextmanager
-def package_lock(root: Path) -> Iterator[None]:
-    if not _watched(root):
-        yield
-        return
-    manager = tamper_settings.load(root).package_manager
-    with transaction.ADAPTERS[manager].exclusive(root):
-        yield
 
 
 def refuse_unrecorded(
@@ -142,12 +139,12 @@ def note(selected: tuple[str, dict] | None, refresh: Refresh) -> tuple[str, dict
     return name, {**record, RECORD_KEY: list(refresh.accepted)}
 
 
-def _watched(root: Path) -> bool:
+def watched(root: Path) -> bool:
     return under(root, tamper_settings.SETTINGS_FILE).is_file()
 
 
 def refuse_stale(root: Path, boot_mount: Path, refresh: Refresh) -> None:
-    if not refresh.failed_update or not _watched(root):
+    if not refresh.failed_update or not watched(root):
         return
     now = hashes.hash_boot_dir(boot_mount)
     stale = [
@@ -159,7 +156,7 @@ def refuse_stale(root: Path, boot_mount: Path, refresh: Refresh) -> None:
     ]
     if stale:
         raise LimError(
-            f"Tamper report: the boot files {', '.join(stale)} were left by a failed package "
+            f"The boot files {', '.join(stale)} were left by a failed package "
             "transaction and the initramfs rebuild did not rewrite them; no hash is taken over. "
             "Remove them or name them with --accept-boot-file PATH in an offline boot-update."
         )
@@ -171,7 +168,7 @@ def _store(root: Path, updates: dict[str, str | None]) -> None:
 
 
 def accept(root: Path, refresh: Refresh) -> None:
-    if not refresh.accepted or not _watched(root):
+    if not refresh.accepted or not watched(root):
         return
     _store(root, {entry["path"]: entry["new"] for entry in refresh.accepted})
     ui.info(f"Wrote the accepted boot file hashes to {_hash_file(root)}.")
@@ -186,7 +183,7 @@ def _own_edits(before: dict[str, str], after: dict[str, str], stored: dict[str, 
 
 
 def own_edit(root: Path, boot_mount: Path, edit: Callable[[], None]) -> None:
-    if not (_watched(root) and _hash_file(root).is_file()):
+    if not (watched(root) and _hash_file(root).is_file()):
         edit()
         return
     before = hashes.hash_boot_dir(boot_mount)
@@ -200,7 +197,7 @@ def own_edit(root: Path, boot_mount: Path, edit: Callable[[], None]) -> None:
 
 
 def take_over(root: Path, boot_mount: Path, refresh: Refresh) -> None:
-    if not _watched(root):
+    if not watched(root):
         return
     write_store(root, hashes.hash_boot_dir(boot_mount))
     current = records.current_name(root)
