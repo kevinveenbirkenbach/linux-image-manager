@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from lim.core.device import Device
+from lim.core.device import Device, PluggedDisk
 from lim.core.errors import LimError
 from lim.image import wizard
 from lim.image.acquire import transfer
@@ -58,7 +58,9 @@ class TestGuidedImageVerification:
         )
         answers("y", "")
         with pytest.raises(LimError, match="cannot be verified"):
-            wizard._collect(ImagePlan(encrypt_system=True, tor_unlock=True), auto_confirm=False)
+            wizard._collect(
+                ImagePlan(encrypt_system=True, tor_unlock=True), None, auto_confirm=False
+            )
 
 
 class TestLoginPassword:
@@ -88,6 +90,31 @@ class TestRootFormat:
         with pytest.raises(LimError, match="isn't supported"):
             transfer.format_root(ImagePlan(root_filesystem="none"), ImageSession(Device("sda")))
         assert fake_runner.calls == []
+
+
+@pytest.mark.parametrize("interactive", [True, False])
+@pytest.mark.parametrize(
+    "image",
+    [
+        {"distribution": "arch", "image_name": "arch.tar.gz"},
+        {"distribution": "raspios", "image_name": "pi.img.xz", "encrypt_system": True},
+        {"distribution": "torbox", "image_name": "torbox.img.xz"},
+    ],
+    ids=lambda image: image["distribution"],
+)
+def test_a_disk_swapped_since_its_confirmation_is_not_written(
+    tmp_path, fake_runner, answers, image, interactive
+):
+    answers("y")
+    fake_runner.outputs["losetup"] = "/dev/loop9"
+    fake_runner.swapped.add("/dev/sda")
+    plan = ImagePlan(**image)
+    plan.image_folder = tmp_path
+    session = ImageSession(PluggedDisk("sda", "plugged"))
+    session.working_folder = tmp_path
+    with pytest.raises(LimError, match="/dev/sda is no longer the disk you confirmed"):
+        transfer.transfer_image(plan, session, interactive=interactive)
+    assert {command[0] for command in fake_runner.find("/dev/sda")} == {"lsblk"}
 
 
 @pytest.mark.usefixtures("fake_runner")
@@ -122,7 +149,7 @@ class TestInitramfsBackendGuard:
         monkeypatch.setattr(wizard.verify, "verify_image", lambda _plan: None)
         monkeypatch.setattr(transfer, "transfer_image", lambda *a, **_k: transfers.append(a))
         with pytest.raises(LimError, match=image["distribution"]):
-            wizard.run_guided(auto_confirm=False)
+            wizard.run_guided(None, auto_confirm=False)
         assert targets == []
         assert transfers == []
 
@@ -139,6 +166,6 @@ class TestInitramfsBackendGuard:
     ):
         self._script_wizard(image, tmp_path, answers, monkeypatch)
         collected = wizard._collect(
-            ImagePlan(encrypt_system=True, tor_unlock=True), auto_confirm=False
+            ImagePlan(encrypt_system=True, tor_unlock=True), None, auto_confirm=False
         )
         assert collected.hostname == "box"

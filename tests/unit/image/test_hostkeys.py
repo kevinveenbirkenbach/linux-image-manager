@@ -8,7 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-from lim.core.device import Device
+from lim.core.device import Device, PluggedDisk
 from lim.core.errors import LimError
 from lim.image import wizard
 from lim.image.acquire import transfer
@@ -235,7 +235,7 @@ class TestStockHostKeys:
         assert fake_runner.calls == []
 
     def test_symlinked_boot_never_moves_the_build_host_boot(self, tmp_path, fake_runner):
-        session = ImageSession(Device("sda"))
+        session = ImageSession(PluggedDisk("sda", "plugged"))
         session.boot_mount_path = tmp_path / "boot"
         session.root_mount_path = tmp_path / "root"
         session.root_mount_path.mkdir()

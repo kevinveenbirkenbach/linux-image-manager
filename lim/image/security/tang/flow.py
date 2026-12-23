@@ -2,15 +2,14 @@ import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Protocol
 
 from lim import packages
-from lim.core import fsutil, ui
+from lim.core import system, ui
 from lim.core.errors import LimError
 from lim.image.initramfs import transport
 from lim.image.initramfs.base import InitramfsBackend
 from lim.image.security import package_hooks
-from lim.image.security.tang import binding, clevis
+from lim.image.security.tang import binding, boot_files, clevis
 from lim.image.security.tang import config as transport_config
 from lim.image.security.tang.options import TangOptions
 from lim.image.session import ImageSession
@@ -44,38 +43,16 @@ def package_names(backend: InitramfsBackend, transport_name: str) -> list[str]:
     return packages.get_packages(backend.tang_package_collection(), collections[transport_name])
 
 
-def _target_path(where: Target) -> Path:
-    return where.root / transport.STAGING_DIR / transport.UNLOCK_TARGET
-
-
 def _stage_unlock_target(backend: InitramfsBackend, where: Target, slot: int) -> None:
+    target_path = where.root / transport.STAGING_DIR / transport.UNLOCK_TARGET
     with tempfile.TemporaryDirectory() as scratch:
         source = Path(scratch) / transport.UNLOCK_TARGET
         source.write_text(f"{where.luks_uuid} {slot} {where.mapper_name}\n", encoding="utf-8")
-        backend.install_files(where.root, ((source, _target_path(where), "0644"),))
-
-
-class Undoable(Protocol):
-    def commit(self) -> None: ...
-
-    def abort(self) -> None: ...
-
-
-@dataclass(frozen=True)
-class ParkedTarget:
-    path: Path
-    parked: Path
-
-    def commit(self) -> None:
-        self.parked.unlink(missing_ok=True)
-
-    def abort(self) -> None:
-        if self.parked.exists():
-            self.parked.replace(self.path)
+        backend.install_files(where.root, ((source, target_path, "0644"),))
 
 
 def stage(
-    backend: InitramfsBackend, where: Target, tang: TangOptions, staged: list[Undoable]
+    backend: InitramfsBackend, where: Target, tang: TangOptions, staged: list[binding.Pending]
 ) -> None:
     wanted = binding.request(tang)
     loaded = transport_config.load(tang.transport_config)
@@ -83,12 +60,17 @@ def stage(
     install_packages(backend.package_family(), where.root, " ".join(names))
     backend.install_tang_transport(where.root, loaded, tang.transport_config)
     package_hooks.install(backend, where.root)
-    slot, pending = binding.add(where.root, where.device, wanted)
-    staged.append(pending)
+    slot = binding.add(where.root, where.device, wanted, staged)
     _stage_unlock_target(backend, where, slot)
 
 
-def _commit(staged: list[Undoable]) -> None:
+def written_paths(backend: InitramfsBackend, root: Path, tang: TangOptions) -> tuple[str, ...]:
+    if tang.binds() or tang.remove:
+        return (*package_hooks.written_paths(backend), *backend.boot_config_paths(root))
+    return ()
+
+
+def _commit(staged: list[binding.Pending]) -> None:
     for item in staged:
         item.commit()
 
@@ -101,9 +83,7 @@ def attempt(step: Callable[[], None]) -> LimError | OSError | None:
     return None
 
 
-def _failure(item: ParkedTarget | binding.Pending, exc: LimError | OSError, device: str) -> str:
-    if isinstance(item, ParkedTarget):
-        return f"deleting the parked unlock target {item.parked} failed ({exc}); delete it by hand."
+def _failure(item: binding.Pending, exc: LimError | OSError, device: str) -> str:
     return (
         f"removing the old Clevis keyslot(s) {clevis.slot_names(item.stale)} of {device} "
         f"failed ({exc}); clevis luks list -d {device} shows which still unlock it; remove "
@@ -112,20 +92,17 @@ def _failure(item: ParkedTarget | binding.Pending, exc: LimError | OSError, devi
 
 
 def bind(backend: InitramfsBackend, where: Target, tang: TangOptions) -> None:
-    staged: list[Undoable] = []
+    staged: list[binding.Pending] = []
     stage(backend, where, tang, staged)
     _commit(staged)
 
 
-def stage_removal(where: Target, staged: list[Undoable]) -> None:
+def stage_removal(backend: InitramfsBackend, where: Target, staged: list[binding.Pending]) -> None:
     pending = binding.removal(where.root, where.device)
     staged.append(pending)
-    path = _target_path(where)
-    fsutil.refuse_symlinks(where.root, path)
-    if path.exists():
-        parked = path.with_name(f"{path.name}.removed")
-        path.replace(parked)
-        staged.append(ParkedTarget(path, parked))
+    backend.remove_tang_transport(where.root)
+    if boot_files.watched(where.root):
+        package_hooks.install(backend, where.root)
     ui.info(
         f"Removing {len(pending.stale)} Clevis keyslot(s) after the rebuild; the dropbear "
         "unlock stays as it is."
@@ -142,24 +119,28 @@ class Change:
     backend: InitramfsBackend
     where: Target
     tang: TangOptions
-    staged: list[Undoable]
+    staged: list[binding.Pending]
 
     def apply(self) -> None:
         if self.tang.binds():
             stage(self.backend, self.where, self.tang, self.staged)
         elif self.tang.remove:
-            stage_removal(self.where, self.staged)
+            stage_removal(self.backend, self.where, self.staged)
         else:
             binding.report_duplicates(self.where.device)
 
+    @system.unstoppable()
     def _abort(self, failure: BaseException) -> None:
+        if not self.tang.binds():
+            return
         try:
             for item in self.staged:
                 item.abort()
         except (LimError, OSError) as exc:
             raise LimError(
-                f"{failure} Undoing the staged Tang change failed too ({exc}); the old keyslot "
-                "stays, so the restored boot side still unlocks."
+                f"{failure} Undoing the staged Tang change failed too ({exc}). The old keyslots "
+                "are all still there; one that this run added may stay on "
+                f"{self.where.device} until the next boot-update with the same --tang options."
             ) from failure
 
     def guarded(self, step: Callable[[], str]) -> str:

@@ -1,8 +1,9 @@
 import hashlib
 import os
 import re
+import stat
 import tempfile
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -10,12 +11,18 @@ from lim.core.errors import LimError
 
 HASH_FILE = Path("/etc/lim/boot-files.sha256")
 CHUNK_BYTES = 1 << 20
+MAX_PATHS_LENGTH = 1 << 18
+MAX_BYTES = 1 << 32
 LINE_PATTERN = re.compile(r"^([0-9a-f]{64})  (.+)$")
+NOT_HASHED = "no readable regular file"
 CMDLINE = "cmdline.txt"
 FIRSTBOOT_ARGUMENT = re.compile(rb" init=/usr/lib/raspberrypi-sys-mods/firstboot(?=\s|$)")
 EXCLUDED = {
     "grubenv": "GRUB rewrites its environment block at every boot (saved entry, boot counter).",
     "loader/random-seed": "systemd-boot refreshes the random seed at every boot.",
+}
+DELETED_AT_FIRST_BOOT = {
+    "ssh": "Raspberry Pi OS deletes this marker once it has switched sshd on.",
 }
 
 
@@ -45,43 +52,76 @@ def sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
-def _check_name(relative: str) -> None:
-    if "\n" in relative or "\\" in relative:
-        raise LimError(f"boot file name {relative!r} holds a newline or backslash; refusing.")
+def escaped(name: str) -> str:
+    return "".join(
+        char if char.isprintable() and char != "\\" else char.encode("unicode_escape").decode()
+        for char in name
+    )
 
 
-def _refuse_symlink(path: Path) -> None:
-    if path.is_symlink():
-        raise LimError(f"boot file {path} is a symbolic link; refusing to hash around it.")
+def _entries(boot_dir: Path) -> list[Path]:
+    found, folders, length = [], [boot_dir], 0
+    while folders:
+        folder, names = folders.pop(), set()
+        try:
+            with os.scandir(folder) as listed:
+                for entry in listed:
+                    length += len(entry.path)
+                    if length > MAX_PATHS_LENGTH:
+                        return [boot_dir, *found]
+                    if entry.name.casefold() in names:
+                        found.append(folder)
+                    names.add(entry.name.casefold())
+                    is_folder = entry.is_dir(follow_symlinks=False)
+                    (folders if is_folder else found).append(Path(entry.path))
+        except OSError:
+            found.append(folder)
+    return found
 
 
-def _relative_files(boot_dir: Path) -> list[str]:
-    found = []
-    for root, directories, names in os.walk(boot_dir):
-        for directory in directories:
-            _refuse_symlink(Path(root) / directory)
-        for name in names:
-            path = Path(root) / name
-            _refuse_symlink(path)
-            relative = path.relative_to(boot_dir).as_posix()
-            _check_name(relative)
-            found.append(relative)
-    return sorted(found)
+def _size(path: Path) -> int:
+    try:
+        return path.lstat().st_size
+    except OSError:
+        return 0
 
 
-def _hash_boot_file(boot_dir: Path, relative: str) -> str:
-    if not named(relative, (CMDLINE,)):
-        return sha256_file(boot_dir / relative)
-    text = FIRSTBOOT_ARGUMENT.sub(b"", (boot_dir / relative).read_bytes())
-    return hashlib.sha256(text).hexdigest()
+def _hash_entry(path: Path) -> str:
+    try:
+        status = path.lstat()
+        if not stat.S_ISREG(status.st_mode):
+            return NOT_HASHED
+        if path.name != CMDLINE or status.st_size > CHUNK_BYTES:
+            return sha256_file(path)
+        text = FIRSTBOOT_ARGUMENT.sub(b"", path.read_bytes())
+        return hashlib.sha256(text).hexdigest()
+    except OSError:
+        return NOT_HASHED
 
 
 def hash_boot_dir(boot_dir: Path) -> dict[str, str]:
-    return {
-        relative: _hash_boot_file(boot_dir, relative)
-        for relative in _relative_files(boot_dir)
-        if not is_excluded(relative)
-    }
+    # Exception: an entry that lim cannot read or print or that is over the limits stays in the
+    # result and never stops the run, else one such entry would keep the boot check from
+    # reporting a changed kernel. So does a folder in which a damaged vfat lists a name twice.
+    found, total = {}, 0
+    for path in sorted(_entries(boot_dir)):
+        name = escaped(path.relative_to(boot_dir).as_posix())
+        if is_excluded(name):
+            continue
+        total += _size(path)
+        found[name] = NOT_HASHED if total > MAX_BYTES else _hash_entry(path)
+    return dict(sorted(found.items()))
+
+
+def refuse_unhashed(found: Mapping[str, str | None]) -> None:
+    unhashed = sorted(path for path, digest in found.items() if digest == NOT_HASHED)
+    if unhashed:
+        raise LimError(
+            f"Refusing to accept {', '.join(unhashed)} on the boot partition: lim finds no "
+            "readable regular file there (a link, a special file, a read error or a folder with a "
+            "name listed twice), or far more or larger files than a boot partition holds. Check "
+            "the partition and delete the entry."
+        )
 
 
 def render(hashes: dict[str, str]) -> str:
@@ -89,6 +129,7 @@ def render(hashes: dict[str, str]) -> str:
 
 
 def write(target: Path, hashes: dict[str, str]) -> None:
+    refuse_unhashed(hashes)
     target.parent.mkdir(parents=True, exist_ok=True)
     handle, temporary = tempfile.mkstemp(dir=target.parent, prefix=target.name + ".")
     try:
@@ -127,5 +168,5 @@ def compare(stored: dict[str, str], current: dict[str, str]) -> Difference:
     return Difference(
         changed=tuple(sorted(path for path in shared if stored[path] != current[path])),
         added=tuple(sorted(current.keys() - stored.keys())),
-        removed=tuple(sorted(stored.keys() - current.keys())),
+        removed=tuple(sorted(stored.keys() - current.keys() - DELETED_AT_FIRST_BOOT.keys())),
     )

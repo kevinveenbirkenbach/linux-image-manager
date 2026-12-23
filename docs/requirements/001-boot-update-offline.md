@@ -46,13 +46,17 @@ current lim without reflashing and without losing data.
     change, because it also replaces the keys sshd presents on the running
     system. `--rotate-system-host-keys` together with `--rotate-host-keys`
     rotates both on purpose.
-11. **No guessed unlock record** (operator-confirmed 2026-12-15): the record
-    to update is the one bound to the disk's LUKS UUID, else the one named
-    after the image hostname. When several records are bound to the disk,
-    the hostname record belongs to another disk, or no record fits while
-    others exist, boot-update stops before any change and lists the
-    candidate records. `--unlock-target NAME` picks one; it must exist and
-    is still checked against the disk's LUKS UUID.
+11. **No guessed unlock record** (operator-confirmed 2026-12-15, the new
+    record by name 2026-12-22): the record to update is the one bound to the
+    disk's LUKS UUID, else the one named after the image hostname. When
+    several records are bound to the disk, the hostname record belongs to
+    another disk, or no record fits while others exist, boot-update stops
+    before any change and lists the candidate records. `--unlock-target NAME`
+    picks one; it must exist and is still checked against the disk's LUKS
+    UUID. Only the image's own hostname may name a record that does not exist
+    yet, and only while no record is bound to the disk: a run that saves its
+    result then creates it, so somebody with several devices can repair a
+    record that was never saved.
 
 ## Approach
 
@@ -148,9 +152,25 @@ flowchart TD
 - [x] Before the first write, the current initramfs and every file the run
   will change are copied to
   `~/.local/share/lim/boot-backups/<name>/<timestamp>/` on the host, mode 0700.
+  The copy holds the private keys of the old boot side, so lim says that it
+  can be deleted once the device has booted.
 - [x] When the initramfs rebuild exits non-zero, the backed-up files are
   restored and their sha256 equals the backup's; the command exits non-zero
-  naming the backup directory.
+  naming the backup directory. While lim copies a file, only root can read
+  the copy.
+- [x] A rebuild that exits 0 but does not write an existing initramfs, for
+  example with `update_initramfs=no`, fails and restores the backup in the
+  same way; so does one after which no initramfs lies on the boot partition.
+  On a running system, lim refuses before any change when `/etc/fstab` names
+  a partition at `/boot` or `/boot/firmware` and nothing is mounted there.
+- [x] Only an initramfs that `--accept-boot-file` names may stay as it was,
+  and only in a run that adds no Tor unlock, unlock key or Tang binding and
+  rotates nothing: the device would start from the old one. lim warns that it
+  holds nothing this run added and still holds what the run removed.
+- [x] Ctrl+C, a closed terminal or a termination before the update is
+  complete restores the backup in the same way, once the running command has
+  ended; a second one stops neither the restore nor the closing of the image.
+  A complete update finishes and closes the image despite them.
 
 ### Tor unlock
 
@@ -187,6 +207,18 @@ flowchart TD
   exits non-zero listing their names and writes no backup and no record;
   `--unlock-target NAME` updates only that record. An unknown NAME, or one
   bound to another disk, exits non-zero before any backup.
+- [x] When only records of other devices exist, a recording run with the
+  image's own hostname as `--unlock-target` creates its record and leaves the
+  others unchanged. It exits non-zero before any backup when a record is
+  bound to the disk, the record of that name is unreadable or a saved name
+  differs from it only in case, because ssh trusts the pinned keys of both
+  for either; the message names that record. An image without Tor unlock has
+  no address to record: the run goes on, creates none and says so.
+  `--unlock-target` alone never creates one.
+- [x] `lim --type guided` asks for another hostname when it differs only in
+  case from a saved record's name. A record saved there or by boot-update
+  ends the trust in keys that were pinned for an earlier device of that
+  name, whatever its case, unless that device still has its own record.
 - [x] A record bound to the disk's LUKS UUID is updated even when its name
   differs from the image hostname.
 - [x] Without a rotation flag, the dropbear host key files have the same

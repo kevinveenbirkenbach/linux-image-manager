@@ -3,7 +3,7 @@ import shlex
 import subprocess
 from typing import IO
 
-from lim.core import ui
+from lim.core import system, ui
 from lim.core.errors import LimError
 
 COMMAND_NOT_FOUND = 127
@@ -35,7 +35,9 @@ def run(
     cmd = _with_sudo(cmd, sudo=sudo)
     ui.info(f"Running: {shlex.join(cmd)}")
     try:
-        result = subprocess.run(cmd, input=input_text, text=True, check=False)
+        # Exception: an interrupted subprocess.run kills the command but not its children.
+        with system.finish_first():
+            result = subprocess.run(cmd, input=input_text, text=True, check=False)
     except FileNotFoundError:
         if check:
             raise LimError(error_msg or _not_found_message(cmd)) from None

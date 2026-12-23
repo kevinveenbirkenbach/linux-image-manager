@@ -1,9 +1,12 @@
 import os
 import re
 import shutil
+import signal
 import subprocess
 import time
 from pathlib import Path
+
+import pytest
 
 from lim import config
 
@@ -54,6 +57,31 @@ def _run(shell, script, *arguments, **variables):
         capture_output=True,
         env={**os.environ, **{key: str(value) for key, value in variables.items()}},
     )
+
+
+@pytest.mark.usefixtures("quiet_signals")
+@pytest.mark.parametrize("number", [signal.SIGHUP, signal.SIGINT, signal.SIGTERM])
+def test_a_stopped_onion_key_generation_leaves_no_tor_and_no_work_folder(tmp_path, number):
+    tor = _install_fixture("tor-starting.sh", tmp_path / "bin/tor")
+    tor.chmod(0o755)
+    work, pid_file = tmp_path / "work", tmp_path / "tor.pid"
+    work.mkdir()
+    environment = {
+        "PATH": f"{tor.parent}:{os.environ['PATH']}",
+        "TMPDIR": str(work),
+        "TOR_PID_FILE": str(pid_file),
+    }
+    keygen = config.CONFIGURATION_PATH / "chroot/onion-keygen.sh"
+    command = ["bash", str(keygen), str(tmp_path / "onion")]
+    with subprocess.Popen(command, env=environment, start_new_session=True) as process:
+        while not (pid_file.exists() and pid_file.read_text()):
+            assert process.poll() is None
+            time.sleep(0.01)
+        os.killpg(process.pid, number)
+    assert process.returncode == 1
+    assert list(work.iterdir()) == []
+    with pytest.raises(ProcessLookupError):
+        os.kill(int(pid_file.read_text()), 0)
 
 
 class TestInitcpioHookHardening:

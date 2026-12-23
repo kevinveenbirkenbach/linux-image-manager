@@ -107,7 +107,23 @@ flowchart TD
   `--authorized-key`, `--replace-authorized-keys`, `--rotate-onion`,
   `--rotate-host-keys`) has the same effect on the target as offline.
 - [ ] The backup is written on the target under
-  `/var/backups/lim/boot/<timestamp>/`, mode 0700, before the first write.
+  `/var/backups/lim/boot/<timestamp>/`, mode 0700, before the first write;
+  only packages that the update still needs are installed earlier.
+- [ ] A connection that breaks before the update is complete, or Ctrl+C,
+  restores the backup on the target and gives the package manager's lock
+  back. The error tells the operator to run the command again before the
+  target reboots, because a complete update may have changed its address or
+  keys.
+- [ ] Once the target has reported a complete update, lim saves the new
+  address and keys before it obeys Ctrl+C, a closed terminal or a
+  termination, and also when the connection breaks after that report. A
+  connection that falls silent ends by itself, so lim never waits for a
+  target that is gone.
+- [ ] The target seals that report (HMAC-SHA256) with a random key that lim
+  sent with its upload and that is never printed. lim uses a report only
+  when the seal fits its exact text. Any other output of the target, such as
+  a message of another account in the middle of the report, changes nothing
+  on the operator's machine; lim then says to run the command again.
 
 ### Lock-out guard
 

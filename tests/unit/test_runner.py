@@ -1,9 +1,15 @@
+import os
+import signal
 import subprocess
+import sys
+import threading
+import time
 
 import pytest
 
-from lim.core import runner, ui
+from lim.core import runner, system, ui
 from lim.core.errors import LimError
+from tests.unit.image.initramfs.boot_update_image import signal_after, stop_handlers
 
 MISSING = "lim-definitely-missing-binary-x"
 
@@ -67,6 +73,43 @@ class TestMissingBinaries:
     def test_output_prefers_explicit_error_message(self):
         with pytest.raises(LimError, match="custom message"):
             runner.output([MISSING], error_msg="custom message")
+
+
+@pytest.mark.usefixtures("quiet_signals")
+class TestStopSignal:
+    @staticmethod
+    def _sleep_through_a_termination():
+        threading.Timer(0.1, os.kill, (os.getpid(), signal.SIGTERM)).start()
+        return runner.run(["sleep", "0.5"])
+
+    def test_the_running_command_ends_before_lim_stops(self):
+        started = time.monotonic()
+        with system.on_stop(system.interrupt), pytest.raises(KeyboardInterrupt):
+            self._sleep_through_a_termination()
+        assert time.monotonic() - started >= 0.5
+
+    def test_a_command_of_the_rollback_does_not_end_it(self):
+        with system.on_stop(system.interrupt):
+            try:
+                runner.run(["false"])
+            except LimError:
+                undo = self._sleep_through_a_termination()
+        assert undo.returncode == 0
+
+    def test_a_command_of_an_unstoppable_step_outlives_the_signal_too(self):
+        ends_itself = "import os, signal; os.kill(os.getpid(), signal.SIGTERM)"
+        command = [sys.executable, "-c", ends_itself]
+        assert runner.run(command, check=False).returncode == -signal.SIGTERM
+        with system.unstoppable():
+            assert runner.run(command).returncode == 0
+
+    def test_a_stop_between_two_handlers_takes_the_first_back(self, monkeypatch):
+        before = stop_handlers()
+        with monkeypatch.context() as patched:
+            signal_after(patched, signal, "signal", signal.SIGHUP)
+            with pytest.raises(KeyboardInterrupt), system.on_stop(system.interrupt):
+                pass
+        assert stop_handlers() == before
 
 
 class TestHappyPath:

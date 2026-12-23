@@ -5,7 +5,7 @@ from dataclasses import astuple, dataclass
 from pathlib import Path
 
 from lim import catalog
-from lim.core import system, ui
+from lim.core import profiles, system, ui
 from lim.core.errors import LimError
 from lim.data import crypt, sync
 from lim.image import backup, chroot
@@ -42,6 +42,11 @@ COMMANDS: dict[str, Command] = {
         "  - Walks through flashing a Linux image (Arch, Raspberry Pi OS, ...) onto a device.\n"
         "  - Encrypts the root with LUKS and enables remote unlock over Tor.",
         needs_root=True,
+    ),
+    "profiles": Command(
+        profiles.print_profiles,
+        "Hardware Profiles:\n  - Lists the bundled hardware profiles; needs no root.",
+        needs_root=False,
     ),
     "remote-unlock": Command(
         image_unlock.remote_unlock,
@@ -131,6 +136,9 @@ COMMANDS: dict[str, Command] = {
 }
 
 
+LISTINGS = ("profiles",)
+
+
 def build_parser() -> argparse.ArgumentParser:
     epilog_lines = ["Available script types:"]
     epilog_lines += [
@@ -165,6 +173,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--catalog-sha256",
         help="sha256 hex digest the --catalog file must match; lim refuses the file otherwise.",
     )
+    profiles.add_arguments(parser)
     boot_update_options.add_arguments(parser)
     tang_options.add_arguments(parser)
     return parser
@@ -176,6 +185,8 @@ def _command_arguments(
     options = boot_update_options.from_args(args)
     tang = tang_options.from_args(args)
     mode = boot_update_options.mode_from_args(args)
+    if args.profile is not None and args.type != "guided":
+        parser.error("--profile needs --type guided.")
     if args.type == "boot-update":
         return (options, mode, tang), {}
     if any(astuple(options)) or any(astuple(mode)):
@@ -183,7 +194,7 @@ def _command_arguments(
     if args.type == "image":
         return (tang,), {}
     if args.type == "guided":
-        return (), {"auto_confirm": args.auto_confirm}
+        return (args.profile,), {"auto_confirm": args.auto_confirm}
     return (), {}
 
 
@@ -203,6 +214,15 @@ def _failure_code(args: argparse.Namespace) -> int:
     return 1
 
 
+def _announce(name: str, command: Command, *, confirm: bool) -> None:
+    ui.header()
+    ui.info(f"Selected command: {name}")
+    ui.info("Description:")
+    print(command.description)
+    if confirm:
+        input("Press Enter to execute or Ctrl+C to cancel...")
+
+
 def main(argv: list[str] | None = None) -> None:
     sys.stdout.reconfigure(line_buffering=True)
     parser = build_parser()
@@ -214,16 +234,11 @@ def main(argv: list[str] | None = None) -> None:
     if command.needs_root and not remote:
         system.ensure_root()
 
-    ui.header()
-    ui.info(f"Selected command: {args.type}")
-    ui.info("Description:")
-    print(command.description)
-
     try:
         tang_validate.validate(tang_options.from_args(args), args.type)
         _use_pinned_catalog(args.catalog, args.catalog_sha256)
-        if not args.auto_confirm:
-            input("Press Enter to execute or Ctrl+C to cancel...")
+        if args.type not in LISTINGS:
+            _announce(args.type, command, confirm=not args.auto_confirm)
         command.func(*arguments, **keywords)
     except LimError as exc:
         ui.error(f"{exc} -> Leaving program.")

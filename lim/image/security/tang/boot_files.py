@@ -2,7 +2,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from lim.core import ui
+from lim.core import fsutil, ui
 from lim.core.errors import LimError
 from lim.image.security.tamper import records, transaction, verdict
 from lim.image.security.tamper import settings as tamper_settings
@@ -12,11 +12,24 @@ from lim.image.security.tang import hashes
 RECORD_KEY = "accepted_boot_files"
 
 
+class TamperedBootError(LimError):
+    def __init__(self, message: str, paths: list[str]) -> None:
+        super().__init__(message)
+        self.paths = paths
+
+
+@dataclass(frozen=True)
+class Left:
+    path: str
+    digest: str | None
+    written: int | None
+
+
 @dataclass(frozen=True)
 class Refresh:
     pending: tuple[records.Record, ...]
     accepted: tuple[dict, ...]
-    failed_update: tuple[tuple[str, str | None], ...]
+    failed_update: tuple[Left, ...]
 
 
 NO_CHECK = Refresh((), (), ())
@@ -24,6 +37,16 @@ NO_CHECK = Refresh((), (), ())
 
 def _hash_file(root: Path) -> Path:
     return under(root, hashes.HASH_FILE)
+
+
+def _refuse_linked_store(root: Path) -> None:
+    for path in (_hash_file(root), records.pending_dir(root)):
+        fsutil.refuse_symlinks(root, path)
+
+
+def write_store(root: Path, found: dict[str, str]) -> None:
+    _refuse_linked_store(root)
+    hashes.write(_hash_file(root), found)
 
 
 def _relative(path: Path, boot_dir: Path, known: set[str]) -> str:
@@ -59,6 +82,7 @@ def _log(found: verdict.Verdict, accepted: tuple[dict, ...]) -> None:
 
 
 def check(root: Path, boot_mount: Path, boot_files: tuple[Path, ...]) -> Refresh:
+    _refuse_linked_store(root)
     if not _hash_file(root).is_file():
         if boot_files:
             raise LimError(
@@ -75,17 +99,21 @@ def check(root: Path, boot_mount: Path, boot_files: tuple[Path, ...]) -> Refresh
     pending = records.every(root)
     found = transaction.check(state, pending)
     accepted = _accepted(state, boot_files)
+    hashes.refuse_unhashed({entry["path"]: entry["new"] for entry in accepted})
     names = {entry["path"] for entry in accepted}
     tamper = [path for path in found.tamper if path not in names]
     if tamper:
-        raise LimError(
+        raise TamperedBootError(
             f"Tamper report: the boot files {', '.join(tamper)} differ from "
             f"{_hash_file(root)}; the refresh stops before any write and takes over no hash. "
-            "Name a hand edit with --accept-boot-file PATH."
+            "Name a hand edit with --accept-boot-file PATH in an offline boot-update.",
+            tamper,
         )
     _log(found, accepted)
     left = tuple(
-        (path, state.current.get(path)) for path in found.failed_update if path not in names
+        Left(path, state.current.get(path), fsutil.written_at(boot_mount / path))
+        for path in found.failed_update
+        if path not in names
     )
     return Refresh(pending, accepted, left)
 
@@ -111,34 +139,36 @@ def note(selected: tuple[str, dict] | None, refresh: Refresh) -> tuple[str, dict
     return name, {**record, RECORD_KEY: list(refresh.accepted)}
 
 
-def _watched(root: Path) -> bool:
+def watched(root: Path) -> bool:
     return under(root, tamper_settings.SETTINGS_FILE).is_file()
 
 
 def refuse_stale(root: Path, boot_mount: Path, refresh: Refresh) -> None:
-    if not refresh.failed_update or not _watched(root):
+    if not refresh.failed_update or not watched(root):
         return
     now = hashes.hash_boot_dir(boot_mount)
     stale = [
-        path for path, left in refresh.failed_update if left is not None and now.get(path) == left
+        left.path
+        for left in refresh.failed_update
+        if left.digest is not None
+        and now.get(left.path) == left.digest
+        and fsutil.written_at(boot_mount / left.path) == left.written
     ]
     if stale:
         raise LimError(
-            f"Tamper report: the boot files {', '.join(stale)} were left by a failed package "
+            f"The boot files {', '.join(stale)} were left by a failed package "
             "transaction and the initramfs rebuild did not rewrite them; no hash is taken over. "
-            "Remove them or name them with --accept-boot-file PATH."
+            "Remove them or name them with --accept-boot-file PATH in an offline boot-update."
         )
 
 
 def _store(root: Path, updates: dict[str, str | None]) -> None:
     merged = {**hashes.read(_hash_file(root)), **updates}
-    hashes.write(
-        _hash_file(root), {path: digest for path, digest in merged.items() if digest is not None}
-    )
+    write_store(root, {path: digest for path, digest in merged.items() if digest is not None})
 
 
 def accept(root: Path, refresh: Refresh) -> None:
-    if not refresh.accepted or not _watched(root):
+    if not refresh.accepted or not watched(root):
         return
     _store(root, {entry["path"]: entry["new"] for entry in refresh.accepted})
     ui.info(f"Wrote the accepted boot file hashes to {_hash_file(root)}.")
@@ -153,7 +183,7 @@ def _own_edits(before: dict[str, str], after: dict[str, str], stored: dict[str, 
 
 
 def own_edit(root: Path, boot_mount: Path, edit: Callable[[], None]) -> None:
-    if not (_watched(root) and _hash_file(root).is_file()):
+    if not (watched(root) and _hash_file(root).is_file()):
         edit()
         return
     before = hashes.hash_boot_dir(boot_mount)
@@ -167,9 +197,9 @@ def own_edit(root: Path, boot_mount: Path, edit: Callable[[], None]) -> None:
 
 
 def take_over(root: Path, boot_mount: Path, refresh: Refresh) -> None:
-    if not _watched(root):
+    if not watched(root):
         return
-    hashes.write(_hash_file(root), hashes.hash_boot_dir(boot_mount))
+    write_store(root, hashes.hash_boot_dir(boot_mount))
     current = records.current_name(root)
     for record in refresh.pending:
         if record.name == current:

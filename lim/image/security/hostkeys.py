@@ -104,6 +104,23 @@ def pin_known_hosts(owner: pwd.struct_passwd, alias: str, public_keys: list[str]
         _write_owned(known_hosts, replace_known_hosts(current, alias, public_keys), owner)
 
 
+def _aliases(name: str) -> set[str]:
+    return {host_key_alias(name), system_host_key_alias(name)}
+
+
+def forget(owner: pwd.struct_passwd, name: str, saved: set[str]) -> None:
+    known_hosts = known_hosts_path(Path(owner.pw_dir))
+    # Exception: ssh ignores the case of a host alias, so a pin of PI would also count for pi.
+    same = {alias.casefold() for alias in _aliases(name)}
+    recorded = {alias for other in saved for alias in _aliases(other)}
+    with trust_lock(owner):
+        if known_hosts.is_file():
+            lines = known_hosts.read_text().splitlines(keepends=True)
+            pins = [(line.split(" ", 1)[0], line) for line in lines]
+            kept = [pin for alias, pin in pins if alias in recorded or alias.casefold() not in same]
+            _write_owned(known_hosts, "".join(kept), owner)
+
+
 def pin(
     owner: pwd.struct_passwd, name: str, target: str, identity_file: str, public_keys: list[str]
 ) -> str:

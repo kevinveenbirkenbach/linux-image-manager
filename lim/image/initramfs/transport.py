@@ -1,12 +1,16 @@
 import os
 import re
+import shutil
 from pathlib import Path
 
 from lim import config
+from lim.core import fsutil
 from lim.core.errors import LimError
+from lim.image.security.tamper.settings import under
+from lim.image.security.tamper.watcher import TRANSPORT_CONFIG
 from lim.image.security.tang.config import TransportConfig
 
-STAGING_DIR = "etc/lim/tang"
+STAGING_DIR = TRANSPORT_CONFIG.parent.relative_to("/").as_posix()
 TANG_SOURCE_DIR = config.CONFIGURATION_PATH / "tang"
 TRANSPORT_HOOK = "lim-tang-transport"
 UNLOCK_HOOK = "lim-tang-unlock"
@@ -14,6 +18,13 @@ UNLOCK_TARGET = "unlock-target"
 ONION_LABEL = re.compile(r"[a-z2-7]+")
 
 Placement = tuple[Path, Path, str]
+
+
+def clear(root: Path) -> None:
+    staging = root / STAGING_DIR
+    fsutil.refuse_symlinks(root, staging)
+    if staging.is_dir():
+        shutil.rmtree(staging)
 
 
 def _private_file(scratch: Path, name: str, text: str) -> Path:
@@ -51,7 +62,7 @@ def data_placements(
 ) -> tuple[Placement, ...]:
     staging = root / STAGING_DIR
     common = (
-        (config_path, staging / "transport-config", "0600"),
+        (config_path, under(root, TRANSPORT_CONFIG), "0600"),
         (TANG_SOURCE_DIR / "transport.sh", staging / "transport.sh", "0644"),
         (TANG_SOURCE_DIR / "unlock.sh", staging / "unlock.sh", "0644"),
     )

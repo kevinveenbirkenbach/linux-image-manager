@@ -38,6 +38,14 @@ def test_config_with_unknown_key_is_refused(bind, wireguard_config, where):
         validate.validate(bind(wireguard_config), "boot-update")
 
 
+def test_config_that_repeats_a_key_is_refused(bind, wireguard_config):
+    options = bind(wireguard_config)
+    text = options.transport_config.read_text()
+    options.transport_config.write_text(text.replace("{", '{"relay_address": "*", ', 1))
+    with pytest.raises(LimError, match="names each key once"):
+        validate.validate(options, "boot-update")
+
+
 def test_config_missing_a_key_is_refused(bind, wireguard_config):
     del wireguard_config["retry_seconds"]
     with pytest.raises(LimError, match="retry_seconds"):

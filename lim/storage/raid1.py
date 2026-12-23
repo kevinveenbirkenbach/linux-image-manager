@@ -1,4 +1,5 @@
-from lim.core import luks, runner, ui
+from lim.core import device as device_module
+from lim.core import luks, runner, ui, write_plan
 from lim.storage.common import StorageTarget, mount_private, select_storage_target
 
 
@@ -12,11 +13,15 @@ def _select_pair() -> tuple[StorageTarget, StorageTarget]:
 
 def setup() -> None:
     first, second = _select_pair()
+    disks = [
+        write_plan.confirm_plan(target.device, write_plan.ERASES_DEVICE)
+        for target in (first, second)
+    ]
 
-    ui.info(f"Encrypting {first.device.path}...")
-    runner.run(["cryptsetup", "luksFormat", first.device.path], sudo=True)
-    ui.info(f"Encrypting {second.device.path}...")
-    runner.run(["cryptsetup", "luksFormat", second.device.path], sudo=True)
+    for disk in disks:
+        ui.info(f"Encrypting {disk.path}...")
+        device_module.refuse_changed(disk)
+        runner.run(["cryptsetup", "luksFormat", disk.path], sudo=True)
 
     runner.run(["cryptsetup", "luksOpen", first.device.path, first.mapper_name], sudo=True)
     runner.run(["cryptsetup", "luksOpen", second.device.path, second.mapper_name], sudo=True)

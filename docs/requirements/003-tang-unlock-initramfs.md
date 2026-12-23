@@ -52,7 +52,10 @@ check after unlock can see is reported.
    a root-owned 0600 file and copies it only over SSH; lim refuses a
    `--tang-transport-config` file that group or others can read and deletes
    the file after a successful bind. The same keys sit unencrypted in the
-   initramfs (decision 3), so this protects the maintenance host. Rejected:
+   initramfs (decision 3), so this protects the maintenance host. The backup
+   that boot-update keeps there (requirement 001) holds them too, readable by
+   root only; lim says that it can be deleted once the device has booted.
+   Rejected:
    an age-encrypted export, because it adds a dependency and key handling;
    and stating the limit only.
 9. **Only files the system rewrites by design are excluded from the tamper
@@ -158,7 +161,8 @@ flowchart TD
   content list.
 - [ ] A `--tang-transport-config` file that group or others can read is
   refused before any write: lim exits non-zero naming the file and its mode.
-  After a successful bind lim deletes that file.
+  So is a file that names a JSON key twice. After a successful bind lim
+  deletes that file.
 - [ ] A direct Tang URL outside the allowed IPs of the WireGuard config, or
   for `tor` not the onion address of the Tor config, is refused before any
   write.
@@ -185,7 +189,13 @@ flowchart TD
 - [ ] `lim --type boot-update --remove-tang-unlock` removes the binding and
   every Clevis keyslot bound to that Tang server, a duplicate included, so
   it also clears a duplicate that no current advertisement matches; the
-  dropbear unlock still works afterwards.
+  dropbear unlock still works afterwards. The same run takes the transport
+  hooks, the transport config and its keys out of the image and the
+  initramfs, so no later boot waits for the tunnel. An initramfs that stays
+  because `--accept-boot-file` names it keeps those keys, and lim warns about
+  it. The tamper check stays,
+  updated to the lim that runs the removal, and its report of a boot without
+  the transport names no transport config.
 - [ ] When Tang does not answer within the configured timeout, the boot falls
   back to the dropbear prompt; it never hangs.
 - [ ] While the dropbear prompt waits, the Clevis fetch retries at a
@@ -212,9 +222,12 @@ flowchart TD
 - [ ] The check excludes only the files the system rewrites by design,
   `grubenv` of GRUB and `loader/random-seed` of systemd-boot, so a change of
   either raises no tamper report; the exclusion list is in code with a
-  reason per entry. `config.txt` and `cmdline.txt` stay checked: an edit of
-  either raises a tamper report unless `--accept-boot-file` names it, and
-  the README says so. FAT metadata is never hashed.
+  reason per entry. The marker file `ssh` stays checked too, but may
+  disappear: Raspberry Pi OS deletes it at its first boot. A changed marker
+  raises a report, and so does an added one, unless its hash is still stored
+  from before that deletion. `config.txt` and `cmdline.txt` stay checked: an
+  edit of either raises a tamper report unless `--accept-boot-file` names it,
+  and the README says so. FAT metadata is never hashed.
 - [ ] `lim --type boot-update --accept-boot-file PATH`, repeatable, takes
   over the hash of exactly the named boot files, prints each path with its
   old and new sha256 and records them in the unlock record that
@@ -234,7 +247,12 @@ flowchart TD
   `lim boot-update` only, a file that `--accept-boot-file` names, sends a
   tamper report and stops the refresh
   from taking over any hash, so an update never turns a tampered file into
-  the new baseline. With no mismatch, the post-transaction hook, or
+  the new baseline. An offline `lim boot-update`, which the server's watcher
+  channel does not reach, only prints that report. On a running server
+  `lim boot-update` holds the package manager's lock from its check until it
+  has taken over the hashes or restored the backup, so no transaction
+  compares half-written boot files; packages it still needs are installed
+  before that. With no mismatch, the post-transaction hook, or
   `lim boot-update` after its changes, takes over every new hash, kernel,
   initramfs and firmware written by the update included. While a record of
   an earlier failed transaction is left behind, the post-transaction hook
@@ -284,9 +302,13 @@ flowchart TD
   replaces it: it binds the new Clevis keyslot first, checks it with
   `clevis luks list`, and only then removes the old one, so
   `cryptsetup luksDump` shows exactly one Clevis keyslot per Tang server.
+  The files and keys of the old transport leave the image in the same run,
+  so after a switch between WireGuard and Tor, or to a new onion address,
+  the initramfs starts only the new transport.
   With no free keyslot or a failed bind, lim exits non-zero and leaves the
-  old binding in place. When the removal of the old keyslot fails or lim is
-  interrupted after the bind, two Clevis keyslots exist for one Tang
+  old binding in place. An update that fails or is stopped after the bind
+  removes the new keyslot again. When the removal of either keyslot fails or
+  lim is killed after the bind, two Clevis keyslots exist for one Tang
   server. The next `lim --type boot-update` with `--tang-adv` and
   `--tang-transport-config` keeps the one whose pin carries that
   advertisement and the relay and direct URLs of that config, and removes
@@ -298,6 +320,12 @@ flowchart TD
 - [x] A unit compares the hashes after each boot and, on a mismatch, logs the
   changed paths and sends a tamper report through the watcher channel of
   requirement 004.
+- [ ] An entry of the boot partition that is no readable regular file, or
+  whose name holds a control character, counts as a mismatch like any other
+  file and never stops the report. So does a folder that lists a name twice,
+  and everything beyond 4 GiB of files or 256 KiB of paths. A report that
+  would grow too long for the watcher names the first paths and the number
+  of the others.
 - [ ] lim copies the file given to `--tang-transport-config` into the
   initramfs byte for byte. Before `switch_root` the initramfs writes the
   sha256 of that copy to `/run/lim/transport-config.sha256`, which survives

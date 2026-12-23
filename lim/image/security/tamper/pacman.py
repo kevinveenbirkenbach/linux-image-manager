@@ -1,5 +1,6 @@
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path, PurePosixPath
 
 from lim.core.errors import LimError
@@ -9,6 +10,7 @@ from lim.image.security.tamper.settings import under
 from lim.image.security.tang.hashes import sha256_file
 
 PRINT_FORMAT = "%n\t%v\t%f"
+DATABASE_LOCK = Path("/var/lib/pacman/db.lck")
 
 
 def _cache_dirs(root: Path) -> tuple[Path, ...]:
@@ -69,6 +71,26 @@ def verifier(root: Path) -> Callable[[Package], bool]:
 
 def interrupted(_root: Path) -> bool:
     return False
+
+
+@contextmanager
+def exclusive(root: Path) -> Iterator[None]:
+    path = under(root, DATABASE_LOCK)
+    if not path.parent.is_dir():
+        yield
+        return
+    try:
+        path.touch(mode=0o000, exist_ok=False)
+    except FileExistsError as exc:
+        raise LimError(
+            f"A package transaction or another boot-update holds {path}, or left it behind. Run "
+            "the boot-update again when that has ended; remove the lock only when neither pacman "
+            "nor lim runs."
+        ) from exc
+    try:
+        yield
+    finally:
+        path.unlink(missing_ok=True)
 
 
 def shipped(root: Path, package: Package, boot_dir: Path) -> set[tuple[str, str]]:

@@ -1,73 +1,21 @@
 import os
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
-from lim.core import runner, system
 from lim.core.errors import LimError
 from lim.image.initramfs import transport
-from lim.image.initramfs.initramfs_tools import InitramfsToolsBackend
 from lim.image.initramfs.update import run as boot_update
 from lim.image.security import unlock
 from lim.image.security.tang import flow, hashes
-from lim.image.security.tang.options import NO_TANG, TangOptions
-from lim.image.session import ImageSession
-from tests.unit.image.initramfs.boot_update_image import (
-    KEPT_ONION,
-    build_image,
-    make_options,
-)
-from tests.unit.image.tang.conftest import FakeLuks
+from lim.image.security.tang.options import NO_TANG
+from tests.unit.image.initramfs.boot_update_image import KEPT_ONION, make_options
 from tests.unit.image.tang.tamper.conftest import (
     leave_failed_transaction,
     tamper_found,
     watch_image,
 )
-
-URLS = ("http://192.168.7.9:7500", "http://10.8.0.1:7500")
-OLD_ADV = {"keys": [{"kty": "EC", "alg": "ES512", "x": "old"}]}
-
-
-@dataclass(frozen=True)
-class Image:
-    session: ImageSession
-    backend: InitramfsToolsBackend
-    luks: FakeLuks
-    options: TangOptions
-
-    def update(self) -> None:
-        boot_update.update_image(make_options(), self.session, self.backend, self.options)
-
-    def unbound(self) -> list[int]:
-        return [int(cmd[cmd.index("-s") + 1]) for cmd in self.luks.commands if "unbind" in cmd]
-
-
-@pytest.fixture
-def routed(monkeypatch, fake_runner, luks):
-    def run(cmd, **options):
-        target = luks if "luks" in [str(part) for part in cmd] else fake_runner
-        return target.run(cmd, **options)
-
-    def output(cmd, **options):
-        parts = [str(part) for part in cmd]
-        target = luks if "luks" in parts or "luksDump" in parts else fake_runner
-        return target.output(cmd, **options)
-
-    monkeypatch.setattr(runner, "run", run)
-    monkeypatch.setattr(runner, "output", output)
-    luks.add(1, URLS, OLD_ADV)
-    return luks
-
-
-@pytest.fixture
-def image(monkeypatch, tmp_path, routed, bind, wireguard_config):
-    monkeypatch.setattr(system, "real_home", lambda: tmp_path / "home")
-    backend = InitramfsToolsBackend()
-    monkeypatch.setattr(flow, "install_packages", lambda *_args: None)
-    monkeypatch.setattr(flow.package_hooks, "install", lambda *_args: None)
-    monkeypatch.setattr(backend, "install_tang_transport", lambda *_args: None)
-    return Image(build_image(tmp_path, backend), backend, routed, bind(wireguard_config))
 
 
 @pytest.fixture
@@ -85,9 +33,14 @@ def _fail(_root):
 class TestTwoPhaseRemove:
     def test_a_failed_rebuild_keeps_the_slot_and_the_unlock_target(self, removing, monkeypatch):
         image, target = removing
+        before = target.read_text()
         failure = OSError("rebuild failed")
 
+        def unreadable():
+            raise LimError("the LUKS header cannot be read")
+
         def fail(_root):
+            monkeypatch.setattr(image.luks, "metadata", unreadable)
             raise failure
 
         monkeypatch.setattr(image.backend, "rebuild_initramfs", fail)
@@ -96,27 +49,24 @@ class TestTwoPhaseRemove:
         assert excinfo.value.__cause__ is failure
         assert image.unbound() == []
         assert sorted(image.luks.slots) == [0, 1]
-        assert target.read_text() == "disk-a 1 rootmap\n"
+        assert target.read_text() == before
 
     def test_the_slot_goes_after_a_rebuild_without_the_unlock_target(self, removing, monkeypatch):
         image, target = removing
-        at_rebuild = []
-        monkeypatch.setattr(
-            image.backend,
-            "rebuild_initramfs",
-            lambda _root: at_rebuild.append((sorted(image.luks.slots), target.exists())),
+        at_rebuild = image.at_rebuild(
+            monkeypatch, lambda: (sorted(image.luks.slots), target.parent.exists())
         )
         image.update()
         assert at_rebuild == [([0, 1], False)]
         assert sorted(image.luks.slots) == [0]
-        assert list(target.parent.iterdir()) == []
+        assert not target.parent.exists()
 
-    def test_a_failed_slot_removal_still_deletes_the_parked_target(self, removing):
+    def test_a_failed_slot_removal_still_takes_the_transport_out(self, removing):
         image, target = removing
         image.luks.failing.add("unbind")
         with pytest.raises(LimError, match=r"keyslot\(s\) 1 of "):
             image.update()
-        assert list(target.parent.iterdir()) == []
+        assert not target.parent.exists()
 
 
 class TestTwoPhaseBind:
@@ -128,23 +78,22 @@ class TestTwoPhaseBind:
         assert sorted(image.luks.slots) == [0, 1]
 
     def test_the_old_slot_goes_only_after_the_rebuild(self, image, monkeypatch):
-        at_rebuild = []
-        monkeypatch.setattr(
-            image.backend,
-            "rebuild_initramfs",
-            lambda _root: at_rebuild.append(sorted(image.luks.slots)),
-        )
+        at_rebuild = image.at_rebuild(monkeypatch, lambda: sorted(image.luks.slots))
         image.update()
         assert at_rebuild == [[0, 1, 2]]
         assert image.unbound() == [1]
         assert sorted(image.luks.slots) == [0, 2]
 
-    def test_a_failed_abort_says_the_old_slot_stays(self, image, monkeypatch):
-        monkeypatch.setattr(image.backend, "rebuild_initramfs", _fail)
+    def test_the_next_run_clears_up_after_a_failed_abort(self, image, monkeypatch):
         image.luks.failing.add("unbind")
-        with pytest.raises(LimError, match="old keyslot stays"):
-            image.update()
+        with monkeypatch.context() as broken:
+            broken.setattr(image.backend, "rebuild_initramfs", _fail)
+            with pytest.raises(LimError, match="until the next boot-update"):
+                image.update()
         assert sorted(image.luks.slots) == [0, 1, 2]
+        image.luks.failing.clear()
+        image.update()
+        assert sorted(image.luks.slots) == [0, 2]
 
 
 @pytest.fixture
@@ -163,7 +112,6 @@ def tor_tang(image, home, monkeypatch):
         seen.append((found, stored["cmdline.txt"]))
 
     monkeypatch.setattr(flow, "install_packages", tang_install)
-    monkeypatch.setattr(image.backend, "rebuild_initramfs", lambda _root: None)
     return image, seen
 
 
@@ -247,3 +195,12 @@ class TestStaleInitrd:
         assert stale_tang.unbound() == [2]
         assert sorted(stale_tang.luks.slots) == [0, 1]
         assert hashes.hash_boot_dir(stale_tang.session.boot_mount_path) == boot
+
+    def test_an_accepted_initramfs_left_alone_undoes_the_bind(self, tor_tang, monkeypatch):
+        image, _ = tor_tang
+        monkeypatch.setattr(image.backend, "rebuild_initramfs", lambda _root: None)
+        options = make_options(accept_boot_files=(Path("/boot/initramfs8"),))
+        with pytest.raises(LimError, match="untouched"):
+            boot_update.update_image(options, image.session, image.backend, image.options)
+        assert image.unbound() == [2]
+        assert sorted(image.luks.slots) == [0, 1]

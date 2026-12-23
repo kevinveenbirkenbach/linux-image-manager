@@ -29,6 +29,8 @@ This command makes Linux Image Manager globally available as `lim` in your termi
 
 The only Python dependency is **PyYAML** (`>=6`), used to read the image catalog. The pip/wheel install pulls it in automatically; on the `package-manager`/symlink install path make sure it is present (`python-yaml` on Arch). The commands also call the usual system tools (`cryptsetup`, `fdisk`, `dd`, `rsync`, `wget`, `gpg`, `encfs`, `pv`, `bsdtar`, ...), so those need to be installed for the command you use.
 
+Commands that erase a disk (`guided`, `image`, `single`, `raid1`) and the offline `boot-update` need Linux 5.15 or newer: it gives every disk you plug in a new number, which is how `lim` notices that the disk you confirmed was unplugged or swapped before `lim` writes to it.
+
 ## Usage ⚙️
 
 `lim` provides a unified interface for all image and storage operations. Commands that need root privileges re-execute themselves with `sudo` automatically. The built-in `--help` option displays detailed usage information.
@@ -40,6 +42,7 @@ The only Python dependency is **PyYAML** (`>=6`), used to read the image catalog
 | `image`       | Download, verify and transfer a Linux image to a device, incl. optional LUKS encryption and Raspberry Pi configuration. |
 | `single`      | Set up LUKS encryption with Btrfs on a single drive.                        |
 | `raid1`       | Set up an encrypted virtual Btrfs RAID1 across two drives.                  |
+| `profiles`    | List the bundled hardware profiles (no root); `--type guided --profile NAME` starts from one. |
 | `backup`      | Create an image backup from a memory device using dd.                      |
 | `chroot`      | Mount an image and open a shell inside it.                                  |
 | `mount`       | Unlock and mount an encrypted drive.                                        |
@@ -121,6 +124,30 @@ Customize your environment in the `lim/configuration/` folder:
 - **Server LUKS Packages:** Contains packages needed for setting up LUKS encryption on servers.
 - **initcpio Hooks:** The mkinitcpio install/runtime hooks and torrc baked into images for the Tor onion unlock.
 
+## Agent Skills and Hardware Profiles 🤖
+
+`skills/` holds agent skills that walk you through lim's tasks, starting
+with `lim-setup-device` for a new encrypted device. Link them into
+`~/.agents/skills` and `~/.claude/skills` with:
+
+```bash
+make install-skills
+```
+
+The skills read the hardware profiles through `lim --type profiles`; lim
+still asks every question that writes to a device. To add a profile for new
+hardware:
+
+1. Add `lim/data/profiles/<name>.yml` with `architecture`,
+   `partition_layout`, `command` (`guided`, `image`, `single` or `raid1`) and
+   the `answers` a skill proposes.
+2. For `guided` and `image`, also set `distribution` and `catalog`: the
+   `table` (`arch_rpi_images`, `raspios_images` or `manjaro_gnome_releases`)
+   and the `key` of an entry in `lim/distributions.yml`. `guided` needs a
+   Raspberry Pi image, the only kind lim encrypts today.
+3. Run `make test-unit`: the profile tests load every profile against the
+   catalog.
+
 ## Remote LUKS Unlock via Tor 🧅
 
 When you answer yes to *"Should the system be remotely unlockable via a Tor
@@ -161,6 +188,12 @@ inside the image, so it runs the image's own `update-initramfs` or
 machine, with `/dev`, `/sys` and `/proc` bound in. Only update images you
 built and control: a tampered image gets root on the machine that updates it.
 
+**Boot update keeps a backup:** before its first write, `lim boot-update`
+copies the old boot side with its private keys (onion key, SSH host keys and
+Tang transport) to `~/.local/share/lim/boot-backups/` on your machine or, with
+`--remote`, to `/var/backups/lim/boot/` on the device. Only root can read it.
+Delete the backup once the device has booted.
+
 ## Tang Unlock and Tamper Check 🔐
 
 `lim --type image` and `lim --type boot-update` bind the encrypted root to a
@@ -168,7 +201,8 @@ Tang server through Clevis with `--tang-url`, `--tang-transport`
 (`wireguard` or `tor`), `--tang-transport-config`, `--tang-adv` and
 `--tang-relay-url`. The binding gets its own LUKS keyslot, so your passphrase
 keyslot and `lim --type remote-unlock` keep working.
-`--remove-tang-unlock` (boot-update only) removes it. The transport config is
+`--remove-tang-unlock` (boot-update only) removes it together with the
+transport and its keys; the tamper check stays. The transport config is
 private: lim refuses a file that group or others can read and deletes it after
 a successful bind. Protection of a stolen device rests on the release window of
 the watcher, not on the transport keys, which sit unencrypted in the initramfs.

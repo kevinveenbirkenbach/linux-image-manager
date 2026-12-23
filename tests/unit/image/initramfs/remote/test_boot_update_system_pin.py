@@ -22,12 +22,17 @@ from lim.image.session import ImageSession
 from tests.unit.image.initramfs.boot_update_image import (
     DISK_UUID,
     KEPT_ONION,
+    build_image,
     digest,
     make_options,
     new_key_file,
     recorded_image,
 )
-from tests.unit.image.initramfs.remote.fakes import SYSTEM_KEY, TrustLockHolds
+from tests.unit.image.initramfs.remote.fakes import (
+    SYSTEM_KEY,
+    TrustLockHolds,
+    pin_system,
+)
 
 
 def _pins(home):
@@ -97,6 +102,7 @@ def _plug(monkeypatch, fake_runner, image):
 
 
 class TestUnlockTargetAlone:
+    @pytest.mark.usefixtures("no_plan")
     def test_pins_the_system_alias_and_changes_no_boot_file(
         self, tmp_path, home, monkeypatch, fake_runner
     ):
@@ -104,10 +110,12 @@ class TestUnlockTargetAlone:
         key = image.root_mount_path / "etc/ssh/ssh_host_ed25519_key.pub"
         key.write_text(f"{SYSTEM_KEY}\n")
         _plug(monkeypatch, fake_runner, image)
+        pin_system(home, "PI")
         before = {**_tree_digest(image.root_mount_path), **_tree_digest(image.boot_mount_path)}
         boot_update.run_boot_update(make_options(unlock_target="pi"), NO_TANG)
         after = {**_tree_digest(image.root_mount_path), **_tree_digest(image.boot_mount_path)}
         assert after == before
+        assert hostkeys.system_host_key_alias("PI") not in _pins(home)
         assert fake_runner.find("update-initramfs") == []
         assert fake_runner.find("cryptsetup", "--readonly", "luksOpen")
         assert _pins(home)[hostkeys.system_host_key_alias("pi")] == "ssh-ed25519 AAAAsystem"
@@ -125,6 +133,16 @@ class TestUnlockTargetAlone:
         known_hosts = hostkeys.known_hosts_path(home)
         assert not hostkeys.is_pinned(known_hosts, hostkeys.system_host_key_alias("pi"))
         assert "luks_uuid" not in json.loads((unlock.records_dir(home) / "pi.json").read_text())
+
+    def test_a_name_without_a_record_is_refused_and_creates_none(
+        self, tmp_path, home, monkeypatch, fake_runner
+    ):
+        image = build_image(tmp_path, InitramfsToolsBackend())
+        (image.root_mount_path / "etc/ssh/ssh_host_ed25519_key.pub").write_text(f"{SYSTEM_KEY}\n")
+        _plug(monkeypatch, fake_runner, image)
+        with pytest.raises(LimError, match="No readable unlock record is named pi"):
+            boot_update.run_boot_update(make_options(unlock_target="pi"), NO_TANG)
+        assert not unlock.records_dir(home).exists()
 
     def test_with_a_key_but_no_recording_flag_is_refused(self, tmp_path, monkeypatch):
         monkeypatch.setattr(device_module, "select_unmounted_device", lambda: pytest.fail("dev"))

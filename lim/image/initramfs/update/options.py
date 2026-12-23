@@ -4,6 +4,14 @@ from pathlib import Path
 
 CHECK_OUTDATED = 1
 CHECK_FAILED = 2
+FORWARDED_FLAGS = (
+    ("check", "--check"),
+    ("add_tor_unlock", "--add-tor-unlock"),
+    ("replace_authorized_keys", "--replace-authorized-keys"),
+    ("rotate_onion", "--rotate-onion"),
+    ("rotate_host_keys", "--rotate-host-keys"),
+    ("rotate_system_host_keys", "--rotate-system-host-keys"),
+)
 
 
 @dataclass(frozen=True)
@@ -17,6 +25,26 @@ class BootUpdateOptions:
     rotate_system_host_keys: bool
     unlock_target: str | None
     accept_boot_files: tuple[Path, ...]
+
+    def changes_unlock(self) -> bool:
+        return (
+            self.add_tor_unlock
+            or bool(self.authorized_keys)
+            or self.rotate_onion
+            or self.rotate_host_keys
+        )
+
+    def registers(self) -> bool:
+        return (
+            self.add_tor_unlock
+            or self.rotate_onion
+            or self.rotate_host_keys
+            or self.replace_authorized_keys
+            or bool(self.accept_boot_files)
+        )
+
+    def pins_only(self) -> bool:
+        return self.unlock_target is not None and not self.registers()
 
 
 @dataclass(frozen=True)
@@ -77,7 +105,10 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     boot.add_argument(
         "--unlock-target",
         metavar="NAME",
-        help="Unlock record to update when boot-update cannot tell which one belongs to the disk.",
+        help=(
+            "Unlock record to update when boot-update cannot tell which one belongs to the disk; "
+            "with --add-tor-unlock the image's own hostname also creates a missing one."
+        ),
     )
     boot.add_argument(
         "--accept-boot-file",
@@ -102,6 +133,13 @@ def from_args(args: argparse.Namespace) -> BootUpdateOptions:
         unlock_target=args.unlock_target,
         accept_boot_files=tuple(args.accept_boot_file or ()),
     )
+
+
+def forward_flags(options: BootUpdateOptions, directory: str) -> list[str]:
+    flags = [flag for field, flag in FORWARDED_FLAGS if getattr(options, field)]
+    for index in range(len(options.authorized_keys)):
+        flags += ["--authorized-key", f"{directory}/keys/{index}.pub"]
+    return flags
 
 
 def mode_from_args(args: argparse.Namespace) -> BootUpdateMode:

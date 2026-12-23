@@ -57,7 +57,10 @@ the thief cannot place a device on the site LAN.
    number of windows per server and day, an alarm on every window, every
    served recovery request and every refusal, and no window on any anomaly
    (unknown peer key,
-   unexpected site, limit reached).
+   unexpected site, limit reached). Recovery requests that the firewall
+   refuses raise at most one alarm per server, way in and hour, which names
+   the address it came from, and the rules count them, so refused packets
+   cannot bury the other alarms (added 2026-12-23).
 5. **Kill switch**: one inventory flag marks a server as lost; the next deploy
    removes its WireGuard peer and Tor client key and rotates the Tang keys.
    Two lost states exist (added 2026-12-18 after issue #27): the inventory
@@ -70,7 +73,9 @@ the thief cannot place a device on the site LAN.
    role-owned state file, never into the inventory (added 2026-12-18 after
    issue #27). One role command deletes the mark and refuses while the
    inventory flag is still set; after it, the next deploy with the flag unset
-   exports new keys. Rejected: a tamper report that only alarms while the
+   exports new keys. It also refuses until a deploy has taken the old keys
+   away, because a mark cleared before that deploy would keep them (added
+   2026-12-23). Rejected: a tamper report that only alarms while the
    operator sets the flag by hand, because nothing rotates until the operator
    acts; and a watcher that writes the inventory itself, because it would
    need write access to the inventory.
@@ -127,9 +132,28 @@ the thief cannot place a device on the site LAN.
     instead of `--with-key=auto`, which falls back to the disk key when the
     TPM device is not visible (changed 2026-12-18 after the PR 32 review).
     The kill switch needs no TPM, so it runs before the credential step
-    and a missing TPM never keeps a lost server's peer or old Tang keys.
+    and a missing TPM never keeps a lost server's old Tang keys or its peer
+    in the running tunnel. A reboot before the next complete deploy brings
+    that peer back, without any key to ask for (added 2026-12-23).
     Limit: without a TPM the host key lies on the same disk, so theft of the
-    whole Tang host then exposes the keys.
+    whole Tang host then exposes the keys. When the inventory changes this
+    later, the deploy stops and names both ways out: set it back, or delete
+    the keys and bind every disk again. Keys that were once sealed with the
+    host key alone can still lie on that disk (added 2026-12-23).
+12. **One account per path to the watcher** (added 2026-12-23 after a review
+    of the role): the watcher knows a sender only by its route, so on every
+    host only one account gets onto that route. On a probe and on a server
+    with WireGuard only root opens a connection to the watcher, nothing is
+    forwarded into the tunnel, and the tunnel starts only behind these
+    rules. On a server with Tor only root and the Tor user reach the Tor
+    client. On the Tang host only the Tor user connects to the ports behind
+    the onions and only the tunnel reaches the watcher port. systemd holds
+    all these ports from the boot on, so no other account can listen there
+    while the watcher restarts. Only a deploy that changes their unit, and
+    the first deploy after a reboot, let go of them for a moment; if another
+    account takes one then, the deploy stops and an alarm follows. A server
+    that never answered a deploy gets a key that nobody holds in place of its
+    watcher key, so its path stays shut and the deploy goes on.
 
 ## Approach
 
@@ -225,7 +249,11 @@ flowchart TD
   when the TPM is unavailable; a test covers both the TPM-bound creation and
   the unavailable-TPM failure. On a host marked without a TPM the role
   creates them with `--with-key=host`, and its README states that theft
-  of the whole Tang host exposes the keys.
+  of the whole Tang host exposes the keys. A deploy whose TPM setting differs
+  from the one the existing keys were made with stops right after the kill
+  switch and makes no key.
+- [ ] The deploy refuses an inventory that lists one host as more than one of
+  Tang host, server and probe, and names that host.
 - [ ] The firewall rules the role renders contain for each server one rule
   set that lets that server's WireGuard peer reach only its own Tang port,
   checked by the rendered nftables file.
@@ -254,6 +282,23 @@ flowchart TD
 - [ ] Each server gets a systemd unit from the role that announces a planned
   reboot before `reboot.target` and that requirement 003's tamper check uses
   to send its report and its transport config confirmation.
+- [ ] On a probe and on a server with WireGuard no user but root gets a
+  connection to the watcher, and no other machine gets one through them. On a
+  server with Tor no user but root and the Tor user reaches the Tor client.
+  On the Tang host no user but the Tor user connects to the ports behind the
+  onions, and any other try counts as a refused recovery request; nothing but
+  the tunnel reaches the watcher port. Real connections against the rendered
+  rules check this.
+- [ ] The ports of the watcher keep listening while it is stopped and while the
+  firewall loads new rules, and a watcher that ends at every start raises an
+  alarm; a booted system checks all three.
+- [ ] The deploy registers exactly one public key of the right form per
+  server and refuses anything else, also a key that is already in use for
+  something else. A server that sends no such key keeps its registered one;
+  the deploy goes on for all others and fails at the end, naming that server.
+- [ ] Idle connections of one sender keep no other sender from the watcher:
+  when all places are taken, the oldest connection of the sender with the most
+  places closes, and a message that has already arrived still gets its answer.
 
 ### Probe channel
 
@@ -267,7 +312,8 @@ flowchart TD
   the inventory before it opens a power-cut window; a mismatch opens no
   window and raises an alarm naming the probe and both values.
 - [ ] The per-probe watcher key and the site endpoint come from the
-  inventory, and a missing one fails the deploy naming the key.
+  inventory, and a missing one fails the deploy naming the key. A text that is
+  no WireGuard key stops the Tang host's deploy while its tunnel stays up.
 
 ### Window
 
@@ -292,10 +338,19 @@ flowchart TD
   unlocks and no unlock message exists.
 - [ ] A tamper report or a set lost flag closes that server's open window at
   once, without waiting for its minutes or its grace period.
-- [ ] Every opened window, served recovery request, refusal, tamper report
-  and failed-update report produces one alarm with server, reason and time.
+- [ ] Every opened window, served recovery request, refused message, tamper
+  report and failed-update report produces one alarm with server, reason and
+  time. A recovery request that the firewall refuses produces at most one per
+  server, way in and hour, with the address it came from, and the rules count
+  every one since they were last loaded. A peer that tries a port its tunnel
+  address has no use for is dropped without a count.
   A failed-update report of requirement 003 neither marks the server as
   lost nor closes its window; only a tamper report does.
+- [ ] A recovery request that Tang answers while the watcher restarts raises
+  its alarm once the watcher runs again, and the grace period starts at the
+  time of the answer.
+- [ ] A server that moved to another site and waits there opens no window
+  before its new probe has seen it running.
 
 ### Kill switch
 
@@ -303,9 +358,10 @@ flowchart TD
   peers, Tor client keys and watcher key and rotates the Tang keys of its
   instance by deleting the old ones, so the instance cannot recover the old
   binding: Tang keeps rotated keys for recovery unless they are gone. The
-  server's next boot falls back to the dropbear prompt. These removals run
-  before the credential step, so they also take effect when that deploy
-  then fails on an unavailable TPM.
+  server's next boot falls back to the dropbear prompt. The Tang keys and the
+  peers in the running tunnel go before the credential step, so both are gone
+  even when that deploy then fails on an unavailable TPM; the onion services
+  of the server close later in the same deploy.
 - [ ] A tamper report makes the watcher write the server's lost mark into
   the role-owned state file, and the next deploy with the inventory flag
   unset still applies the kill switch, checked by the unit test of the
@@ -313,8 +369,9 @@ flowchart TD
   write access to the inventory.
 - [ ] The role command that clears the lost mark deletes it from the state
   file and exits non-zero while the inventory flag of that server is still
-  set, leaving the mark in place; after a successful clear and a deploy with
-  the flag unset, the deploy exports new keys.
+  set or its old keys still exist, leaving the mark in place; after a
+  successful clear and a deploy with the flag unset, the deploy exports new
+  keys.
 - [ ] After the operator clears the flag, the next deploy exports a new
   advertisement and transport config, and `lim --type boot-update` with them
   replaces the binding as requirement 003 specifies: it binds and checks the

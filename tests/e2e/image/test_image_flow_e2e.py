@@ -37,10 +37,9 @@ def _flash_arch(world, target, folder):
 
 def _boot_update(world, target, home, flags):
     home.mkdir(exist_ok=True)
-    steps = [
-        Step("name of the device", target.removeprefix("/dev/")),
-        Step("luksOpen", answers.LUKS_PHRASE),
-    ]
+    name = target.removeprefix("/dev/")
+    typed = [] if "--check" in flags else [Step("Type the device name", name)]
+    steps = [Step("name of the device", name), *typed, Step("luksOpen", answers.LUKS_PHRASE)]
     return run_lim(
         world.lim_arguments(["--type", "boot-update", *flags]),
         main_path=MAIN_PATH,

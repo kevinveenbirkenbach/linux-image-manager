@@ -45,7 +45,7 @@ class TestEncryptionPath:
         self, distribution, wizard_can_encrypt, script, answers
     ):
         steps = script({"distribution": distribution})
-        answers("linux", "y", "y", "ext4", "y")
+        answers("sda", "linux", "y", "y", "ext4", "y")
         with pytest.raises(LimError, match=distribution) as refusal:
             setup.run_setup(NO_TANG)
         assert ("--type guided" in str(refusal.value)) is wizard_can_encrypt
@@ -58,7 +58,7 @@ class TestEncryptionPath:
         fake_runner.outputs["-s TYPE"] = "ext4"
         image = {"distribution": "arch", "raspberry_pi_version": "4"}
         steps = self._script_setup(image, tmp_path, monkeypatch)
-        answers("linux", "y", "N", "ext4", "N")
+        answers("sda", "linux", "y", "N", "ext4", "N")
         with pytest.raises(LimError, match="not LUKS"):
             setup.run_setup(NO_TANG)
         assert steps["configure"] == []
@@ -69,16 +69,29 @@ class TestEncryptionPath:
         fake_runner.outputs["-s TYPE"] = "crypto_LUKS"
         image = {"distribution": "arch", "raspberry_pi_version": "4"}
         steps = self._script_setup(image, tmp_path, monkeypatch)
-        answers("linux", "y", "N", "ext4", "N")
+        answers("sda", "linux", "y", "N", "ext4", "N")
         setup.run_setup(NO_TANG)
         assert [plan.encrypt_system for plan in steps["configure"]] == [True]
+
+    def test_a_disk_swapped_before_a_skipped_transfer_is_not_configured(
+        self, script, answers, fake_runner
+    ):
+        def swap_the_disk() -> str:
+            fake_runner.swapped.add("/dev/sda")
+            return "N"
+
+        steps = script({"distribution": "arch", "raspberry_pi_version": "4"})
+        answers("sda", "linux", "N", "ext4", swap_the_disk)
+        with pytest.raises(LimError, match="/dev/sda is no longer the disk you confirmed"):
+            setup.run_setup(NO_TANG)
+        assert steps["configure"] == []
 
     def test_encryption_with_a_configuration_path_is_configured(
         self, tmp_path, answers, monkeypatch
     ):
         image = {"distribution": "arch", "raspberry_pi_version": "4"}
         steps = self._script_setup(image, tmp_path, monkeypatch)
-        answers("linux", "y", "N", "ext4", "y")
+        answers("sda", "linux", "y", "N", "ext4", "y")
         setup.run_setup(NO_TANG)
         assert [plan.encrypt_system for plan in steps["configure"]] == [True]
 
@@ -86,7 +99,13 @@ class TestEncryptionPath:
         self, tmp_path, answers, monkeypatch
     ):
         steps = self._script_setup({"distribution": "torbox"}, tmp_path, monkeypatch)
-        answers("linux", "N", "ext4", "y")
+        answers("sda", "linux", "N", "ext4", "y")
         setup.run_setup(NO_TANG)
         assert len(steps["transfer"]) == 1
         assert steps["configure"] == []
+
+    def test_image_plans_the_erase(self, tmp_path, answers, planned, monkeypatch):
+        self._script_setup({"distribution": "torbox"}, tmp_path, monkeypatch)
+        answers("linux", "N", "ext4", "y")
+        setup.run_setup(NO_TANG)
+        assert planned == [(Device("sda"), setup.write_plan.ERASES_DEVICE)]

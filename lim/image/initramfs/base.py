@@ -71,13 +71,24 @@ class InitramfsBackend(ABC):
     def enable_tang_transport(self, _root: Path) -> None:
         return None
 
+    def disable_tang_transport(self, _root: Path) -> None:
+        return None
+
     def install_tang_transport(
         self, root: Path, transport_config: TransportConfig, config_path: Path
     ) -> None:
         with tempfile.TemporaryDirectory() as scratch:
             data = transport.data_placements(root, transport_config, config_path, Path(scratch))
+            transport.clear(root)
             self.install_files(root, (*self.tang_hook_files(root), *data))
         self.enable_tang_transport(root)
+
+    def remove_tang_transport(self, root: Path) -> None:
+        self.disable_tang_transport(root)
+        for _, target, _ in self.tang_hook_files(root):
+            fsutil.refuse_symlinks(root, target)
+            target.unlink(missing_ok=True)
+        transport.clear(root)
 
     @abstractmethod
     def initramfs_lister(self) -> str: ...
@@ -88,7 +99,7 @@ class InitramfsBackend(ABC):
     def shared_host_key_paths(self) -> tuple[str, ...]:
         return ()
 
-    def tor_boot_config_paths(self, _root: Path) -> tuple[str, ...]:
+    def boot_config_paths(self, _root: Path) -> tuple[str, ...]:
         return ()
 
     def tor_files_installed(self, root: Path) -> bool:

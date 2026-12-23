@@ -113,6 +113,25 @@ def test_wireguard_allowed_ips_of_the_interface_section_do_not_count(bind, wireg
         validate.validate(options, "boot-update")
 
 
+@pytest.mark.parametrize(
+    ("exact", "written"),
+    [
+        ("AllowedIPs", "allowedips"),
+        ("AllowedIPs", "ALLOWEDIPS"),
+        ("Address", "address"),
+        ("PrivateKey = AAAA", "PrivateKey = AAAA\ndns = 10.8.0.1"),
+        ("PrivateKey = AAAA", "PrivateKey = AAAA\n  postup = true"),
+    ],
+)
+def test_wireguard_key_the_initramfs_reads_by_another_spelling_is_refused(
+    bind, wireguard_config, exact, written
+):
+    text = wireguard_config["wireguard"]["config"]
+    wireguard_config["wireguard"]["config"] = text.replace(exact, written)
+    with pytest.raises(LimError, match="must be spelled"):
+        validate.validate(bind(wireguard_config), "boot-update")
+
+
 def test_tor_url_not_the_config_onion_is_refused(bind, tor_config):
     options = bind(tor_config, url="http://zzzzzzzzzzzzzzzz.onion:80")
     with pytest.raises(LimError, match=ONION):

@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 from pathlib import Path
 
-from lim.core import runner, ui
+from lim.core import runner, system, ui
 from lim.core.errors import LimError
 from lim.image import session as image_session
 from lim.image.security.tang import clevis
@@ -38,26 +38,40 @@ def unbind(root: Path, device: str, found: list[clevis.Binding]) -> None:
         image_session.chroot_run(root, clevis.unbind_argv(device, binding.slot))
 
 
+def _new(device: str, before: list[clevis.Binding]) -> list[clevis.Binding]:
+    known = {binding.slot for binding in before}
+    return [binding for binding in read_bindings(device) if binding.slot not in known]
+
+
 @dataclass(frozen=True)
 class Pending:
     root: Path
     device: str
-    added: list[clevis.Binding]
+    before: list[clevis.Binding]
     stale: list[clevis.Binding]
 
     def commit(self) -> None:
         unbind(self.root, self.device, self.stale)
 
     def abort(self) -> None:
-        unbind(self.root, self.device, self.added)
+        unbind(self.root, self.device, _new(self.device, self.before))
+
+
+def _added(device: str, before: list[clevis.Binding]) -> list[clevis.Binding]:
+    try:
+        return _new(device, before)
+    except LimError as exc:
+        raise LimError(
+            f"{exc} clevis luks bind had already added a keyslot on {device}, unchecked; if "
+            f"clevis luks list -d {device} still shows it, remove it with "
+            f"clevis luks unbind -d {device} -s <slot>."
+        ) from exc
 
 
 def _verify(
-    root: Path, device: str, before: list[clevis.Binding], wanted: BindRequest
+    root: Path, device: str, new: list[clevis.Binding], wanted: BindRequest
 ) -> clevis.Binding:
-    known = {binding.slot for binding in before}
     listed = clevis.parse_list(image_session.chroot_output(root, clevis.list_argv(device)))
-    new = [binding for binding in read_bindings(device) if binding.slot not in known]
     if (
         len(new) != 1
         or not clevis.listed_matches(listed, new[0].slot, wanted.urls())
@@ -70,13 +84,26 @@ def _verify(
     return new[0]
 
 
+@system.unstoppable()
+def _remove_unchecked(
+    root: Path, device: str, new: list[clevis.Binding], failure: LimError
+) -> None:
+    try:
+        unbind(root, device, new)
+    except LimError as exc:
+        raise LimError(
+            f"{failure} Removing the unchecked new keyslot(s) {clevis.slot_names(new)} failed "
+            f"too ({exc}); remove each with clevis luks unbind -d {device} -s <slot>."
+        ) from failure
+
+
 def preflight(device: str, wanted: BindRequest) -> None:
     found = clevis.server_bindings(read_bindings(device), wanted.urls())
     if len(found) > 1:
         clevis.resolve_duplicates(found, wanted.adv_keys(), wanted.urls())
 
 
-def add(root: Path, device: str, wanted: BindRequest) -> tuple[int, Pending]:
+def add(root: Path, device: str, wanted: BindRequest, staged: list[Pending]) -> int:
     before = read_bindings(device)
     found = clevis.server_bindings(before, wanted.urls())
     if len(found) > 1:
@@ -84,24 +111,32 @@ def add(root: Path, device: str, wanted: BindRequest) -> tuple[int, Pending]:
         ui.warning(
             f"Keeping Clevis keyslot {keep.slot}; removing duplicate(s) {clevis.slot_names(extra)}."
         )
-        return keep.slot, Pending(root, device, [], extra)
+        staged.append(Pending(root, device, before, extra))
+        return keep.slot
     if found and clevis.carries(found[0], wanted.adv_keys(), wanted.urls()):
         ui.info(f"Clevis keyslot {found[0].slot} already carries this Tang binding.")
-        return found[0].slot, Pending(root, device, [], [])
+        return found[0].slot
+    staged.append(Pending(root, device, before, found))
     image_session.chroot_run(
         root,
         clevis.bind_argv(device, wanted.config()),
         error_msg=f"clevis luks bind failed on {device}; the old binding stays in place.",
     )
-    new = _verify(root, device, before, wanted)
-    return new.slot, Pending(root, device, [new], found)
+    new = _added(device, before)
+    try:
+        checked = _verify(root, device, new, wanted)
+    except LimError as exc:
+        _remove_unchecked(root, device, new, exc)
+        raise
+    return checked.slot
 
 
 def removal(root: Path, device: str) -> Pending:
-    found = [binding for binding in read_bindings(device) if binding.urls]
+    before = read_bindings(device)
+    found = [binding for binding in before if binding.urls]
     if not found:
         ui.info(f"{device} has no Clevis keyslot bound to a Tang server.")
-    return Pending(root, device, [], found)
+    return Pending(root, device, before, found)
 
 
 def report_duplicates(device: str) -> bool:

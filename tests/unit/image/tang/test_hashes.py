@@ -1,13 +1,18 @@
-import hashlib
+import os
+from pathlib import Path
 
 import pytest
 
 from lim.core.errors import LimError
 from lim.image.security.tang import hashes
+from tests.unit.image.tang.tamper.conftest import break_reading, sha
 
-
-def sha(data):
-    return hashlib.sha256(data).hexdigest()
+EXPECTED = {
+    "cmdline.txt": sha(b"root=/dev/mapper/root\n"),
+    "config.txt": sha(b"arm_64bit=1\n"),
+    "kernel8.img": sha(b"kernel"),
+    "loader/loader.conf": sha(b"timeout 3\n"),
+}
 
 
 @pytest.fixture
@@ -28,12 +33,7 @@ def boot(tmp_path):
 def test_every_file_is_hashed_with_sorted_relative_paths(boot):
     result = hashes.hash_boot_dir(boot)
     assert list(result) == sorted(result)
-    assert result == {
-        "cmdline.txt": sha(b"root=/dev/mapper/root\n"),
-        "config.txt": sha(b"arm_64bit=1\n"),
-        "kernel8.img": sha(b"kernel"),
-        "loader/loader.conf": sha(b"timeout 3\n"),
-    }
+    assert result == EXPECTED
 
 
 def test_every_exclusion_names_its_reason():
@@ -71,6 +71,16 @@ def test_grubenv_and_random_seed_changes_leave_the_map_equal(boot):
     assert hashes.compare(before, hashes.hash_boot_dir(boot)).empty()
 
 
+def test_the_ssh_marker_may_vanish_but_not_appear_or_change(boot):
+    without = hashes.hash_boot_dir(boot)
+    (boot / "ssh").write_bytes(b"")
+    marked = hashes.hash_boot_dir(boot)
+    assert hashes.compare(marked, without).empty()
+    assert hashes.compare(without, marked).added == ("ssh",)
+    (boot / "ssh").write_bytes(b"other")
+    assert hashes.compare(marked, hashes.hash_boot_dir(boot)).changed == ("ssh",)
+
+
 def test_exclusion_matches_whole_path_components_only():
     assert hashes.is_excluded("grub/grubenv")
     assert hashes.is_excluded("EFI/loader/random-seed")
@@ -79,25 +89,69 @@ def test_exclusion_matches_whole_path_components_only():
     assert not hashes.is_excluded("loader/random-seed.bak")
 
 
-def test_symlink_in_the_boot_dir_is_refused(boot):
-    (boot / "link").symlink_to(boot / "kernel8.img")
-    with pytest.raises(LimError, match="symbolic link"):
-        hashes.hash_boot_dir(boot)
+def _link_to_a_file(path):
+    path.symlink_to(path.parent / "kernel8.img")
 
 
-def test_symlinked_directory_in_the_boot_dir_is_refused(boot, tmp_path):
-    outside = tmp_path / "outside"
-    outside.mkdir()
-    (outside / "stage2.bin").write_bytes(b"x")
-    (boot / "linked").symlink_to(outside, target_is_directory=True)
-    with pytest.raises(LimError, match="symbolic link"):
-        hashes.hash_boot_dir(boot)
+def _link_to_a_directory(path):
+    path.symlink_to(path.parent / "loader", target_is_directory=True)
 
 
-def test_file_name_with_a_newline_is_refused(boot):
-    (boot / "bad\nname").write_bytes(b"x")
-    with pytest.raises(LimError, match="newline"):
-        hashes.hash_boot_dir(boot)
+@pytest.mark.parametrize("place", [_link_to_a_file, _link_to_a_directory, os.mkfifo])
+def test_an_entry_that_is_no_regular_file_counts_as_added_and_is_never_stored(
+    boot, tmp_path, place
+):
+    before = hashes.hash_boot_dir(boot)
+    place(boot / "odd")
+    found = hashes.hash_boot_dir(boot)
+    assert hashes.compare(before, found) == hashes.Difference((), ("odd",), ())
+    with pytest.raises(LimError, match="Refusing to accept odd "):
+        hashes.write(tmp_path / "store", found)
+    assert not (tmp_path / "store").exists()
+
+
+@pytest.mark.parametrize(
+    ("broken", "expected"),
+    [
+        ("kernel8.img", hashes.Difference(("kernel8.img",), (), ())),
+        ("loader", hashes.Difference((), ("loader",), ("loader/loader.conf",))),
+    ],
+)
+def test_a_read_error_counts_as_a_difference(boot, monkeypatch, broken, expected):
+    before = hashes.hash_boot_dir(boot)
+    break_reading(monkeypatch, broken)
+    assert hashes.compare(before, hashes.hash_boot_dir(boot)) == expected
+
+
+def test_everything_beyond_the_byte_limit_counts_as_changed(boot, monkeypatch):
+    before = hashes.hash_boot_dir(boot)
+    monkeypatch.setattr(hashes, "MAX_BYTES", len(b"root=/dev/mapper/root\n"))
+    difference = hashes.compare(before, hashes.hash_boot_dir(boot))
+    assert difference.changed == ("config.txt", "kernel8.img", "loader/loader.conf")
+
+
+@pytest.mark.parametrize("twin", ["KERNEL8.IMG", "Loader"])
+def test_a_folder_that_lists_a_name_twice_counts_as_added(boot, twin):
+    (boot / twin).mkdir()
+    difference = hashes.compare(EXPECTED, hashes.hash_boot_dir(boot))
+    assert difference == hashes.Difference((), (".",), ())
+
+
+def test_a_large_cmdline_is_never_read_into_memory(boot, monkeypatch):
+    monkeypatch.setattr(hashes, "CHUNK_BYTES", 8)
+    monkeypatch.setattr(Path, "read_bytes", lambda _path: pytest.fail("read at once"))
+    assert hashes.hash_boot_dir(boot) == EXPECTED
+
+
+def test_odd_file_names_are_kept_apart_printed_safely_and_stored(boot, tmp_path):
+    names = ["bad\nname", "bad\\nname", "Icon\r", "\x1b[2Kname", "\u2028", "\udcff"]
+    for name in names:
+        (boot / name).write_bytes(name.encode(errors="surrogateescape"))
+    before = hashes.hash_boot_dir(boot)
+    assert len(before) == len(names) + len(EXPECTED)
+    assert all(name.isprintable() for name in before)
+    hashes.write(tmp_path / "store", before)
+    assert hashes.read(tmp_path / "store") == before
 
 
 def test_written_file_is_sha256sum_compatible(boot, tmp_path):
