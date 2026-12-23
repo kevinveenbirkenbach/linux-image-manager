@@ -1,4 +1,5 @@
 import contextlib
+import os
 import socket
 import threading
 from collections.abc import Callable, Iterator
@@ -110,17 +111,6 @@ class Clock:
         self.now += seconds
 
 
-class InlineThread:
-    def __init__(self, target, args, daemon):
-        self._run = lambda: target(*args)
-
-    def start(self):
-        self._run()
-
-    def is_alive(self):
-        return False
-
-
 @pytest.fixture
 def clock(monkeypatch):
     clock = Clock()
@@ -153,12 +143,15 @@ class TestFirstDelivery:
         started, deliveries = clock.now, []
         spec = _spec(work_dir=tmp_path, tor_control=tmp_path / "control")
 
-        def deliver(_spec, _timeout):
-            deliveries.append(clock.now - started)
-            spec.serial_log.write_text(config.BOOT_OK_MARKER)
+        class Delivered:
+            def __init__(self, _spec, _timeout):
+                deliveries.append(clock.now - started)
+                spec.serial_log.write_text(config.BOOT_OK_MARKER)
 
-        monkeypatch.setattr(unlock.threading, "Thread", InlineThread)
-        monkeypatch.setattr(unlock, "_deliver_holding_session_open", deliver)
+            def stop(self):
+                pass
+
+        monkeypatch.setattr(unlock, "Delivery", Delivered)
         monkeypatch.setattr(unlock, "_require_qemu_running", lambda *_args: None)
         monkeypatch.setattr(endpoint, "answers", lambda _s: clock.now - started >= answers_after)
         asked = []
@@ -172,3 +165,13 @@ class TestFirstDelivery:
 
     def test_starts_at_the_latest_moment_without_an_answer(self, monkeypatch, clock, tmp_path):
         assert self._delivered_after(monkeypatch, clock, tmp_path, 10**6) == 100
+
+
+def test_a_delivery_ends_with_its_boot(monkeypatch, tmp_path):
+    spec, session = _spec(work_dir=tmp_path), tmp_path / "session"
+    script = f"echo $$ >{session}; echo {config.BOOT_OK_MARKER} >{spec.serial_log}; exec sleep 60"
+    monkeypatch.setattr(config, "ssh_argv", lambda _spec: ["sh", "-c", script])
+    monkeypatch.setattr(unlock, "_require_qemu_running", lambda *_args: None)
+    unlock._await_boot_ok(spec, None, BootBudget(30, 0, 30, None))
+    with pytest.raises(ProcessLookupError):
+        os.kill(int(session.read_text()), 0)

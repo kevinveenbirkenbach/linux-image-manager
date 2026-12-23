@@ -5,6 +5,7 @@ from pathlib import Path
 from tests.e2e.dialog import Step
 from tests.e2e.fixtures import account
 from tests.e2e.qemu import timing
+from tests.e2e.qemu.boot import delivery
 from tests.e2e.qemu.boot import unlock as boot_unlock
 from tests.e2e.qemu.boot import update as boot_update
 from tests.e2e.qemu.config import QemuSpec
@@ -62,11 +63,11 @@ def bind(spec: QemuSpec, binding: Binding) -> QemuSpec:
 
 
 def _fresh_boot(spec: QemuSpec) -> None:
-    boot_unlock.ssh_log_path(spec).unlink(missing_ok=True)
+    delivery.ssh_log_path(spec).unlink(missing_ok=True)
 
 
 def delivered(spec: QemuSpec) -> bool:
-    return boot_unlock.ssh_log_path(spec).is_file()
+    return delivery.ssh_log_path(spec).is_file()
 
 
 def boot_by_tang(spec: QemuSpec, transport: str) -> None:

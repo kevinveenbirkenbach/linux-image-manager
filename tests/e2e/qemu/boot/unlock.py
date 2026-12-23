@@ -1,18 +1,17 @@
 import contextlib
 import subprocess
-import threading
 import time
 from collections.abc import Iterator
 from pathlib import Path
 
 from tests.e2e.qemu import config
 from tests.e2e.qemu.boot import endpoint
+from tests.e2e.qemu.boot.delivery import Delivery, ssh_log_path
 from tests.e2e.qemu.config import QemuSpec
 from tests.e2e.qemu.timing import BootBudget
 
 DELIVERY_INTERVAL = 8
 _POLL_INTERVAL = 2
-_PROMPT_WAIT = 4
 _SERIAL_TAIL_LINES = 15
 _SERIAL_TAIL_LINES_ON_TIMEOUT = 45
 _QEMU_STDERR_TAIL_LINES = 10
@@ -54,10 +53,6 @@ def _qemu_stderr_tail(spec: QemuSpec) -> str:
     return "\nqemu stderr:\n  " + "\n  ".join(tail)
 
 
-def ssh_log_path(spec: QemuSpec) -> Path:
-    return spec.work_dir / "ssh-delivery.log"
-
-
 def _ssh_log_tail(spec: QemuSpec) -> str:
     path = ssh_log_path(spec)
     if not path.is_file() or not path.read_text(errors="replace").strip():
@@ -76,35 +71,6 @@ def _client_tor_tail(spec: QemuSpec) -> str:
         if any(k in line.lower() for k in ("desc", "rend", "intro", "hs_", "onion"))
     ][-_CLIENT_TOR_TAIL_LINES:]
     return "\nclient tor HS log:\n  " + "\n  ".join(lines_out)
-
-
-def _deliver_holding_session_open(spec: QemuSpec, attempt_timeout: int) -> None:
-    log_file = ssh_log_path(spec).open("a")
-    log_file.write("--- delivery attempt ---\n")
-    log_file.flush()
-    proc = subprocess.Popen(
-        config.ssh_argv(spec),
-        stdin=subprocess.PIPE,
-        stdout=log_file,
-        stderr=log_file,
-        text=True,
-    )
-    try:
-        time.sleep(_PROMPT_WAIT)
-        if proc.poll() is None and proc.stdin is not None:
-            try:
-                proc.stdin.write(spec.passphrase + "\n")
-                proc.stdin.flush()
-            except OSError:
-                pass
-        proc.wait(timeout=attempt_timeout)
-    except subprocess.TimeoutExpired:
-        proc.kill()
-    finally:
-        if proc.stdin is not None:
-            with contextlib.suppress(OSError):
-                proc.stdin.close()
-        log_file.close()
 
 
 def _unlock_target(spec: QemuSpec) -> str:
@@ -133,21 +99,16 @@ def _require_qemu_running(spec: QemuSpec, qemu: subprocess.Popen) -> None:
 def _schedule_delivery(
     spec: QemuSpec,
     budget: BootBudget,
-    delivery: threading.Thread | None,
+    delivery: Delivery | None,
     next_delivery: float,
-) -> tuple[threading.Thread | None, float]:
+) -> tuple[Delivery | None, float]:
     idle = delivery is None or not delivery.is_alive()
     if not idle or time.monotonic() < next_delivery:
         return delivery, next_delivery
     if spec.tor_control is not None:
         endpoint.forget_failed_lookups(spec.tor_control)
     print("\n[harness] delivering passphrase (holding session open) ...", flush=True)
-    delivery = threading.Thread(
-        target=_deliver_holding_session_open,
-        args=(spec, budget.ssh_attempt_timeout),
-        daemon=True,
-    )
-    delivery.start()
+    delivery = Delivery(spec, budget.ssh_attempt_timeout)
     return delivery, time.monotonic() + DELIVERY_INTERVAL
 
 
@@ -162,24 +123,30 @@ def _await_boot_ok(spec: QemuSpec, qemu: subprocess.Popen, budget: BootBudget) -
         flush=True,
     )
     probe = endpoint.Probe(spec, budget.probe_interval, started)
-    delivery: threading.Thread | None = None
-    while time.monotonic() < deadline:
-        offset = _stream_new_serial(spec, offset)
-        if _serial_contains(spec, config.BOOT_OK_MARKER):
-            print("\n[harness] boot-ok marker seen: LUKS root unlocked and booted.")
-            return
-        _require_qemu_running(spec, qemu)
-        if delivery is None and probe.answered():
-            next_delivery = time.monotonic()
-            print(f"\n[harness] the unlock endpoint answers after {next_delivery - started:.0f}s")
-        delivery, next_delivery = _schedule_delivery(spec, budget, delivery, next_delivery)
-        time.sleep(_POLL_INTERVAL)
-    raise RuntimeError(
-        f"Boot-ok marker never appeared within {budget.unlock_timeout}s "
-        f"(accel={spec.accel}).\n"
-        f"{_serial_tail(spec, _SERIAL_TAIL_LINES_ON_TIMEOUT)}{_qemu_stderr_tail(spec)}"
-        f"{_ssh_log_tail(spec)}{_client_tor_tail(spec)}"
-    )
+    delivery: Delivery | None = None
+    try:
+        while time.monotonic() < deadline:
+            offset = _stream_new_serial(spec, offset)
+            if _serial_contains(spec, config.BOOT_OK_MARKER):
+                print("\n[harness] boot-ok marker seen: LUKS root unlocked and booted.")
+                return
+            _require_qemu_running(spec, qemu)
+            if delivery is None and probe.answered():
+                next_delivery = time.monotonic()
+                print(
+                    f"\n[harness] the unlock endpoint answers after {next_delivery - started:.0f}s"
+                )
+            delivery, next_delivery = _schedule_delivery(spec, budget, delivery, next_delivery)
+            time.sleep(_POLL_INTERVAL)
+        raise RuntimeError(
+            f"Boot-ok marker never appeared within {budget.unlock_timeout}s "
+            f"(accel={spec.accel}).\n"
+            f"{_serial_tail(spec, _SERIAL_TAIL_LINES_ON_TIMEOUT)}{_qemu_stderr_tail(spec)}"
+            f"{_ssh_log_tail(spec)}{_client_tor_tail(spec)}"
+        )
+    finally:
+        if delivery is not None:
+            delivery.stop()
 
 
 @contextlib.contextmanager
