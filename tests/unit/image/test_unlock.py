@@ -129,17 +129,36 @@ def test_records_whose_names_extend_each_other_keep_every_pin(tmp_path):
     assert _pinned(tmp_path) == _pins("pi", "pi-system")
 
 
-@pytest.mark.parametrize("earlier", [["PI"], ["PI", "pi"]])
-@pytest.mark.parametrize(("retired", "trusted"), [(True, ["pi"]), (False, ["PI", "pi"])])
+def _saved_by_an_older_lim(home, names):
+    for name in names:
+        unlock.save_record(home, os.getuid(), os.getgid(), name, {"luks_uuid": name})
+        _store_and_pin(home, name)
+
+
+@pytest.mark.parametrize(
+    ("earlier", "retired", "trusted"),
+    [
+        (["PI"], True, ["pi"]),
+        (["PI", "pi"], True, ["pi"]),
+        (["PI", "pi"], False, ["PI", "pi"]),
+    ],
+)
 def test_a_saved_record_ends_the_trust_in_a_retired_device_of_its_name(
     tmp_path, earlier, retired, trusted
 ):
-    for name in earlier:
-        _store_and_pin(tmp_path, name)
+    _saved_by_an_older_lim(tmp_path, earlier)
     if retired:
         (unlock.records_dir(tmp_path) / "PI.json").unlink()
     _store_and_pin(tmp_path, "pi")
     assert _pinned(tmp_path) == _pins(*trusted)
+
+
+def test_an_update_never_saves_the_twin_that_another_run_was_faster_with(tmp_path):
+    _store_and_pin(tmp_path, "PI")
+    with pytest.raises(LimError, match="only in case"):
+        _store_and_pin(tmp_path, "pi")
+    assert _pinned(tmp_path) == _pins("PI")
+    assert [path.stem for path in unlock.records_dir(tmp_path).iterdir()] == ["PI"]
 
 
 @pytest.mark.parametrize(
@@ -147,8 +166,7 @@ def test_a_saved_record_ends_the_trust_in_a_retired_device_of_its_name(
     [(["PI"], {"PI": "PI.lan"}), (["PI", "pi"], {"PI": "PI.lan", "pi": "new.lan"})],
 )
 def test_a_build_replaces_only_the_record_of_exactly_its_name(tmp_path, earlier, targets):
-    for name in earlier:
-        _store_and_pin(tmp_path, name)
+    _saved_by_an_older_lim(tmp_path, earlier)
     built = {"hostname": "pi", "target": "new.lan", "key": "", "luks_uuid": "new"}
     keys = unlock.PinKeys([], [])
     saved = unlock.save_and_pin(_owner(tmp_path), built, keys, tmp_path, replace=True)

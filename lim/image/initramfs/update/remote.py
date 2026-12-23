@@ -24,13 +24,9 @@ from lim.image.initramfs.update.remote_target import Connection, ssh_argv
 SSH_FAILED = 255
 COMMAND_NOT_FOUND = 127
 CHUNK_SIZE = 4096
-RUN_AGAIN = (
-    "Run the same command again before that system reboots; if ssh then refuses a new host key, "
-    "run it without --remote and with the disk plugged in here."
-)
 LOST_UPDATE = (
     "If the connection broke during the update, lim on that system restores its backup unless "
-    f"the update was already complete. {RUN_AGAIN}"
+    f"the update was already complete. {register.RUN_AGAIN}"
 )
 TEMP_DIR = re.compile(r"/[A-Za-z0-9._/-]+")
 MAIN_SCRIPT = config.REPOSITORY_PATH / "main.py"
@@ -141,7 +137,8 @@ def _update_outcome(
         if code == 0:
             raise LimError(
                 f"The boot update on {connection.address} is complete, but no result arrived that "
-                f"lim can trust, so nothing is recorded or pinned here. {exc} {RUN_AGAIN}"
+                "lim can trust, so nothing is recorded or pinned here. "
+                f"{exc} {register.RUN_AGAIN}"
             ) from exc
         if code == SSH_FAILED:
             raise _ssh_failure(connection, LOST_UPDATE) from None
@@ -152,7 +149,7 @@ def _update_outcome(
             "say why and, once the update had written, whether its backup is restored there. No "
             "reboot is offered."
         ) from None
-    register.register_or_fail(options, (connection.name, record), result)
+    register.register_or_fail(options, (connection.name, record), result, connection.pins)
     if code != 0:
         raise LimError(
             f"ssh ended with exit {code}, but the boot update on {connection.address} is "

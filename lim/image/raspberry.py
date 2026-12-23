@@ -166,9 +166,9 @@ def configure_raspberry_image(
     else:
         ui.info("Skipped.")
 
-    if plan.encrypt_system:
-        configure_encryption(plan, session, target_authorized_keys, tang)
-
     ui.info("Running system specific procedures...")
     if plan.distribution == "retropie":
         _run_retropie_procedures(session, public_key_path)
+
+    if plan.encrypt_system:
+        configure_encryption(plan, session, target_authorized_keys, tang)

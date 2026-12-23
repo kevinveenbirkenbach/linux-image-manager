@@ -16,10 +16,12 @@ from tests.unit.image.initramfs.remote.fakes import (
     read_record,
     remote_mode,
     result_data,
+    saved_record,
 )
 
 MODE = remote_mode("pi", KEPT_ONION, "op")
 KEY = "answer key of this run"
+NEWER_KEY = "ssh-ed25519 AAAAnewer"
 FRESH = result_data(FRESH_ONION)
 EVIL = result_data("evil" * 14 + ".onion")
 FOREIGN = printed_answer("key of somebody else", EVIL)
@@ -89,6 +91,25 @@ class TestUpdate:
         fake_ssh.run_result = (0, f"{FOREIGN}\r\n")
         with pytest.raises(LimError, match="Run the same command again before that system reboots"):
             remote.update_remote(make_options(), MODE)
+
+    @pytest.mark.parametrize("newer", ["target", "pins"])
+    def test_an_older_answer_never_replaces_what_another_run_saved(
+        self, remote_home, fake_ssh, monkeypatch, newer
+    ):
+        def overtaken(argv):
+            if newer == "target":
+                saved_record(remote_home, "pi", {**read_record(remote_home), "target": FRESH_ONION})
+            else:
+                with hostkeys.known_hosts_path(remote_home).open("a") as known_hosts:
+                    known_hosts.write(f"{hostkeys.host_key_alias('pi')} {NEWER_KEY}\n")
+            saved.append((read_record(remote_home), _ssh_files(remote_home)))
+            return fake_ssh.stream(argv)
+
+        saved = []
+        monkeypatch.setattr(remote, "stream", overtaken)
+        with pytest.raises(LimError, match=r"another run changed them.*without --remote"):
+            remote.update_remote(make_options(rotate_host_keys=True), MODE)
+        assert saved == [(read_record(remote_home), _ssh_files(remote_home))]
 
     @pytest.mark.parametrize("forged", FORGED_RESULTS)
     def test_forged_result_is_refused_before_any_ssh_file_changes(

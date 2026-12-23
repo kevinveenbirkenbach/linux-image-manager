@@ -167,6 +167,43 @@ class TestFirstDelivery:
         assert self._delivered_after(monkeypatch, clock, tmp_path, 10**6) == 100
 
 
+class TestRetiredAddress:
+    BUDGET = BootBudget(
+        unlock_timeout=300, initial_delivery_delay=100, ssh_attempt_timeout=1, probe_interval=11
+    )
+
+    def _unlock(self, monkeypatch, tmp_path, clock, answers_after):
+        started, unlocked = clock.now, []
+        spec = _spec(work_dir=tmp_path, onion_address="new.onion")
+        monkeypatch.setattr(unlock, "_started", lambda _spec, _budget: contextlib.nullcontext())
+        monkeypatch.setattr(unlock, "_require_qemu_running", lambda *_args: None)
+        monkeypatch.setattr(unlock, "_await_boot_ok", lambda *_args: unlocked.append(clock.now))
+        monkeypatch.setattr(
+            endpoint,
+            "answers",
+            lambda asked: clock.now - started >= answers_after[asked.onion_address],
+        )
+        unlock.unlock_without(spec, self.BUDGET, "old.onion")
+        return unlocked
+
+    def test_a_silent_old_address_beside_an_answering_new_one_unlocks(
+        self, monkeypatch, tmp_path, clock
+    ):
+        answers_after = {"new.onion": 30, "old.onion": 10**6}
+        assert len(self._unlock(monkeypatch, tmp_path, clock, answers_after)) == 1
+
+    @pytest.mark.parametrize("delay", [0, 45])
+    def test_an_old_address_that_still_answers_fails(self, monkeypatch, tmp_path, clock, delay):
+        answers_after = {"new.onion": 30, "old.onion": 30 + delay}
+        with pytest.raises(RuntimeError, match=r"still answers at old\.onion"):
+            self._unlock(monkeypatch, tmp_path, clock, answers_after)
+
+    def test_a_guest_without_a_network_proves_nothing(self, monkeypatch, tmp_path, clock):
+        answers_after = {"new.onion": 10**6, "old.onion": 10**6}
+        with pytest.raises(RuntimeError, match=r"never answered at new\.onion"):
+            self._unlock(monkeypatch, tmp_path, clock, answers_after)
+
+
 def test_a_delivery_ends_with_its_boot(monkeypatch, tmp_path):
     spec, session = _spec(work_dir=tmp_path), tmp_path / "session"
     script = f"echo $$ >{session}; echo {config.BOOT_OK_MARKER} >{spec.serial_log}; exec sleep 60"

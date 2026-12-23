@@ -38,7 +38,8 @@ def pin_system(op: Operator, name: str, image_root: Path) -> None:
 
 
 def connection(op: Operator, name: str, address: str, user: str) -> Connection:
-    return Connection(name, address, user, hostkeys.known_hosts_path(op.home))
+    known_hosts = hostkeys.known_hosts_path(op.home)
+    return Connection(name, address, user, known_hosts, hostkeys.pins(known_hosts, name))
 
 
 def login_options(identity: Path) -> list[str]:

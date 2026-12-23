@@ -340,10 +340,11 @@ flowchart TD
   once, without waiting for its minutes or its grace period.
 - [ ] Every opened window, served recovery request, refused message, tamper
   report and failed-update report produces one alarm with server, reason and
-  time. A recovery request that the firewall refuses produces at most one per
-  server, way in and hour, with the address it came from, and the rules count
-  every one since they were last loaded. A peer that tries a port its tunnel
-  address has no use for is dropped without a count.
+  time. Of the recovery requests that the firewall refuses, the first one per
+  server, way in and hour produces an alarm with the address it came from and
+  the others in that hour none, and the rules count every one since they were
+  last loaded. A peer that tries a port its tunnel address has no use for is
+  dropped without a count.
   A failed-update report of requirement 003 neither marks the server as
   lost nor closes its window; only a tamper report does.
 - [ ] A recovery request that Tang answers while the watcher restarts raises

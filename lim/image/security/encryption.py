@@ -3,6 +3,7 @@ from pathlib import Path
 from lim import packages
 from lim.core import fsutil, ui
 from lim.image.initramfs import get_backend
+from lim.image.initramfs.update import guard
 from lim.image.plan import ImagePlan
 from lim.image.security import package_hooks
 from lim.image.security.tang import flow as tang_flow
@@ -65,6 +66,9 @@ def configure_encryption(
         with packages.deferred_initramfs_builds(root):
             tang_flow.bind(backend, tang_flow.target(session), tang)
     backend.create_initramfs(root)
+    guard.require_unlock_entries(
+        backend, root, Path(session.boot_bind_target()), tor=plan.tor_unlock
+    )
     backend.configure_bootloader(plan, session, root)
     if tang.binds():
         package_hooks.baseline(root, session.boot_mount_path)

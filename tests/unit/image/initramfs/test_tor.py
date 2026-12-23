@@ -196,6 +196,7 @@ class TestBootPartitionMount:
             monkeypatch.setattr(backend, step, lambda *_args: None)
         monkeypatch.setattr(backend, "install_tor_unlock", lambda *_args: "x.onion")
         monkeypatch.setattr(encryption, "get_backend", lambda _distribution: backend)
+        monkeypatch.setattr(encryption.guard, "require_unlock_entries", lambda *_args, **_tor: None)
         encryption.configure_encryption(plan, session, tmp_path / "authorized_keys", NO_TANG)
         return (root / "etc/fstab").read_text().splitlines()
 

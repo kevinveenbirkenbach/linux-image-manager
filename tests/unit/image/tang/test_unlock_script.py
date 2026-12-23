@@ -142,9 +142,13 @@ def proxy():
                 connections.append(listener.accept()[0])
                 connections[-1].close()
 
-    threading.Thread(target=accept, daemon=True).start()
+    waiting = threading.Thread(target=accept, daemon=True)
+    waiting.start()
     yield listener.getsockname()[1], connections
+    listener.shutdown(socket.SHUT_RDWR)
+    waiting.join(timeout=5)
     listener.close()
+    assert not waiting.is_alive()
 
 
 def test_the_relay_is_asked_on_the_lan_and_tang_through_the_proxy(

@@ -149,8 +149,15 @@ def save_and_pin(
 
 
 def store_and_pin(entry: pwd.struct_passwd, name: str, record: dict, keys: PinKeys) -> None:
+    directory = records_dir(Path(entry.pw_dir))
     with hostkeys.trust_lock(entry):
-        disk_record(records_dir(Path(entry.pw_dir)) / f"{name}.json", record["luks_uuid"])
+        saved = saved_as(directory, name)
+        if saved not in (None, name):
+            raise LimError(
+                f"{directory / saved}.json differs from {name} only in case, and ssh would trust "
+                "the host keys of both; give this device its own hostname."
+            )
+        disk_record(directory / f"{name}.json", record["luks_uuid"])
         _save(entry, name, record)
         _pin(entry, name, record, keys.initramfs)
         pin_system(entry, name, keys.system)

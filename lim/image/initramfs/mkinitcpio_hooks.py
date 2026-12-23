@@ -35,12 +35,13 @@ def hook_names(array: re.Match[str], path: Path) -> list[str]:
         raise LimError(f"Cannot parse the active HOOKS array in {path}: {exc}") from exc
 
 
-def active_hook(hooks: str, name: str) -> re.Match[str] | None:
-    token = re.compile(rf"(?<!\S)([\"']?){re.escape(name)}\1(?!\S)")
-    for match in token.finditer(hooks):
-        if "#" not in hooks[hooks.rfind("\n", 0, match.start()) + 1 : match.start()]:
-            return match
-    return None
+def active_hooks(hooks: str, name: str) -> list[re.Match[str]]:
+    token = re.compile(rf"(?<!\S)([\"']?){re.escape(name)}\1(?=(?:\\\n)*(?:\s|\Z))")
+    return [
+        match
+        for match in token.finditer(hooks)
+        if "#" not in hooks[hooks.rfind("\n", 0, match.start()) + 1 : match.start()]
+    ]
 
 
 def insert_hook(root: Path, name: str, anchors: tuple[str, ...]) -> None:
@@ -50,11 +51,11 @@ def insert_hook(root: Path, name: str, anchors: tuple[str, ...]) -> None:
     path, array = found
     if name in hook_names(array, path):
         return
-    matches = [active_hook(array.group(1), anchor) for anchor in anchors]
-    if matches[0] is None:
+    matches = [active_hooks(array.group(1), anchor) for anchor in anchors]
+    if not matches[0]:
         raise LimError(f"The active HOOKS array in {path} has no {anchors[0]} hook.")
     ui.info(f"Adding the {name} hook to {path}...")
-    position = array.start(1) + min(match.start() for match in matches if match is not None)
+    position = array.start(1) + min(match.start() for found in matches for match in found)
     path.write_text(f"{array.string[:position]}{name} {array.string[position:]}")
 
 
@@ -63,12 +64,15 @@ def remove_hook(root: Path, name: str) -> None:
     if found is None:
         return
     path, array = found
-    match = active_hook(array.group(1), name)
-    if match is None:
+    matches = active_hooks(array.group(1), name)
+    if not matches:
         return
     ui.info(f"Removing the {name} hook from {path}...")
-    start, end = array.start(1) + match.start(), array.start(1) + match.end()
-    path.write_text(f"{array.string[:start]}{array.string[end:].removeprefix(' ')}")
+    text = array.string
+    for match in reversed(matches):
+        start, end = array.start(1) + match.start(), array.start(1) + match.end()
+        text = f"{text[:start]}{text[end:].removeprefix(' ')}"
+    path.write_text(text)
 
 
 def _version_sorted(directory: Path, names: list[str]) -> list[Path]:

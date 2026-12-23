@@ -21,11 +21,7 @@ from tests.unit.image.initramfs.boot_update_image import (
     signal_before,
     stub_new_onion,
 )
-from tests.unit.image.tang.tamper.conftest import (
-    leave_failed_transaction,
-    sha,
-    tamper_found,
-)
+from tests.unit.image.tang.tamper.conftest import leave_failed_transaction, sha, tamper_found
 
 pytestmark = pytest.mark.usefixtures("fake_runner")
 
@@ -216,10 +212,11 @@ def test_a_left_initramfs_the_rebuild_rewrites_byte_for_byte_is_taken_over(image
     assert records.names(image.root) == ()
 
 
-def test_an_accepted_stale_initrd_is_taken_over(image, monkeypatch):
+@pytest.mark.parametrize("named", ["initrd.img-stale", "initramfs\u200b", r"start\u200b.elf"])
+def test_an_accepted_file_that_no_rebuild_writes_is_taken_over(image, monkeypatch, named):
     _fail_transaction(image, monkeypatch)
-    (image.boot / "initrd.img-stale").write_bytes(b"initrd the operator keeps")
-    image.update("initrd.img-stale")
+    (image.boot / named.replace(r"\u200b", "\u200b")).write_bytes(b"the operator keeps it")
+    image.update(named)
     assert image.stored() == image.current()
     assert records.names(image.root) == ()
 

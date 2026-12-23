@@ -128,8 +128,8 @@ class TestImageFlow:
         monkeypatch.setattr(backend, "configure_bootloader", configure_bootloader)
         monkeypatch.setattr(flow, "bind", lambda *args: order.append(("bind", args[1].device)))
         monkeypatch.setattr(encryption, "get_backend", lambda _distribution: backend)
-        monkeypatch.setattr(encryption, "install_packages", lambda *_args: None)
-        monkeypatch.setattr(encryption, "restrict_boot_mount", lambda _path: None)
+        for step in ("install_packages", "restrict_boot_mount", "guard.require_unlock_entries"):
+            monkeypatch.setattr(f"{encryption.__name__}.{step}", lambda *_args, **_tor: None)
         plan = ImagePlan(distribution="raspios", root_filesystem="ext4")
         encryption.configure_encryption(plan, session, tmp_path / "keys", options)
         return order

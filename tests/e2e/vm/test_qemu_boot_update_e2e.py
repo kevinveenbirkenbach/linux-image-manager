@@ -1,13 +1,10 @@
-import dataclasses
-import math
 import shutil
-import time
 from pathlib import Path
 
 import pytest
 
 from tests.e2e.qemu import config as qemu_config
-from tests.e2e.qemu import harness, timing
+from tests.e2e.qemu import harness
 from tests.e2e.qemu.boot import update as boot_update
 from tests.e2e.qemu.harness import HarnessConfig
 
@@ -35,12 +32,8 @@ def test_boot_update_refreshes_tor_unlock_of_a_built_image(tmp_path, flags):
         built = harness.build(cfg, ssh_key, net)
         updated = boot_update.update(built, flags, [])
         assert (updated.onion_address == built.onion_address) is not bool(flags)
-        started = time.monotonic()
-        harness.boot(cfg, updated)
-        unlocked_in = time.monotonic() - started
-        assert qemu_config.BOOT_OK_MARKER in updated.serial_log.read_text(errors="replace")
         if flags:
-            latest_start = timing.boot_budget(updated.accel, "tor").initial_delivery_delay
-            old_address = dataclasses.replace(updated, onion_address=built.onion_address)
-            with pytest.raises(RuntimeError, match="Boot-ok marker never appeared"):
-                harness.boot_within(cfg, old_address, math.ceil(2 * max(unlocked_in, latest_start)))
+            harness.boot_without(cfg, updated, built.onion_address)
+        else:
+            harness.boot(cfg, updated)
+        assert qemu_config.BOOT_OK_MARKER in updated.serial_log.read_text(errors="replace")

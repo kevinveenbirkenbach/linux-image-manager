@@ -20,6 +20,13 @@ INITRAMFS_UMASK_LINE = "UMASK=0077"
 REGENERATE_HOST_KEYS_UNIT = "regenerate_ssh_host_keys.service"
 
 
+def _create_or_update(root: Path) -> None:
+    with contextlib.suppress(LimError):
+        chroot_run(root, ["update-initramfs", "-c", "-k", "all"])
+        return
+    chroot_run(root, ["update-initramfs", "-u", "-k", "all"])
+
+
 class InitramfsToolsBackend(InitramfsBackend):
     def luks_package_collection(self) -> str:
         return "server/luks-debian"
@@ -138,10 +145,20 @@ class InitramfsToolsBackend(InitramfsBackend):
 
     def create_initramfs(self, root: Path) -> None:
         ui.info("Regenerating the Debian initramfs (update-initramfs)...")
-        with contextlib.suppress(LimError):
-            chroot_run(root, ["update-initramfs", "-c", "-k", "all"])
-            return
-        chroot_run(root, ["update-initramfs", "-u", "-k", "all"])
+        _create_or_update(root)
+        # Exception: update-initramfs -u skips a kernel that has no initramfs yet, and exits 0.
+        kernels = [path.name.removeprefix("vmlinuz-") for path in root.glob("boot/vmlinuz-*")]
+        bare = [
+            name
+            for name in kernels
+            if not name.endswith(_RETAINED_SUFFIXES)
+            and not (root / f"boot/initrd.img-{name}").exists()
+        ]
+        if bare:
+            raise LimError(
+                f"update-initramfs built no initramfs for {', '.join(sorted(bare))}; "
+                "a device that starts with it could not be unlocked."
+            )
 
     def configures_boot(self, _plan: ImagePlan) -> bool:
         return True

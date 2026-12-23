@@ -21,6 +21,10 @@ CHECK_STATES = {True: "current", False: "outdated"}
 KEY_FILE = config.REPOSITORY_PATH / "answer-key"
 ANSWER = re.compile(r"lim:([0-9a-f]{64}):([0-9]{1,5}):")
 MAX_MARKS = 1000
+RUN_AGAIN = (
+    "Run the same command again before that system reboots; if ssh then refuses a new host key, "
+    "run it without --remote and with the disk plugged in here."
+)
 
 
 @dataclass(frozen=True)
@@ -168,15 +172,27 @@ def register(options: BootUpdateOptions, selected: tuple[str, dict], result: Boo
     return True
 
 
+def _refuse_overtaken(
+    entry: pwd.struct_passwd, selected: tuple[str, dict], pins: list[str]
+) -> None:
+    home, (name, record) = Path(entry.pw_dir), selected
+    saved = unlock.read_record(unlock.records_dir(home) / f"{name}.json")
+    if saved != record or hostkeys.pins(hostkeys.known_hosts_path(home), name) != pins:
+        raise LimError("another run changed them meanwhile, so this result may be the older one")
+
+
 def register_or_fail(
-    options: BootUpdateOptions, selected: tuple[str, dict], result: BootResult
+    options: BootUpdateOptions, selected: tuple[str, dict], result: BootResult, pins: list[str]
 ) -> None:
     updated = f"The boot side of {selected[0]} is updated"
+    entry = pwd.getpwnam(system.real_user())
     try:
-        recorded = register(options, selected, result)
+        with hostkeys.trust_lock(entry):
+            _refuse_overtaken(entry, selected, pins)
+            recorded = register(options, selected, result)
     except (OSError, LimError) as exc:
         raise LimError(
-            f"{updated}, but saving the unlock record or host key pin failed ({exc})."
+            f"{updated}, but saving the unlock record or host key pin failed ({exc}). {RUN_AGAIN}"
         ) from exc
     if not recorded:
         raise LimError(

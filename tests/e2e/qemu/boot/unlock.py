@@ -2,6 +2,7 @@ import contextlib
 import subprocess
 import time
 from collections.abc import Iterator
+from dataclasses import replace
 from pathlib import Path
 
 from tests.e2e.qemu import config
@@ -11,6 +12,7 @@ from tests.e2e.qemu.config import QemuSpec
 from tests.e2e.qemu.timing import BootBudget
 
 DELIVERY_INTERVAL = 8
+RETIRED_WATCH = 60
 _POLL_INTERVAL = 2
 _SERIAL_TAIL_LINES = 15
 _SERIAL_TAIL_LINES_ON_TIMEOUT = 45
@@ -149,8 +151,19 @@ def _await_boot_ok(spec: QemuSpec, qemu: subprocess.Popen, budget: BootBudget) -
             delivery.stop()
 
 
+def _answers_within(spec: QemuSpec, qemu: subprocess.Popen, interval: int, seconds: int) -> bool:
+    started = time.monotonic()
+    probe = endpoint.Probe(spec, interval, started)
+    while time.monotonic() < started + seconds:
+        _require_qemu_running(spec, qemu)
+        if probe.answered():
+            return True
+        time.sleep(_POLL_INTERVAL)
+    return False
+
+
 @contextlib.contextmanager
-def running(spec: QemuSpec, budget: BootBudget) -> Iterator[subprocess.Popen]:
+def _started(spec: QemuSpec, budget: BootBudget) -> Iterator[subprocess.Popen]:
     spec.serial_log.unlink(missing_ok=True)
     print(f"\n========== booting in QEMU ({spec.arch}, accel={spec.accel}) ==========")
     print(f"Unlock target: {_unlock_target(spec)}  (budget {budget.unlock_timeout}s)")
@@ -162,15 +175,34 @@ def running(spec: QemuSpec, budget: BootBudget) -> Iterator[subprocess.Popen]:
             stderr=qemu_stderr,
         )
         try:
-            _await_boot_ok(spec, qemu, budget)
             yield qemu
         finally:
             _stop_qemu(qemu)
 
 
+@contextlib.contextmanager
+def running(spec: QemuSpec, budget: BootBudget) -> Iterator[subprocess.Popen]:
+    with _started(spec, budget) as qemu:
+        _await_boot_ok(spec, qemu, budget)
+        yield qemu
+
+
 def boot_and_unlock(spec: QemuSpec, budget: BootBudget) -> None:
     with running(spec, budget):
         pass
+
+
+def unlock_without(spec: QemuSpec, budget: BootBudget, retired_onion: str) -> None:
+    with _started(spec, budget) as qemu:
+        if not _answers_within(spec, qemu, budget.probe_interval, budget.unlock_timeout):
+            raise RuntimeError(
+                f"The guest never answered at {spec.onion_address}.\n"
+                f"{_serial_tail(spec, _SERIAL_TAIL_LINES_ON_TIMEOUT)}{_client_tor_tail(spec)}"
+            )
+        retired = replace(spec, onion_address=retired_onion)
+        if _answers_within(retired, qemu, budget.probe_interval, RETIRED_WATCH):
+            raise RuntimeError(f"The guest still answers at {retired_onion}.")
+        _await_boot_ok(spec, qemu, budget)
 
 
 def parse_env_file(path: Path) -> dict[str, str]:

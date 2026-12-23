@@ -53,9 +53,10 @@ def _relative(path: Path, boot_dir: Path, known: set[str]) -> str:
     if not path.is_absolute() or ".." in path.parts or not path.is_relative_to(boot_dir):
         raise LimError(f"--accept-boot-file {path} lies outside the boot partition {boot_dir}.")
     relative = path.relative_to(boot_dir).as_posix()
-    if relative not in known:
-        raise LimError(f"--accept-boot-file {path} names no file of the boot partition {boot_dir}.")
-    return relative
+    for spelling in (hashes.escaped(relative), relative):
+        if spelling in known:
+            return spelling
+    raise LimError(f"--accept-boot-file {path} names no file of the boot partition {boot_dir}.")
 
 
 def _accepted(state: transaction.State, boot_files: tuple[Path, ...]) -> tuple[dict, ...]:
