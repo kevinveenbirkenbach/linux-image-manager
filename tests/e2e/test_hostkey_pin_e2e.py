@@ -125,7 +125,7 @@ def test_unlock_checks_the_host_key_against_the_pinned_alias_only(tmp_path, monk
 @pytest.mark.parametrize("address", ["abc.onion", "192.168.1.5"])
 def test_boot_update_ssh_trusts_only_the_pinned_known_hosts_file(tmp_path, address):
     known_hosts = hostkeys.known_hosts_path(tmp_path)
-    argv = remote_target.ssh_argv(Connection("pi", address, "op", known_hosts), [], tty=False)
+    argv = remote_target.ssh_argv(Connection("pi", address, "op", known_hosts, []), [], tty=False)
     config = _effective_config("-F", "/dev/null", *_options_of(argv), address)
     assert config["globalknownhostsfile"] == "/dev/null"
     assert config["userknownhostsfile"] == str(known_hosts)

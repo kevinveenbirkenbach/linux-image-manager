@@ -6,21 +6,13 @@ import pytest
 from lim.core import runner, system
 from lim.core.device import Device
 from lim.core.errors import LimError
-from lim.image.initramfs.initramfs_tools import (
-    INITRAMFS_CONF_PATH,
-    InitramfsToolsBackend,
-)
-from lim.image.plan import ImagePlan
+from lim.image.initramfs.initramfs_tools import InitramfsToolsBackend
 from lim.image.session import ImageSession
 from tests.unit.image.initramfs.boot_update_image import stopped_at_every_line
 
 
 @pytest.mark.usefixtures("quiet_signals")
 def test_a_termination_while_the_initramfs_is_updated_ends_the_build(tmp_path, monkeypatch):
-    conf = tmp_path / INITRAMFS_CONF_PATH
-    conf.parent.mkdir(parents=True)
-    conf.write_text("MODULES=most\n")
-
     def run(cmd, **_options):
         if "-c" in cmd:
             raise LimError("update-initramfs -c failed")
@@ -30,7 +22,7 @@ def test_a_termination_while_the_initramfs_is_updated_ends_the_build(tmp_path, m
 
     monkeypatch.setattr(runner, "run", run)
     with pytest.raises(KeyboardInterrupt):
-        InitramfsToolsBackend().configure_initramfs(ImagePlan(distribution="raspios"), tmp_path)
+        InitramfsToolsBackend().create_initramfs(tmp_path)
 
 
 def test_a_stop_at_any_line_after_the_decryption_still_closes_the_root(fake_runner):

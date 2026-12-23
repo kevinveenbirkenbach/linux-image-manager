@@ -25,6 +25,7 @@ class QemuSpec:
     passphrase: str
     ssh_key_path: Path
     cpus: int
+    tor_control: Path | None
     onion_address: str = ""
     socks_port: int = 9050
     memory_mb: int = 2048

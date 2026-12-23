@@ -10,7 +10,7 @@ from pathlib import Path
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
 ROOTFS = FIXTURES / "rootfs"
 DISTRO_TOOL = FIXTURES / "distro-tool.sh"
-DISTRO_TOOLS = ("pacman", "pacman-key", "mkinitcpio", "ssh-keygen")
+DISTRO_TOOLS = ("pacman", "pacman-key", "mkinitcpio", "lsinitcpio", "ssh-keygen")
 TOOL_LOG = "var/log/lim-e2e-tools.log"
 STOCK_HOST_KEY = "etc/ssh/ssh_host_ed25519_key"
 EMPTY_DIRS = (

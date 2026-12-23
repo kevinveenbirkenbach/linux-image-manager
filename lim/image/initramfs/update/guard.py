@@ -1,10 +1,11 @@
 import re
 from pathlib import Path
 
-from lim.core import fsutil, runner, ui
+from lim.core import fsutil, ui
 from lim.core.errors import LimError
 from lim.image.initramfs.base import InitramfsBackend
 from lim.image.security.tang import boot_files, hashes
+from lim.image.session import chroot_output
 
 UNLOCK_ENTRIES = {
     "dropbear": re.compile(r"(^|/)s?bin/dropbear$"),
@@ -28,7 +29,7 @@ def missing_entries(listing: str, *, tor: bool) -> list[str]:
 
 def _accepted(image: Path, boot: Path, refresh: boot_files.Refresh) -> bool:
     names = {entry["path"] for entry in refresh.accepted}
-    return image.name in names and image.parent.samefile(boot)
+    return hashes.escaped(image.name) in names and image.parent.samefile(boot)
 
 
 def _refuse_untouched(images: list[str]) -> None:
@@ -77,8 +78,9 @@ def rebuild(
     _require_bootable(backend, root, boot)
     for image in untouched:
         ui.warning(
-            f"{image} stays as it was, because --accept-boot-file names it: nothing that this run "
-            "added is in it, and what the run removed, keys included, still is."
+            f"{hashes.escaped(str(image))} stays as it was, because --accept-boot-file names it: "
+            "nothing that this run added is in it, and what the run removed, keys included, still "
+            "is."
         )
     boot_files.refuse_stale(root, boot, refresh)
 
@@ -88,7 +90,7 @@ def require_unlock_entries(backend: InitramfsBackend, root: Path, boot: Path, *,
     if not images:
         raise LimError(f"No rebuilt initramfs image found under {root / 'boot'} or {boot}.")
     for image in images:
-        listing = runner.output([backend.initramfs_lister(), str(image)], sudo=True)
+        listing = chroot_output(root, [backend.initramfs_lister(), f"/{image.relative_to(root)}"])
         missing = missing_entries(listing, tor=tor)
         if missing:
             raise LimError(

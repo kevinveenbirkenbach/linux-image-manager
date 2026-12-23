@@ -2,14 +2,17 @@ import contextlib
 import os
 import pwd
 import re
+import shutil
 from collections.abc import Iterator
 from pathlib import Path
 
-from lim.core import fsutil, statefile
+from lim.core import fsutil, runner, statefile
+from lim.image.session import chroot_run
 
 KNOWN_HOSTS_SUBPATH = ".config/lim/known_hosts"
 SSH_CONFIG_SUBPATH = ".ssh/config"
 LOCK_SUBPATH = ".config/lim/trust.lock"
+RSA_HOST_KEY = "etc/ssh/ssh_host_rsa_key"
 SYSTEM_HOST_KEY_GLOB = "etc/ssh/ssh_host_*_key.pub"
 
 
@@ -19,6 +22,15 @@ def host_key_alias(name: str) -> str:
 
 def system_host_key_alias(name: str) -> str:
     return f"system.{name}"
+
+
+def generate_system_keys(root: Path) -> None:
+    rsa_key = root / RSA_HOST_KEY
+    for path in (rsa_key, rsa_key.with_name(f"{rsa_key.name}.pub")):
+        fsutil.refuse_symlinks(root, path)
+    if shutil.which("ssh-keygen") is not None and not rsa_key.exists():
+        runner.run(["ssh-keygen", "-q", "-t", "rsa", "-N", "", "-f", str(rsa_key)], sudo=True)
+    chroot_run(root, ["ssh-keygen", "-A"])
 
 
 def system_public_keys(root: Path) -> list[str]:
@@ -33,10 +45,19 @@ def known_hosts_path(home: Path) -> Path:
     return home / KNOWN_HOSTS_SUBPATH
 
 
-def is_pinned(known_hosts: Path, alias: str) -> bool:
+def _pinned(known_hosts: Path, aliases: set[str]) -> list[str]:
     if not known_hosts.is_file():
-        return False
-    return any(line.split(" ", 1)[0] == alias for line in known_hosts.read_text().splitlines())
+        return []
+    lines = known_hosts.read_text().splitlines()
+    return [line for line in lines if line.split(" ", 1)[0] in aliases]
+
+
+def is_pinned(known_hosts: Path, alias: str) -> bool:
+    return bool(_pinned(known_hosts, {alias}))
+
+
+def pins(known_hosts: Path, name: str) -> list[str]:
+    return _pinned(known_hosts, _aliases(name))
 
 
 def replace_known_hosts(text: str, alias: str, public_keys: list[str]) -> str:

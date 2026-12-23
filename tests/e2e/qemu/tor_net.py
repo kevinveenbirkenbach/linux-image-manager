@@ -1,4 +1,5 @@
 import subprocess
+import tempfile
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -39,6 +40,8 @@ class PublicTorClient:
     def __init__(self, work_dir: Path, socks_port: int) -> None:
         self.socks_port = socks_port
         self.test_network_conf: Path | None = None
+        self.control_socket: Path | None = None
+        self._control: tempfile.TemporaryDirectory | None = None
         self._work_dir = work_dir
         self._log = work_dir / "tor-client.log"
         self._data = work_dir / "tor-client-data"
@@ -56,6 +59,8 @@ class PublicTorClient:
         self._data.chmod(0o700)
         empty_torrc = self._work_dir / "tor-client-torrc"
         empty_torrc.write_text("")
+        self._control = tempfile.TemporaryDirectory(prefix="lim-tor-")
+        self.control_socket = Path(self._control.name) / "control"
         self._process = subprocess.Popen(
             [
                 "tor",
@@ -63,6 +68,8 @@ class PublicTorClient:
                 str(empty_torrc),
                 "--SocksPort",
                 str(self.socks_port),
+                "--ControlSocket",
+                str(self.control_socket),
                 "--DataDirectory",
                 str(self._data),
                 "--Log",
@@ -85,6 +92,7 @@ class PublicTorClient:
             self._process.kill()
             self._process.wait(timeout=5)
         self._process = None
+        self._control.cleanup()
 
 
 class ChutneyNetwork:
@@ -93,6 +101,7 @@ class ChutneyNetwork:
         self._network = network
         self._work_dir = work_dir
         self.socks_port = 0
+        self.control_socket: Path | None = None
         self.test_network_conf: Path | None = None
 
     def _run(self, *args: str) -> None:

@@ -8,6 +8,7 @@ from lim.core.errors import LimError
 from lim.image.initramfs import keygen, transport
 from lim.image.initramfs.base import InitramfsBackend
 from lim.image.plan import ImagePlan
+from lim.image.security import hostkeys
 from lim.image.session import ImageSession, chroot_run
 
 _NTP_SERVER_IP = "162.159.200.123"
@@ -17,6 +18,13 @@ _RETAINED_SUFFIXES = (".bak", ".dpkg-bak", ".dpkg-old", ".old-dkms")
 INITRAMFS_CONF_PATH = "etc/initramfs-tools/initramfs.conf"
 INITRAMFS_UMASK_LINE = "UMASK=0077"
 REGENERATE_HOST_KEYS_UNIT = "regenerate_ssh_host_keys.service"
+
+
+def _create_or_update(root: Path) -> None:
+    with contextlib.suppress(LimError):
+        chroot_run(root, ["update-initramfs", "-c", "-k", "all"])
+        return
+    chroot_run(root, ["update-initramfs", "-u", "-k", "all"])
 
 
 class InitramfsToolsBackend(InitramfsBackend):
@@ -132,13 +140,25 @@ class InitramfsToolsBackend(InitramfsBackend):
         fsutil.refuse_symlinks(root, root / INITRAMFS_CONF_PATH)
         fsutil.ensure_line_in_file(INITRAMFS_UMASK_LINE, root / INITRAMFS_CONF_PATH)
         ui.info("Generating the sshd host keys and keeping them at first boot...")
-        chroot_run(root, ["ssh-keygen", "-A"])
+        hostkeys.generate_system_keys(root)
         chroot_run(root, ["systemctl", "mask", REGENERATE_HOST_KEYS_UNIT])
+
+    def create_initramfs(self, root: Path) -> None:
         ui.info("Regenerating the Debian initramfs (update-initramfs)...")
-        with contextlib.suppress(LimError):
-            chroot_run(root, ["update-initramfs", "-c", "-k", "all"])
-            return
-        chroot_run(root, ["update-initramfs", "-u", "-k", "all"])
+        _create_or_update(root)
+        # Exception: update-initramfs -u skips a kernel that has no initramfs yet, and exits 0.
+        kernels = [path.name.removeprefix("vmlinuz-") for path in root.glob("boot/vmlinuz-*")]
+        bare = [
+            name
+            for name in kernels
+            if not name.endswith(_RETAINED_SUFFIXES)
+            and not (root / f"boot/initrd.img-{name}").exists()
+        ]
+        if bare:
+            raise LimError(
+                f"update-initramfs built no initramfs for {', '.join(sorted(bare))}; "
+                "a device that starts with it could not be unlocked."
+            )
 
     def configures_boot(self, _plan: ImagePlan) -> bool:
         return True

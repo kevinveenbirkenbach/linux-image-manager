@@ -2,6 +2,7 @@ import pytest
 
 from lim.core.errors import LimError
 from lim.image.initramfs.mkinitcpio import MkinitcpioBackend
+from lim.image.initramfs.transport import TRANSPORT_HOOK, UNLOCK_HOOK
 
 PLAIN = "HOOKS=(base netconf dropbear encryptssh filesystems)\n"
 TOR = "HOOKS=(base netconf tor dropbear encryptssh filesystems)\n"
@@ -26,6 +27,14 @@ def test_drop_in_that_adds_tor_is_detected(tmp_path):
     assert backend.tor_boot_enabled(tmp_path) is True
     backend.enable_tor_boot(tmp_path, tmp_path)
     assert _contents(main, dropin) == [PLAIN, TOR]
+
+
+def test_a_hook_that_stands_there_twice_is_removed_twice(tmp_path):
+    names = f"base {TRANSPORT_HOOK} dropbear '{TRANSPORT_HOOK}' {UNLOCK_HOOK} encryptssh"
+    kept = f"# {TRANSPORT_HOOK} was here"
+    main = _write(tmp_path, "etc/mkinitcpio.conf", f"HOOKS=({names} {kept}\n)\n")
+    MkinitcpioBackend().disable_tang_transport(tmp_path)
+    assert main.read_text() == f"HOOKS=(base dropbear encryptssh {kept}\n)\n"
 
 
 def test_later_drop_in_in_version_order_wins(tmp_path):
@@ -148,6 +157,9 @@ def test_hooks_mutation_is_refused_naming_the_line(tmp_path, mutation):
             "base dropbear encryptssh",
         ),
         ("base dropbear encryptssh\n  lim-tang-unlock", "base dropbear encryptssh\n  "),
+        ("base lim-tang-transport\\\n  dropbear", "base \\\n  dropbear"),
+        ("base dropbear lim-tang-unlock\\\n\\\n", "base dropbear \\\n\\\n"),
+        ("base lim-tang-transport\\\n-old dropbear", None),
         ("base dropbear # lim-tang-transport\n encryptssh", None),
         ("base dropbear encryptssh", None),
     ],

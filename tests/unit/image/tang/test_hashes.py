@@ -4,8 +4,8 @@ from pathlib import Path
 import pytest
 
 from lim.core.errors import LimError
-from lim.image.security.tang import hashes
-from tests.unit.image.tang.tamper.conftest import break_reading, sha
+from lim.image.security.tang import boot_files, hashes
+from tests.unit.image.tang.tamper.conftest import break_reading, sha, watch_image
 
 EXPECTED = {
     "cmdline.txt": sha(b"root=/dev/mapper/root\n"),
@@ -152,6 +152,22 @@ def test_odd_file_names_are_kept_apart_printed_safely_and_stored(boot, tmp_path)
     assert all(name.isprintable() for name in before)
     hashes.write(tmp_path / "store", before)
     assert hashes.read(tmp_path / "store") == before
+
+
+@pytest.mark.usefixtures("fake_runner")
+def test_a_name_that_fits_two_boot_files_accepts_neither(boot, tmp_path):
+    root, watched = tmp_path / "root", Path("/boot/firmware")
+    hash_file = watch_image(root, watched)
+    for name in ("start\u200b.elf", r"start\u200b.elf"):
+        (boot / name).write_bytes(b"old")
+    hashes.write(hash_file, hashes.hash_boot_dir(boot))
+    (boot / r"start\u200b.elf").write_bytes(b"new")
+    with pytest.raises(LimError, match="fits two boot files") as refused:
+        boot_files.check(root, boot, (watched / r"start\u200b.elf",))
+    exact = r"start\\u200b.elf"
+    assert f"write '{watched / exact}'" in str(refused.value)
+    accepted = boot_files.check(root, boot, (watched / exact,)).accepted
+    assert [entry["path"] for entry in accepted] == [exact]
 
 
 def test_written_file_is_sha256sum_compatible(boot, tmp_path):

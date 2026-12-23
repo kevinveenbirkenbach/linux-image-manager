@@ -6,7 +6,7 @@ import socket
 import subprocess
 import threading
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from pathlib import Path
 
 from lim.image.initramfs import get_backend
@@ -42,6 +42,7 @@ class HarnessConfig:
 
 class _NullNet:
     socks_port = 0
+    control_socket: Path | None = None
     test_network_conf: Path | None = None
 
     def start(self) -> None:
@@ -169,7 +170,7 @@ def _make_tor_net(cfg: HarnessConfig):
     return tor_net.PublicTorClient(cfg.work_dir, DEFAULT_SOCKS_PORT)
 
 
-def _load_spec(cfg: HarnessConfig, ssh_key: Path, socks_port: int) -> QemuSpec:
+def _load_spec(cfg: HarnessConfig, ssh_key: Path, net: TorNet) -> QemuSpec:
     env = boot_unlock.parse_env_file(cfg.work_dir / IMAGE_ENV_NAME)
     direct_port = _free_port() if cfg.unlock_transport == "direct" else 0
     return QemuSpec(
@@ -184,7 +185,8 @@ def _load_spec(cfg: HarnessConfig, ssh_key: Path, socks_port: int) -> QemuSpec:
         passphrase=cfg.passphrase,
         ssh_key_path=ssh_key,
         cpus=timing.guest_cpus(os.cpu_count()),
-        socks_port=socks_port,
+        tor_control=net.control_socket,
+        socks_port=net.socks_port,
         accel=choose_accel(cfg.arch),
         os_family=cfg.os_family,
         unlock_command=_UNLOCK_COMMAND[cfg.os_family],
@@ -225,16 +227,16 @@ def build(cfg: HarnessConfig, ssh_key: Path, net: TorNet) -> QemuSpec:
     )
     _build_image(cfg, ssh_key, net.test_network_conf)
     _pin_host_keys(cfg)
-    return _load_spec(cfg, ssh_key, net.socks_port)
+    return _load_spec(cfg, ssh_key, net)
 
 
 def boot(cfg: HarnessConfig, spec: QemuSpec) -> None:
     boot_unlock.boot_and_unlock(spec, timing.boot_budget(spec.accel, cfg.unlock_transport))
 
 
-def boot_within(cfg: HarnessConfig, spec: QemuSpec, seconds: int) -> None:
+def boot_without(cfg: HarnessConfig, spec: QemuSpec, retired_onion: str) -> None:
     budget = timing.boot_budget(spec.accel, cfg.unlock_transport)
-    boot_unlock.boot_and_unlock(spec, replace(budget, unlock_timeout=seconds))
+    boot_unlock.unlock_without(spec, budget, retired_onion)
 
 
 def run(cfg: HarnessConfig) -> QemuSpec:

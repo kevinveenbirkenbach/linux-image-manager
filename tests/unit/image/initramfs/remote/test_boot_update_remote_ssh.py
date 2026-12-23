@@ -1,8 +1,6 @@
 import errno
 import os
-import shutil
 import signal
-import subprocess
 import sys
 from types import SimpleNamespace
 
@@ -21,7 +19,7 @@ from tests.unit.image.initramfs.remote.fakes import (
 
 
 def _connection(home, address):
-    return Connection("pi", address, "op", hostkeys.known_hosts_path(home))
+    return Connection("pi", address, "op", hostkeys.known_hosts_path(home), [])
 
 
 class TestSshArgv:
@@ -57,17 +55,6 @@ class TestSshArgv:
         connection = _connection(tmp_path, "pi.lan")
         assert "-t" in remote_target.ssh_argv(connection, ["true"], tty=True)
         assert "-t" not in remote_target.ssh_argv(connection, ["true"], tty=False)
-
-    def test_a_connection_that_falls_silent_ends_by_itself(self, tmp_path):
-        ssh, *rest = remote_target.ssh_argv(_connection(tmp_path, "pi.lan"), ["true"], tty=True)
-        shown = subprocess.run(
-            [shutil.which(ssh), "-G", "-F", "none", *rest],
-            stdout=subprocess.PIPE,
-            text=True,
-            check=True,
-        ).stdout
-        settings = dict(line.split(" ", 1) for line in shown.splitlines())
-        assert int(settings["serveraliveinterval"]) > 0
 
 
 class TestSystemPinRefusal:

@@ -216,10 +216,11 @@ def test_a_left_initramfs_the_rebuild_rewrites_byte_for_byte_is_taken_over(image
     assert records.names(image.root) == ()
 
 
-def test_an_accepted_stale_initrd_is_taken_over(image, monkeypatch):
+@pytest.mark.parametrize("named", ["initrd.img-stale", "initramfs\u200b", r"start\u200b.elf"])
+def test_an_accepted_file_that_no_rebuild_writes_is_taken_over(image, monkeypatch, named):
     _fail_transaction(image, monkeypatch)
-    (image.boot / "initrd.img-stale").write_bytes(b"initrd the operator keeps")
-    image.update("initrd.img-stale")
+    (image.boot / named.replace(r"\u200b", "\u200b")).write_bytes(b"the operator keeps it")
+    image.update(named)
     assert image.stored() == image.current()
     assert records.names(image.root) == ()
 
@@ -233,8 +234,7 @@ def test_an_accepted_initramfs_left_alone_undoes_a_run_that_changes_the_unlock(
     stub_new_onion(monkeypatch, "fresh.onion")
     monkeypatch.setattr(image.backend, "rebuild_initramfs", lambda _root: None)
     value = (new_key_file(tmp_path),) if flag == "authorized_keys" else True
-    named = (WATCHED_BOOT_DIR / "initramfs8",)
-    options = make_options(accept_boot_files=named, **{flag: value})
+    options = make_options(accept_boot_files=(WATCHED_BOOT_DIR / "initramfs8",), **{flag: value})
     before = image.stored(), image.current(), image.record()
     with pytest.raises(LimError, match=r"untouched.*restored the backup"):
         boot_update.update_image(options, image.session, image.backend, NO_TANG)

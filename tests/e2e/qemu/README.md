@@ -43,7 +43,7 @@ with `--no-e2e-skips`, so a skip fails there). The cells CI runs:
 | `debian` / `x86_64` / `direct` | host debootstrap | KVM | ~10 min |
 | `arch` / `x86_64` / `direct` | `archlinux:latest` container | KVM | ~10 min |
 | `debian` / `x86_64` / `tor` | host debootstrap | KVM | ~15 min |
-| `debian` / `aarch64` / `direct` | host debootstrap + qemu-user-static | TCG | ~35-60 min |
+| `debian` / `aarch64` / `direct` | host debootstrap + qemu-user-static | TCG | ~7-12 min |
 
 ## Stages
 
@@ -76,13 +76,28 @@ with `--no-e2e-skips`, so a skip fails there). The cells CI runs:
 
 ## Foreign architecture (aarch64 on x86_64)
 
-`scripts/debian.sh` runs `debootstrap --foreign` for an architecture other
-than the host's, copies `qemu-<arch>-static` into the rootfs and runs the second
-stage through binfmt_misc; it stops with a clear error when the emulator or its
-binfmt entry is missing. The static emulator is removed again before the rootfs
-is copied into the LUKS volume. QEMU boots the `virt` machine with a
+For an architecture other than the host's, `scripts/debian.sh` first copies
+`qemu-<arch>-static` into the empty rootfs, then runs one plain `debootstrap`:
+debootstrap itself reads the package index natively, and every program of the
+image (`dpkg`, the maintainer scripts, `update-initramfs`) runs through
+binfmt_misc. It stops with a clear error when the emulator or its binfmt entry
+is missing. Do not split this into `--foreign` and `--second-stage`: the second
+stage then scans the whole package index emulated, once per pre-dependency. The
+static emulator is removed again before the rootfs is copied into the LUKS
+volume. QEMU boots the `virt` machine with a
 `cortex-a72` under TCG, so `timing.py` grants emulated boots a larger budget
 (boot, SSH attempt and first-delivery delay) than KVM boots.
+
+## When the passphrase is delivered
+
+`boot/endpoint.py` probes the unlock endpoint while the guest boots, and the
+first delivery starts as soon as an SSH server greets. Without an answer it
+starts after `initial_delivery_delay`, or when a probe that is still waiting on
+Tor returns. On the live Tor network every probe and every delivery first asks
+the host's Tor client for a new identity, because a client repeats no failed
+onion lookup for 15 minutes. The Chutney network has no control socket here, so
+its guests are not probed and their deliveries skip that request. The Tang tests
+that hold the passphrase back on purpose are not probed either.
 
 ## Keeping the host rootless
 

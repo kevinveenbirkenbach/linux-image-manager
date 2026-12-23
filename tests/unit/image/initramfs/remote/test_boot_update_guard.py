@@ -53,17 +53,14 @@ class TestImages:
         (tmp_path / "boot/initramfs-linux.img").write_bytes(b"img")
         fake_runner.outputs["lsinitcpio"] = FULL_LISTING
         guard.require_unlock_entries(MkinitcpioBackend(), tmp_path, tmp_path / "boot", tor=True)
-        assert fake_runner.find("lsinitcpio", str(tmp_path / "boot/initramfs-linux.img"))
+        assert fake_runner.find("chroot", str(tmp_path), "lsinitcpio /boot/initramfs-linux.img")
 
     def test_every_debian_image_is_checked(self, tmp_path, fake_runner):
         backend, root = running_root(tmp_path)
         fake_runner.outputs["lsinitramfs"] = FULL_LISTING
         guard.require_unlock_entries(backend, root, root / "boot/firmware", tor=True)
         listed = [command[-1] for command in fake_runner.find("lsinitramfs")]
-        assert listed == [
-            str(root / "boot/firmware/initramfs8"),
-            str(root / "boot/initrd.img-6.6-v8"),
-        ]
+        assert listed == ["/boot/firmware/initramfs8", "/boot/initrd.img-6.6-v8"]
 
     def test_retained_backup_images_are_not_checked(self, tmp_path, fake_runner):
         backend, root = running_root(tmp_path)
@@ -120,6 +117,11 @@ class TestRebuild:
     def test_an_accepted_image_may_stay_and_lim_names_it(self, rebuild, capsys, write, named):
         rebuild(write, partition=".", accepted=("initrd.img-6.6",))
         assert ("initrd.img-6.6" in capsys.readouterr().out) is named
+
+    def test_an_accepted_image_with_an_odd_name_may_stay(self, rebuild, tmp_path, capsys):
+        (tmp_path / "boot/initrd.img-\u200b").write_bytes(b"the operator keeps it")
+        rebuild(os.utime, partition=".", accepted=(r"initrd.img-\u200b",))
+        assert r"initrd.img-\u200b stays as it was" in capsys.readouterr().out
 
     def test_an_accepted_name_covers_only_the_file_on_the_boot_partition(self, rebuild):
         with pytest.raises(LimError, match=r"boot/initrd\.img-6\.6 untouched"):

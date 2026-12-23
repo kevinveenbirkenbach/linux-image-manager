@@ -118,7 +118,7 @@ class TestImageFlow:
         order = []
         for step in ("install_authorized_key", "register_encrypted_root"):
             monkeypatch.setattr(backend, step, lambda *_args: None)
-        for step in ("configure_initramfs", "rebuild_initramfs"):
+        for step in ("configure_initramfs", "create_initramfs", "rebuild_initramfs"):
             monkeypatch.setattr(backend, step, partial(_record, order, step))
 
         def configure_bootloader(*_args):
@@ -128,27 +128,27 @@ class TestImageFlow:
         monkeypatch.setattr(backend, "configure_bootloader", configure_bootloader)
         monkeypatch.setattr(flow, "bind", lambda *args: order.append(("bind", args[1].device)))
         monkeypatch.setattr(encryption, "get_backend", lambda _distribution: backend)
-        monkeypatch.setattr(encryption, "install_packages", lambda *_args: None)
-        monkeypatch.setattr(encryption, "restrict_boot_mount", lambda _path: None)
+        for step in ("install_packages", "restrict_boot_mount", "guard.require_unlock_entries"):
+            monkeypatch.setattr(f"{encryption.__name__}.{step}", lambda *_args, **_tor: None)
         plan = ImagePlan(distribution="raspios", root_filesystem="ext4")
         encryption.configure_encryption(plan, session, tmp_path / "keys", options)
         return order
 
-    def test_binding_rebuilds_the_initramfs_and_deletes_the_config(
+    def test_the_only_initramfs_holds_the_binding_and_the_config_is_deleted(
         self, monkeypatch, tmp_path, tang
     ):
         order = self._encrypt(monkeypatch, tmp_path, tang.wireguard, "root=/dev/mapper/x\n")
         assert order == [
             "configure_initramfs",
             ("bind", "/dev/sda2"),
-            "rebuild_initramfs",
+            "create_initramfs",
             "configure_bootloader",
         ]
         assert not tang.wireguard.transport_config.exists()
 
     def test_without_tang_nothing_is_bound(self, monkeypatch, tmp_path):
         order = self._encrypt(monkeypatch, tmp_path, NO_TANG, "root=/dev/mapper/x\n")
-        assert order == ["configure_initramfs", "configure_bootloader"]
+        assert order == ["configure_initramfs", "create_initramfs", "configure_bootloader"]
         assert not (tmp_path / "root/etc/lim/boot-files.sha256").exists()
 
     def test_the_baseline_holds_the_configured_boot_files(self, monkeypatch, tmp_path, tang):

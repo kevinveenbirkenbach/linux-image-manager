@@ -9,7 +9,7 @@ from lim.image.security import accounts
 from lim.image.security.encryption import configure_encryption
 from lim.image.security.tang.options import TangOptions
 from lim.image.session import ImageSession, chroot_run
-from lim.packages import install_packages
+from lim.packages import install_packages, refresh_apt_lists
 
 
 def _ensure_image_mounted(session: ImageSession) -> None:
@@ -55,7 +55,7 @@ def _update_system(plan: ImagePlan, root: Path) -> None:
     if plan.distribution in ("arch", "manjaro"):
         chroot_run(root, ["pacman", "--noconfirm", "-Syyu"])
     elif plan.distribution in ("moode", "retropie", "raspios"):
-        chroot_run(root, ["apt-get", "update"])
+        refresh_apt_lists(root)
         chroot_run(
             root,
             [
@@ -166,9 +166,9 @@ def configure_raspberry_image(
     else:
         ui.info("Skipped.")
 
-    if plan.encrypt_system:
-        configure_encryption(plan, session, target_authorized_keys, tang)
-
     ui.info("Running system specific procedures...")
     if plan.distribution == "retropie":
         _run_retropie_procedures(session, public_key_path)
+
+    if plan.encrypt_system:
+        configure_encryption(plan, session, target_authorized_keys, tang)

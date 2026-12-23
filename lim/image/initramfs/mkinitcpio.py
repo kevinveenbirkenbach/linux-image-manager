@@ -13,6 +13,7 @@ from lim.image.initramfs.mkinitcpio_hooks import (
     remove_hook,
 )
 from lim.image.plan import ImagePlan
+from lim.image.security import hostkeys
 
 MKINITCPIO_HOOKS_PREFIX = (
     "base udev autodetect microcode modconf kms keyboard keymap consolefont block"
@@ -164,9 +165,10 @@ class MkinitcpioBackend(InitramfsBackend):
             mkinitcpio_path,
         )
         ui.info(f"Content of {mkinitcpio_path}:{mkinitcpio_path.read_text()}")
-        ui.info("Generating mkinitcpio...")
-        image_session.chroot_run(root, ["ssh-keygen", "-A"])
-        image_session.chroot_run(root, ["mkinitcpio", "-vP"])
+        hostkeys.generate_system_keys(root)
+
+    def create_initramfs(self, root: Path) -> None:
+        self.rebuild_initramfs(root)
 
     def host_public_keys(self, root: Path) -> list[str]:
         paths = (root / f"etc/ssh/ssh_host_{kind}_key.pub" for kind in DROPBEAR_KEY_TYPES)

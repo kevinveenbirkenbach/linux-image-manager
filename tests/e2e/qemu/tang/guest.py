@@ -5,6 +5,7 @@ from pathlib import Path
 from tests.e2e.dialog import Step
 from tests.e2e.fixtures import account
 from tests.e2e.qemu import timing
+from tests.e2e.qemu.boot import delivery
 from tests.e2e.qemu.boot import unlock as boot_unlock
 from tests.e2e.qemu.boot import update as boot_update
 from tests.e2e.qemu.config import QemuSpec
@@ -62,17 +63,20 @@ def bind(spec: QemuSpec, binding: Binding) -> QemuSpec:
 
 
 def _fresh_boot(spec: QemuSpec) -> None:
-    boot_unlock.ssh_log_path(spec).unlink(missing_ok=True)
+    delivery.ssh_log_path(spec).unlink(missing_ok=True)
 
 
 def delivered(spec: QemuSpec) -> bool:
-    return boot_unlock.ssh_log_path(spec).is_file()
+    return delivery.ssh_log_path(spec).is_file()
 
 
 def boot_by_tang(spec: QemuSpec, transport: str) -> None:
     _fresh_boot(spec)
     budget = timing.boot_budget(spec.accel, transport)
-    boot_unlock.boot_and_unlock(spec, replace(budget, initial_delivery_delay=budget.unlock_timeout))
+    boot_unlock.boot_and_unlock(
+        spec,
+        replace(budget, initial_delivery_delay=budget.unlock_timeout, probe_interval=None),
+    )
 
 
 def boot_by_passphrase_after(spec: QemuSpec, hold: int) -> None:
@@ -80,7 +84,12 @@ def boot_by_passphrase_after(spec: QemuSpec, hold: int) -> None:
     budget = timing.boot_budget(spec.accel, "direct")
     boot_unlock.boot_and_unlock(
         spec,
-        replace(budget, initial_delivery_delay=hold, unlock_timeout=budget.unlock_timeout + hold),
+        replace(
+            budget,
+            initial_delivery_delay=hold,
+            unlock_timeout=budget.unlock_timeout + hold,
+            probe_interval=None,
+        ),
     )
 
 

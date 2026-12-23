@@ -94,6 +94,31 @@ class TestUpdateSystem:
         assert "Dpkg::Options::=--force-confold" in steps[1]
 
 
+class TestBootPartition:
+    def test_encryption_sees_the_final_boot_files(self, tmp_path, session, answers, monkeypatch):
+        boot = session.boot_mount_path = tmp_path / "boot"
+        boot.mkdir()
+        for step in (
+            "_ensure_image_mounted",
+            "_seed_boot_uuid",
+            "_configure_users_and_keys",
+            "_configure_hostname",
+            "_update_system",
+        ):
+            monkeypatch.setattr(raspberry, step, lambda *_args: None)
+        monkeypatch.setattr(
+            retroflag, "install_shutdown_script", lambda _session: (boot / "gpi").touch()
+        )
+        seen = []
+        monkeypatch.setattr(
+            raspberry, "configure_encryption", lambda *_args: seen.extend(sorted(boot.iterdir()))
+        )
+        answers("y")
+        plan = ImagePlan(distribution="retropie", root_filesystem="ext4", encrypt_system=True)
+        raspberry.configure_raspberry_image(plan, session, "key.pub", NO_TANG)
+        assert seen == sorted(boot.iterdir()) == [boot / "gpi", boot / "ssh"]
+
+
 class TestChangePasswords:
     def test_quoted_password_reaches_chpasswd_for_user_and_root(
         self, tmp_path, answers, fake_runner

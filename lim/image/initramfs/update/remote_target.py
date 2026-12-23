@@ -18,6 +18,7 @@ class Connection:
     address: str
     user: str
     known_hosts: Path
+    pins: list[str]
 
     def alias(self) -> str:
         return hostkeys.system_host_key_alias(self.name)
@@ -70,7 +71,9 @@ def refuse_unpinned(connection: Connection, record: dict) -> None:
 def connect(mode: BootUpdateMode, home: Path) -> tuple[Connection, dict]:
     name, address, user = _required(mode)
     record = select_record(home, name)
-    connection = Connection(name, address, user, hostkeys.known_hosts_path(home))
+    known_hosts = hostkeys.known_hosts_path(home)
+    pins = hostkeys.pins(known_hosts, name)
+    connection = Connection(name, address, user, known_hosts, pins)
     refuse_unpinned(connection, record)
     return connection, record
 
@@ -86,6 +89,8 @@ def ssh_argv(connection: Connection, command: list[str], *, tty: bool) -> list[s
         f"UserKnownHostsFile={connection.known_hosts}",
         "-o",
         "GlobalKnownHostsFile=/dev/null",
+        "-o",
+        "UpdateHostKeys=no",
         "-o",
         f"ServerAliveInterval={ALIVE_SECONDS}",
     ]
