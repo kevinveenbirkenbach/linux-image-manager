@@ -105,7 +105,7 @@ tests/e2e/            # Tor onion unlock end-to-end tests (rootless + QEMU, opt-
 tests/e2e/qemu/       # full virtualized build+boot+unlock harness
 tests/lint/           # architecture guards (e.g. max file length)
 tests/bot/            # tests of the update bot
-.github/scripts/      # update bot (refresh_pins.py)
+.github/scripts/      # update bot (refresh_pins.py), weekly look at every image address (check_sources.py)
 ```
 
 ## Automatic Updates 🤖
@@ -115,7 +115,8 @@ tests/bot/            # tests of the update bot
 - **auto-merge** squash-merges these bot pull requests once the *tests* workflow passes on their exact head, and only while every commit on them is authored by the bot and carries a GitHub-verified signature; a pushed human or unsigned commit leaves the pull request to a reviewed merge.
 - Trust: this is a deliberate maintainer decision. A new upstream release or RetroFlag script reaches the default branch without a human review; the sha256 pins then guarantee that every user gets exactly the content upstream published, and the RetroFlag script is only copied into the image, never run on the build host. Releases are cut by the maintainer after a security audit of the merged pins.
 - CI runs the newest Python 3, and the QEMU test builds Debian *stable*; the runner image stays pinned.
-- Still pinned by hand, as their upstreams publish no machine-readable releases: TorBox, Android-x86, Manjaro Architect, and new Manjaro GNOME versions. Raspberry Pi OS always downloads the upstream *latest* image.
+- **check_sources.py** asks for every file `lim --type image` offers, without downloading an image, and ends red with one line per dead file. The first word says why: *refused* (the server answers with an error), *unreachable* (no usable answer), *untrusted* (a bad certificate) or *wrong* (a web page, a tiny file, another checksum at the publisher or a malformed address). Run it by hand with Python 3.11 or newer: `PYTHONPATH=. python3 .github/scripts/check_sources.py`.
+- Still pinned by hand: TorBox, Android-x86, new Manjaro GNOME versions and Raspberry Pi OS. Every image of the list has a sha256 or a pinned signing key; a unit test holds that rule.
 
 ## Configuration & Customization 🔧
 

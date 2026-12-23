@@ -1,0 +1,37 @@
+from string import hexdigits
+
+import pytest
+
+from lim import catalog
+from lim.image.acquire import choosers, verify
+from tests.unit.catalog.test_check_sources import check_sources
+
+
+def test_every_distribution_of_the_menu_is_offered():
+    offered = [name for name, _plan in check_sources.offered_images(())]
+    assert len(offered) == len(set(offered))
+    assert {name.split()[0] for name in offered} == set(choosers.DISTRIBUTION_CHOOSERS)
+    for release in catalog.manjaro_gnome_releases():
+        assert f"manjaro gnome {release}" in offered
+
+
+def test_every_offered_image_is_asked_once_with_its_own_trust_anchor():
+    sources = {name: item for item in check_sources.all_sources() for name in item.name.split(", ")}
+    for name, plan in check_sources.offered_images(()):
+        source = sources.pop(name)
+        assert source.url == plan.download_url
+        assert source.checksum == plan.image_checksum
+        assert source.signed is (plan.signing_key_fingerprint is not None)
+        assert source.smallest_bytes == check_sources.SMALLEST_IMAGE_BYTES
+    assert list(sources) == ["retroflag script"]
+    assert sources["retroflag script"].checksum == catalog.retroflag_script()["sha256"]
+    urls = [source.url for source in check_sources.all_sources()]
+    assert len(urls) == len(set(urls))
+
+
+@pytest.mark.parametrize(("name", "plan"), check_sources.offered_images(()))
+def test_every_offered_image_has_a_strong_checksum_or_a_pinned_key(name, plan):
+    digest = plan.image_checksum or ""
+    strong = len(digest) in verify.ALGORITHM_BY_DIGEST_LENGTH and set(digest) <= set(hexdigits)
+    signed = plan.signing_key_fingerprint is not None and plan.signature_not_before is not None
+    assert strong or signed, name
