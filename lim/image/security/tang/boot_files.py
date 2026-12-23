@@ -1,3 +1,4 @@
+import shlex
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -53,10 +54,16 @@ def _relative(path: Path, boot_dir: Path, known: set[str]) -> str:
     if not path.is_absolute() or ".." in path.parts or not path.is_relative_to(boot_dir):
         raise LimError(f"--accept-boot-file {path} lies outside the boot partition {boot_dir}.")
     relative = path.relative_to(boot_dir).as_posix()
-    for spelling in (hashes.escaped(relative), relative):
-        if spelling in known:
-            return spelling
-    raise LimError(f"--accept-boot-file {path} names no file of the boot partition {boot_dir}.")
+    fitting = known & {hashes.escaped(relative), relative}
+    if len(fitting) > 1:
+        raise LimError(
+            f"--accept-boot-file {path} fits two boot files. For the one with exactly this name "
+            f"write {shlex.quote(str(boot_dir / hashes.escaped(relative)))}; for the one that is "
+            f"only listed as {relative} write the invisible character itself."
+        )
+    if not fitting:
+        raise LimError(f"--accept-boot-file {path} names no file of the boot partition {boot_dir}.")
+    return fitting.pop()
 
 
 def _accepted(state: transaction.State, boot_files: tuple[Path, ...]) -> tuple[dict, ...]:
