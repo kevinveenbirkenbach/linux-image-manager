@@ -1,0 +1,36 @@
+name: check-sources
+
+on:
+  schedule:
+    - cron: "47 5 * * 3"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - lim/distributions.yml
+      - lim/pins.yml
+      - lim/catalog.py
+      - lim/image/acquire/choosers.py
+      - lim/image/plan.py
+      - .github/scripts/check_sources.py
+      - .github/workflows/check-sources.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-sources-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update
+      - run: sudo apt-get install -y python3-yaml
+      - run: /usr/bin/python3 .github/scripts/check_sources.py
+        env:
+          PYTHONPATH: ${{ github.workspace }}

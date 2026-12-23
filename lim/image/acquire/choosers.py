@@ -39,15 +39,8 @@ def apply_arch(plan: ImagePlan, version: str) -> None:
 
 def choose_manjaro(plan: ImagePlan) -> None:
     plan.boot_size = "+500M"
-    flavour = _choose("Which Manjaro version", ["architect", "gnome"])
-    if flavour == "architect":
-        plan.image_checksum = "6b1c2fce12f244c1e32212767a9d3af2cf8263b2"
-        plan.base_download_url = (
-            "https://osdn.net/frs/redir.php?m=dotsrc&f=%2Fstorage%2Fg%2Fm%2Fma"
-            "%2Fmanjaro%2Farchitect%2F20.0%2F"
-        )
-        plan.image_name = "manjaro-architect-20.0-200426-linux56.iso"
-    elif flavour == "gnome":
+    flavour = _choose("Which Manjaro version", ["gnome"])
+    if flavour == "gnome":
         apply_manjaro_gnome(
             plan, _choose("Which Gnome release", list(catalog.manjaro_gnome_releases()))
         )
@@ -113,16 +106,14 @@ def apply_raspios(plan: ImagePlan, variant: str) -> None:
 
 
 def choose_torbox(plan: ImagePlan) -> None:
-    plan.base_download_url = "https://www.torbox.ch/data/"
-    plan.image_name = "torbox-20220102-v050.gz"
-    plan.image_checksum = "0E1BA7FFD14AAAE5F0462C8293D95B62C3BF1D9E726E26977BD04772C55680D3"
+    plan.base_download_url = "https://github.com/zotil/TorBox/releases/download/v.0.5.5-22.03.2026/"
+    plan.image_name = "torbox-20260322-v055.img.xz"
+    plan.image_checksum = "4a28964608d54d2541f2078981d9903e5b83dde7fa7a8be5de8e0e33033a1c08"
     plan.boot_size = "+200M"
 
 
 def choose_android_x86(plan: ImagePlan) -> None:
-    plan.base_download_url = (
-        "https://www.fosshub.com/Android-x86.html?dwl=android-x86_64-9.0-r2.iso"
-    )
+    plan.base_download_url = "https://downloads.sourceforge.net/project/android-x86/Release%209.0/"
     plan.image_name = "android-x86_64-9.0-r2.iso"
     plan.image_checksum = "f7eb8fc56f29ad5432335dc054183acf086c539f3990f0b6e9ff58bd6df4604e"
     plan.boot_size = "+500M"
