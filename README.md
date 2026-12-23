@@ -100,7 +100,7 @@ lim/
   distributions.yml   # single point of truth for the image catalog
   pins.yml            # upstream releases, digests and signature floors the update bot refreshes
   configuration/      # package collections used during image setup
-tests/unit/           # unit tests (all external commands mocked)
+tests/unit/           # unit tests (the system's own tools mocked)
 tests/e2e/            # Tor onion unlock end-to-end tests (rootless + QEMU, opt-in)
 tests/e2e/qemu/       # full virtualized build+boot+unlock harness
 tests/lint/           # architecture guards (e.g. max file length)
@@ -213,12 +213,12 @@ cannot detect, and how `--accept-boot-file` accepts a hand edit.
 
 ## Development & Tests 🧪
 
-The unit suite mocks all external commands, so it runs safely on any machine. The end-to-end tests run the real `lim` and are grouped by pytest markers, so local runs stay fast and CI runs everything on every pull request and every push to master:
+The unit suite mocks every tool that reads or changes the system, so it runs safely on any machine; a few tests start a small shell or Python script of their own in a temporary folder. The end-to-end tests run the real `lim` and are grouped by pytest markers, so local runs stay fast and CI runs everything on every pull request and every push to master:
 
 | Target | Marker | Runs |
 |---|---|---|
 | `make test-unit` | none | unit tests only |
-| `make test` | `e2e` | unit tests plus rootless, offline end-to-end tests (onion keygen, SSH host key pinning) |
+| `make test` | `e2e` | unit tests plus rootless, offline end-to-end tests (onion keygen, SSH host keys, their pinning and the SSH settings) |
 | `make test-e2e-root` | `e2e_root` | storage, boot registration, backup and the image flow against loop devices; uses `sudo` and changes `/etc/crypttab`, `/etc/fstab` (backed up and restored) |
 | `make test-fuse` | `e2e_fuse` | the encfs data store (`import`, `lock`, `unlock`, `export`) |
 | `make test-qemu`, `test-qemu-debian`, `test-qemu-tor`, `test-qemu-aarch64` | `e2e_vm` | build, boot and unlock an encrypted VM (see [tests/e2e/qemu/README.md](tests/e2e/qemu/README.md)) |

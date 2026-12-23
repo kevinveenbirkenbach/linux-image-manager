@@ -1,7 +1,11 @@
 import subprocess
 
+import pytest
+
 from lim.image.initramfs.update import remote_target
 from lim.image.initramfs.update.remote_target import Connection
+
+pytestmark = pytest.mark.e2e
 
 
 def _settings(tmp_path, own_config):

@@ -93,10 +93,11 @@ volume. QEMU boots the `virt` machine with a
 `boot/endpoint.py` probes the unlock endpoint while the guest boots, and the
 first delivery starts as soon as an SSH server greets. Without an answer it
 starts after `initial_delivery_delay`, or when a probe that is still waiting on
-Tor returns. Over Tor every probe and every delivery first asks the host's Tor
-client for a new identity, because a client repeats no failed onion lookup for
-15 minutes. Chutney guests and the Tang tests that hold the passphrase back on
-purpose are not probed.
+Tor returns. On the live Tor network every probe and every delivery first asks
+the host's Tor client for a new identity, because a client repeats no failed
+onion lookup for 15 minutes. The Chutney network has no control socket here, so
+its guests are not probed and their deliveries skip that request. The Tang tests
+that hold the passphrase back on purpose are not probed either.
 
 ## Keeping the host rootless
 

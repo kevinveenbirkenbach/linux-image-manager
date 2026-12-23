@@ -21,7 +21,11 @@ from tests.unit.image.initramfs.boot_update_image import (
     signal_before,
     stub_new_onion,
 )
-from tests.unit.image.tang.tamper.conftest import leave_failed_transaction, sha, tamper_found
+from tests.unit.image.tang.tamper.conftest import (
+    leave_failed_transaction,
+    sha,
+    tamper_found,
+)
 
 pytestmark = pytest.mark.usefixtures("fake_runner")
 

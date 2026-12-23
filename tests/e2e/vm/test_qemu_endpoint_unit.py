@@ -2,6 +2,7 @@ import contextlib
 import os
 import socket
 import threading
+import time
 from collections.abc import Callable, Iterator
 
 import pytest
@@ -13,6 +14,7 @@ from tests.e2e.qemu.timing import BootBudget
 from tests.e2e.vm.test_qemu_harness_unit import _spec
 
 GRANTED = b"250 OK\r\n250 OK\r\n250 closing connection\r\n"
+BETWEEN_PIECES = 0.02
 
 
 @contextlib.contextmanager
@@ -39,6 +41,13 @@ def _guest(greeting: bytes) -> Iterator[int]:
         yield server.getsockname()[1]
 
 
+def _in_pieces(connection: socket.socket, reply: bytes) -> None:
+    connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+    for position in range(len(reply)):
+        connection.sendall(reply[position : position + 1])
+        time.sleep(BETWEEN_PIECES)
+
+
 @contextlib.contextmanager
 def _tor_control(path, reply: bytes) -> Iterator[list[bytes]]:
     received = []
@@ -58,12 +67,49 @@ class TestDirectAnswer:
         with _guest(b"SSH-2.0-dropbear\r\n") as port:
             assert endpoint.answers(_spec(direct_ssh_port=port))
 
+    def test_a_greeting_that_arrives_in_pieces_answers(self):
+        server = socket.create_server(("127.0.0.1", 0))
+        with _serving(server, lambda connection: _in_pieces(connection, b"SSH-")):
+            assert endpoint.answers(_spec(direct_ssh_port=server.getsockname()[1]))
+
     def test_a_forwarded_port_without_a_guest_server_does_not_answer(self):
         with _guest(b"") as port:
             assert not endpoint.answers(_spec(direct_ssh_port=port))
 
     def test_a_closed_port_does_not_answer(self):
         assert not endpoint.answers(_spec(direct_ssh_port=tor_harness.free_port()))
+
+
+class TestSocksReply:
+    ACCEPTED = b"\x05\x00"
+    HOST = b"\x07a.onion"
+
+    @contextlib.contextmanager
+    def _proxy(self, reply):
+        def talk(connection: socket.socket) -> None:
+            tor_harness.receive(connection, 3)
+            _in_pieces(connection, self.ACCEPTED)
+            connection.recv(endpoint.CONTROL_REPLY_BYTES)
+            _in_pieces(connection, reply)
+
+        server = socket.create_server(("127.0.0.1", 0))
+        with _serving(server, talk):
+            yield server.getsockname()[1]
+
+    @pytest.mark.parametrize("address", [b"\x01" + bytes(4), b"\x04" + bytes(16), b"\x03" + HOST])
+    def test_a_reply_that_arrives_in_pieces_is_read_to_its_end(self, address):
+        reply = b"\x05\x00\x00" + address + bytes(2)
+        with (
+            self._proxy(reply + b"SSH-") as port,
+            tor_harness.socks5_connect(port, "a.onion", endpoint.SSH_PORT, 10) as connection,
+        ):
+            assert tor_harness.receive(connection, 4) == b"SSH-"
+
+    def test_a_proxy_that_hangs_up_inside_its_reply_does_not_answer(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(endpoint, "forget_failed_lookups", lambda _path: None)
+        with self._proxy(b"\x05\x00") as port:
+            spec = _spec(tor_control=tmp_path / "control", socks_port=port, onion_address="a.onion")
+            assert not endpoint.answers(spec)
 
 
 class TestOnionAnswer:

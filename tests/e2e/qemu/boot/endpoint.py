@@ -29,7 +29,7 @@ def forget_failed_lookups(control_socket: Path) -> None:
 
 
 def _greets(connection: socket.socket) -> bool:
-    return connection.recv(len(SSH_GREETING), socket.MSG_WAITALL) == SSH_GREETING
+    return tor_harness.receive(connection, len(SSH_GREETING)) == SSH_GREETING
 
 
 def _direct_answers(port: int) -> bool:

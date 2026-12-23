@@ -85,25 +85,33 @@ def wait_bootstrapped(log_path: Path, process: subprocess.Popen) -> None:
     raise RuntimeError("Tor did not bootstrap in time.")
 
 
+def receive(sock: socket.socket, count: int) -> bytes:
+    data = b""
+    while len(data) < count:
+        chunk = sock.recv(count - len(data))
+        if not chunk:
+            raise ConnectionError(f"The connection ended after {len(data)} of {count} bytes.")
+        data += chunk
+    return data
+
+
 def _socks5_handshake(
     sock: socket.socket, onion_host: str, onion_port: int, timeout: float
 ) -> None:
     sock.sendall(b"\x05\x01\x00")
-    if sock.recv(2) != b"\x05\x00":
+    if receive(sock, 2) != b"\x05\x00":
         raise RuntimeError("SOCKS5 handshake rejected.")
     host = onion_host.encode()
     request = b"\x05\x01\x00\x03" + bytes([len(host)]) + host + struct.pack(">H", onion_port)
     sock.settimeout(timeout)
     sock.sendall(request)
-    header = sock.recv(4)
-    if len(header) < 2 or header[1] != 0x00:
-        code = header[1] if len(header) >= 2 else -1
+    _version, code, _reserved, atyp = receive(sock, 4)
+    if code != 0x00:
         raise RuntimeError(f"SOCKS5 CONNECT failed (reply code {code}).")
-    atyp = header[3]
     tail = {0x01: 4, 0x04: 16}.get(atyp)
     if tail is None:
-        tail = sock.recv(1)[0]
-    sock.recv(tail + 2)
+        tail = receive(sock, 1)[0]
+    receive(sock, tail + 2)
 
 
 def socks5_connect(
