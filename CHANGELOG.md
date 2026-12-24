@@ -15,7 +15,8 @@ Added:
 Changed:
 
 - Disks: names, folders and key files follow the disk, not its port
-- Disks: a cancelled run is undone, a second run changes nothing
+- Disks: a second *mount*, *umount* or boot registration changes nothing
+- Disks: a cancelled run is undone, but contents it erased stay lost
 - Disks: a missing disk no longer stops the start of the machine
 - Disks: a disk that is not registered is mounted with *nosuid,nodev*
 - Disks: lim needs Linux 5.15 and stops when the chosen disk was swapped
