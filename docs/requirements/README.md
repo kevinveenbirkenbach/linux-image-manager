@@ -7,3 +7,4 @@
 | [003](003-tang-unlock-initramfs.md) | Self-unlock through Clevis and Tang over WireGuard or Tor | open |
 | [004](004-tang-release-window-role.md) | Tang release window as an Infinito role | open, after 003; role repo `i8-role-svc-luks-unlock` |
 | [005](005-lim-skills.md) | Agent skills for hardware setup with lim | open |
+| [009](009-storage-that-survives.md) | Storage that survives a changed name, a missing disk, a cancelled and a second run | open |

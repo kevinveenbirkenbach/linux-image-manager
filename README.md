@@ -12,7 +12,7 @@ Linux Image Manager (lim) is a Python tool for downloading, configuring, and man
 - **Encrypted Storage:** Configure LUKS encryption for secure image management.
 - **Tor Onion Unlock:** Optionally bake a Tor onion service into the initramfs so the dropbear LUKS unlock shell stays reachable behind NAT or dynamic IPs.
 - **Virtual RAID1:** Easily set up virtual Btrfs RAID1 for data redundancy.
-- **Backup & Restore:** Create image backups from devices using dd.
+- **Backup & Restore:** Create image backups from devices using dd and write them back.
 - **Chroot Environment:** Easily enter a chroot shell to maintain or modify Linux images.
 - **Data Import/Export:** Sync personal data into an encfs-encrypted store and back.
 - **Automated Procedures:** Simplify partitioning, formatting, mounting, and more.
@@ -29,7 +29,7 @@ This command makes Linux Image Manager globally available as `lim` in your termi
 
 The only Python dependency is **PyYAML** (`>=6`), used to read the image catalog. The pip/wheel install pulls it in automatically; on the `package-manager`/symlink install path make sure it is present (`python-yaml` on Arch). The commands also call the usual system tools (`cryptsetup`, `fdisk`, `dd`, `rsync`, `wget`, `gpg`, `encfs`, `pv`, `bsdtar`, ...), so those need to be installed for the command you use.
 
-Commands that erase a disk (`guided`, `image`, `single`, `raid1`) and the offline `boot-update` need Linux 5.15 or newer: it gives every disk you plug in a new number, which is how `lim` notices that the disk you confirmed was unplugged or swapped before `lim` writes to it.
+Commands that erase a disk (`guided`, `image`, `single`, `raid1`, `restore`), `backup` and the offline `boot-update` need Linux 5.15 or newer: it gives every disk you plug in a new number, which is how `lim` notices that the disk you chose was unplugged or swapped before `lim` writes to it or while `lim` copies it.
 
 ## Usage ⚙️
 
@@ -43,10 +43,11 @@ Commands that erase a disk (`guided`, `image`, `single`, `raid1`) and the offlin
 | `single`      | Set up LUKS encryption with Btrfs on a single drive.                        |
 | `raid1`       | Set up an encrypted virtual Btrfs RAID1 across two drives.                  |
 | `profiles`    | List the bundled hardware profiles (no root); `--type guided --profile NAME` starts from one. |
-| `backup`      | Create an image backup from a memory device using dd.                      |
+| `backup`      | Copy an unmounted memory device to a new image file with dd; never overwrites an image. |
+| `restore`     | Write a backup image back to a memory device and overwrite it.              |
 | `chroot`      | Mount an image and open a shell inside it.                                  |
-| `mount`       | Unlock and mount an encrypted drive.                                        |
-| `umount`      | Unmount an encrypted drive and close the mapper.                            |
+| `mount`       | Unlock and mount an encrypted drive; run it for both disks of a RAID1.      |
+| `umount`      | Unmount an encrypted drive and close its mapper, for a RAID1 both.          |
 | `single-boot` | Register a single encrypted drive for automount on boot (keyfile, crypttab, fstab). |
 | `raid1-boot`  | Register an encrypted RAID1 for automount on boot.                          |
 | `unlock`      | Decrypt the encfs data store.                                               |
@@ -79,9 +80,79 @@ lim --type raid1
 # Back up a memory device to an image file
 lim --type backup
 
+# Write that image back to a memory device
+lim --type restore
+
 # Enter a chroot environment for a Linux image
 lim --type chroot
 ```
+
+## Encrypted Data Disks 💽
+
+`single` and `raid1` set a disk up, `mount` and `umount` use it, `single-boot`
+and `raid1-boot` mount it at every start. The mapper, the folder below
+`/media` and the key file below `/etc/luks-keys` are named
+`encrypteddrive-<UUID>` after the disk itself, so it does not matter which
+port it is in or whether Linux calls it `sda` or `sdb` today.
+
+- **Every command can run twice.** The second run changes nothing. `single`
+  and `raid1` refuse a disk that is already encrypted.
+- **A cancelled run is undone**, by `single`, `raid1`, `mount`, `single-boot`,
+  `raid1-boot`, `backup` and `restore`. `lim` says "Everything this run changed
+  is undone" or names what is left and the command that removes it. Only a
+  power cut, `kill -9` or `Ctrl + \` gets past that. A cancelled `umount` is
+  finished by the next one.
+- **Registered with an older lim?** Run `single-boot` or `raid1-boot` once
+  more. Names, folder and key file stay as they are; the lines in
+  `/etc/crypttab` and `/etc/fstab` get the options that let the machine start
+  without the disk.
+- **A missing disk does not stop the start.** The machine waits up to 90
+  seconds for it and then goes on. A service that writes to the disk would
+  then write into the empty folder: give its unit `RequiresMountsFor=<folder>`
+  with the folder that stands in `/etc/fstab`. For a RAID1 it carries the UUID
+  of the file system, not that of a disk.
+- **A disk without a line in `/etc/fstab` is mounted with `nosuid,nodev`**, so
+  that a disk from another machine brings no programs with the rights of root.
+
+### One Disk of a RAID1 Is Missing
+
+The machine starts without the volume. `lim --type mount` on the disk that is
+left prints the command that shows the files,
+`mount -o degraded /dev/mapper/<name> <folder>`. If the other disk was only
+unplugged, plug it in instead. If it comes back after you wrote something
+without it, unmount, mount both disks and let the older one catch up:
+
+```bash
+btrfs scrub start -B <folder>
+btrfs balance start -dconvert=raid1,soft -mconvert=raid1,soft <folder>
+```
+
+Never mount each disk alone and write to both: they cannot be joined again.
+
+To replace a lost disk, mount the one that is left with that command, then,
+with `/dev/sdX` as the new disk:
+
+```bash
+cryptsetup luksFormat /dev/sdX                 # erases the new disk
+cryptsetup open /dev/sdX new
+btrfs filesystem show <folder>                 # devid of the missing disk: 1 or 2
+btrfs replace start -B <devid> /dev/mapper/new <folder>
+btrfs balance start -dconvert=raid1,soft -mconvert=raid1,soft <folder>
+lim --type raid1-boot                          # choose the old and the new disk
+```
+
+Then remove the line of the lost disk from `/etc/crypttab` and its key file
+from `/etc/luks-keys`. The folder keeps its name. If the lost disk was
+registered by an older lim, `/etc/fstab` may still name it: `raid1-boot` prints
+such a line, take its folder over into the new line and remove it.
+
+### Backup and Restore
+
+`backup` needs the disk unmounted and as much free space as the disk is
+large. The image holds the disk as it is: an encrypted disk stays encrypted in
+it and needs the passphrase it had on that day. A restored disk has the same
+UUIDs as the original, so never plug both in at once. On a larger device
+everything behind the image keeps its old content; `lim` says how much.
 
 ## Project Structure 🗂️
 

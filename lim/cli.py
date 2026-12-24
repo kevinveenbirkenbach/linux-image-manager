@@ -79,9 +79,12 @@ COMMANDS: dict[str, Command] = {
     ),
     "backup": Command(
         backup.run_backup,
-        "Backup Image Setup:\n"
-        "  - Creates an image backup from a memory device to a file.\n"
-        "  - Uses dd to transfer the image from the specified device to an image file.",
+        "Backup Image Setup:\n  - Copies an unmounted memory device with dd to a new image file.",
+        needs_root=True,
+    ),
+    "restore": Command(
+        backup.run_restore,
+        "Restore Image:\n  - Writes a backup image back to a memory device and overwrites it.",
         needs_root=True,
     ),
     "chroot": Command(
@@ -134,7 +137,6 @@ COMMANDS: dict[str, Command] = {
         needs_root=False,
     ),
 }
-
 
 LISTINGS = ("profiles",)
 
@@ -209,9 +211,8 @@ def _use_pinned_catalog(path: Path | None, sha256: str | None) -> None:
 
 
 def _failure_code(args: argparse.Namespace) -> int:
-    if args.type == "boot-update" and args.check:
-        return boot_update_options.CHECK_FAILED
-    return 1
+    checking = args.type == "boot-update" and args.check
+    return boot_update_options.CHECK_FAILED if checking else 1
 
 
 def _announce(name: str, command: Command, *, confirm: bool) -> None:
@@ -224,7 +225,7 @@ def _announce(name: str, command: Command, *, confirm: bool) -> None:
 
 
 def main(argv: list[str] | None = None) -> None:
-    sys.stdout.reconfigure(line_buffering=True)
+    sys.stdout.reconfigure(line_buffering=True, errors="backslashreplace")
     parser = build_parser()
     args = parser.parse_args(argv)
     command = COMMANDS[args.type]

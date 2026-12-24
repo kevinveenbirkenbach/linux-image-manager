@@ -1,3 +1,5 @@
+import stat
+
 import pytest
 
 from lim.core import luks
@@ -6,75 +8,77 @@ from lim.core.errors import LimError
 LUKS_DUMP = """\
 LUKS header information
 Version:        2
-UUID:           1234-abcd-5678
+UUID:           12345678-abcd-4bcd-8bcd-123456789abc
 """
 
 
 def test_luks_uuid_parsed_from_dump(fake_runner):
     fake_runner.outputs["luksDump"] = LUKS_DUMP
-    assert luks.luks_uuid("/dev/sda1") == "1234-abcd-5678"
+    assert luks.luks_uuid("/dev/sda1") == "12345678-abcd-4bcd-8bcd-123456789abc"
 
 
-def test_luks_uuid_missing_raises(fake_runner):
-    fake_runner.outputs["luksDump"] = "no uuid here"
-    with pytest.raises(LimError):
+@pytest.mark.parametrize(
+    "written", ["", "/../../../x", "$(id);x", "12345678-abcd-4bcd-8bcd-123456789abc/x"]
+)
+def test_a_uuid_that_is_no_uuid_never_becomes_a_name(fake_runner, written):
+    fake_runner.outputs["luksDump"] = f"Version: 1\nUUID:          \t{written}\n"
+    with pytest.raises(LimError, match="no valid UUID"):
         luks.luks_uuid("/dev/sda1")
 
 
-def test_update_fstab_is_idempotent(tmp_path):
-    fstab = tmp_path / "fstab"
-    fstab.write_text("# existing\n")
-    luks.update_fstab("/dev/mapper/x", "/media/x", fstab_path=fstab)
-    luks.update_fstab("/dev/mapper/x", "/media/x", fstab_path=fstab)
-    lines = fstab.read_text().splitlines()
-    assert lines.count("/dev/mapper/x /media/x btrfs   defaults   0       2") == 1
+@pytest.fixture
+def key(tmp_path):
+    folder = tmp_path / "luks-keys"
+    folder.mkdir()
+    return folder / "encrypteddrive-1234.keyfile"
 
 
-def test_create_luks_key_and_update_crypttab(tmp_path, fake_runner):
-    fake_runner.outputs["luksDump"] = LUKS_DUMP
-    key_dir = tmp_path / "luks-keys"
-    crypttab = tmp_path / "crypttab"
-
-    luks.create_luks_key_and_update_crypttab(
-        "encrypteddrive-sda",
-        "/dev/sda1",
-        key_directory=key_dir,
-        crypttab_path=crypttab,
-    )
-
-    keyfile = key_dir / "encrypteddrive-sda.keyfile"
-    assert len(fake_runner.find("dd", "if=/dev/urandom", f"of={keyfile}")) == 1
-    assert len(fake_runner.find("cryptsetup", "luksAddKey", "/dev/sda1")) == 1
-    assert len(fake_runner.find("cryptsetup", "luksOpen", f"--key-file={keyfile}")) == 1
-    expected_entry = f"encrypteddrive-sda UUID=1234-abcd-5678 {keyfile} luks"
-    assert expected_entry in crypttab.read_text().splitlines()
-
-    luks.create_luks_key_and_update_crypttab(
-        "encrypteddrive-sda",
-        "/dev/sda1",
-        key_directory=key_dir,
-        crypttab_path=crypttab,
-    )
-    assert crypttab.read_text().splitlines().count(expected_entry) == 1
-
-
-def test_keyfile_is_created_root_only_before_the_key_is_written(tmp_path, fake_runner):
-    fake_runner.outputs["luksDump"] = LUKS_DUMP
-    key_dir = tmp_path / "luks-keys"
-    keyfile = key_dir / "encrypteddrive-sda.keyfile"
-
-    luks.create_luks_key_and_update_crypttab(
-        "encrypteddrive-sda",
-        "/dev/sda1",
-        key_directory=key_dir,
-        crypttab_path=tmp_path / "crypttab",
-    )
+def test_a_key_file_is_random_root_only_and_on_disk_before_the_drive_knows_it(fake_runner, key):
+    luks.add_key("/dev/sda1", key)
 
     commands = fake_runner.commands()
-    create_dir = ["install", "-d", "-m", "0700", str(key_dir)]
-    create_key = ["install", "-m", "0600", "/dev/null", str(keyfile)]
-    write_key = fake_runner.find("dd", "if=/dev/urandom", f"of={keyfile}")[0]
-    assert commands.index(create_dir) < commands.index(create_key) < commands.index(write_key)
+    create_dir = ["install", "-d", "-m", "0700", str(key.parent)]
+    add_key = ["cryptsetup", "luksAddKey", "/dev/sda1", str(key)]
+    assert commands.index(create_dir) < commands.index(["sync"]) < commands.index(add_key)
     assert (create_dir, True) in fake_runner.sudo_log
-    assert (create_key, True) in fake_runner.sudo_log
-    assert not key_dir.exists()
+    assert (add_key, True) in fake_runner.sudo_log
+    assert stat.S_IMODE(key.stat().st_mode) == 0o600
+    assert len(key.read_bytes()) == luks.KEY_BYTES
+    assert len(set(key.read_bytes())) > 200
+
+
+def test_a_key_file_that_exists_is_not_written(fake_runner, key):
+    key.write_text("the key of another drive")
+    with pytest.raises(FileExistsError):
+        luks.add_key("/dev/sda1", key)
+    assert key.read_text() == "the key of another drive"
+    assert fake_runner.find("luksAddKey") == []
+
+
+def test_a_key_that_does_not_open_the_drive_fails(fake_runner, key):
+    fake_runner.returncodes["--test-passphrase"] = luks.WRONG_KEY
+    with pytest.raises(LimError, match="does not open /dev/sda1"):
+        luks.add_key("/dev/sda1", key)
+
+
+def test_a_dropped_key_leaves_the_drive_before_its_file_goes(fake_runner, key):
+    key.touch()
+    luks.drop_key("/dev/sda1", key)
+    assert fake_runner.find("luksRemoveKey", "/dev/sda1", str(key))
+    assert not key.exists()
+
+
+def test_a_key_the_drive_does_not_know_loses_only_its_file(fake_runner, key):
+    key.touch()
+    fake_runner.returncodes["--test-passphrase"] = luks.WRONG_KEY
+    luks.drop_key("/dev/sda1", key)
+    assert fake_runner.find("luksRemoveKey") == []
+    assert not key.exists()
+
+
+def test_a_key_file_stays_when_the_drive_cannot_be_asked(fake_runner, key):
+    key.touch()
+    fake_runner.returncodes["--test-passphrase"] = 4
+    with pytest.raises(LimError, match="could not test"):
+        luks.drop_key("/dev/sda1", key)
+    assert key.exists()

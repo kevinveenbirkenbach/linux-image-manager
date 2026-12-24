@@ -39,6 +39,16 @@ def test_output_reaches_a_pipe_before_the_command_runs(monkeypatch):
     assert b"Selected command: lock" in written[0]
 
 
+def test_a_name_in_another_encoding_can_be_printed(monkeypatch):
+    raw = io.BytesIO()
+    monkeypatch.setattr(sys, "stdout", io.TextIOWrapper(raw, encoding="utf-8"))
+    monkeypatch.setitem(
+        cli.COMMANDS, "lock", Command(lambda: print("/media/\udcfc"), "d", needs_root=False)
+    )
+    cli.main(["--type", "lock", "--auto-confirm"])
+    assert b"/media/\\udcfc" in raw.getvalue()
+
+
 def test_needs_root_command_requests_root(monkeypatch):
     escalated = []
     monkeypatch.setattr(system, "ensure_root", lambda: escalated.append(True))

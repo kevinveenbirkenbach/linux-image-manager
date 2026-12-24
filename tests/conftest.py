@@ -48,6 +48,7 @@ class FakeRunner:
         self.calls: list[tuple[str, list, str | None]] = []
         self.outputs: dict[str, str] = {}
         self.failures: set[str] = set()
+        self.returncodes: dict[str, int] = {}
         self.success_by_fragment: dict[str, bool] = {}
         self.sudo_log: list[tuple[list[str], bool]] = []
         self.busy: set[str] = set()
@@ -68,7 +69,9 @@ class FakeRunner:
         cmd = [str(part) for part in cmd]
         self.calls.append(("run", cmd, options.get("input_text")))
         self.sudo_log.append((cmd, bool(options.get("sudo"))))
-        returncode = 1 if self._fails(cmd) else 0
+        joined = " ".join(cmd)
+        codes = [code for fragment, code in self.returncodes.items() if fragment in joined]
+        returncode = 1 if self._fails(cmd) else max(codes, default=0)
         if options.get("check") is not False and returncode != 0:
             raise _failure(cmd, options.get("error_msg"))
         return subprocess.CompletedProcess(cmd, returncode)

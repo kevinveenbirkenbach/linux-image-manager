@@ -1,0 +1,128 @@
+import stat
+
+import pytest
+
+from lim.core.errors import LimError
+from lim.storage import tables
+from lim.storage.undo import Undo
+
+FSTAB = """\
+# made by hand
+UUID=root / ext4 defaults 0 1
+
+/dev/mapper/data   /media/data btrfs   compress=zstd,noatime   0       2
+"""
+ROW = ["/dev/mapper/data", "/media/data", "btrfs", "compress=zstd,noatime", "0", "2"]
+
+
+def test_an_upgraded_line_keeps_its_options_and_every_other_line():
+    changed = tables.upgraded(FSTAB, ROW, ROW, "nofail")
+    assert changed.splitlines()[:3] == FSTAB.splitlines()[:3]
+    assert changed.splitlines()[3] == (
+        "/dev/mapper/data /media/data btrfs compress=zstd,noatime,nofail 0 2"
+    )
+
+
+@pytest.mark.parametrize("options", ["noauto", "nofail,ro,x-systemd.device-timeout=5"])
+def test_a_line_that_needs_nothing_stays_as_it_is(options):
+    row = ["/dev/mapper/data", "/media/data", "btrfs", options, "0", "2"]
+    text = "  ".join(row) + "\n"
+    assert tables.upgraded(text, row, row, "nofail,x-systemd.device-timeout=90s") == text
+
+
+def test_a_line_with_nofail_still_gets_the_order_it_lacks():
+    row = ["/dev/mapper/data", "/media/data", "btrfs", "defaults,nofail", "0", "2"]
+    changed = tables.upgraded(" ".join(row), row, row, tables.SURVIVES_FSTAB)
+    assert changed.split()[3] == f"defaults,{tables.SURVIVES_FSTAB}"
+
+
+def test_a_crypttab_line_without_options_gets_them():
+    row = ["data", "UUID=1", "/key"]
+    assert tables.upgraded("data UUID=1 /key", row, row, "nofail") == "data UUID=1 /key nofail"
+
+
+def test_an_order_of_the_user_does_not_replace_the_order_before_local_fs():
+    options = "nofail,x-systemd.before=smbd.service,x-systemd.device-timeout=5"
+    row = ["/dev/mapper/data", "/media/data", "btrfs", options, "0", "2"]
+    changed = tables.upgraded(" ".join(row), row, row, tables.SURVIVES_FSTAB)
+    assert changed.split()[3] == f"{options},x-systemd.before=local-fs.target"
+
+
+@pytest.mark.parametrize(
+    ("options", "used"),
+    [
+        (f"defaults,noauto,{tables.SURVIVES_FSTAB}", []),
+        (
+            "nofail,ro,subvol=@my\\040data,X-mount.subdir=a",
+            ["ro", "subvol=@my data", "X-mount.subdir=a"],
+        ),
+        ("", []),
+    ],
+)
+def test_only_the_options_of_the_mount_itself_are_used_for_a_mount(options, used):
+    assert tables.mount_options(["/dev/mapper/data", "/media/data", "btrfs", options]) == used
+
+
+def test_an_appended_line_does_not_join_an_unfinished_last_line():
+    assert tables.appended("last", "new") == "last\nnew\n"
+    assert tables.appended("", "new") == "new\n"
+
+
+@pytest.fixture
+def table(tmp_path):
+    path = tmp_path / "fstab"
+    path.write_text(FSTAB)
+    path.chmod(0o644)
+    return path
+
+
+def test_a_changed_table_keeps_its_mode_and_comes_back_byte_for_byte(table):
+    undo = Undo()
+    tables.change(table, lambda text: tables.appended(text, "new"), undo)
+    assert table.read_text() == f"{FSTAB}new\n"
+    assert stat.S_IMODE(table.stat().st_mode) == 0o644
+
+    assert undo.run() == []
+    assert table.read_text() == FSTAB
+    assert [path.name for path in table.parent.iterdir()] == ["fstab"]
+
+
+def test_a_table_in_another_encoding_and_with_other_line_ends_keeps_every_byte(table):
+    old = b"# Sch\xfcssel\r\n/dev/mapper/data /media/data btrfs ro 0 2\r\nlast"
+    table.write_bytes(old)
+    row = ["/dev/mapper/data", "/media/data", "btrfs", "ro", "0", "2"]
+    undo = Undo()
+    tables.change(table, lambda text: tables.upgraded(text, row, row, "nofail"), undo)
+    assert table.read_bytes() == old.replace(b"btrfs ro", b"btrfs ro,nofail")
+    assert undo.run() == []
+    assert table.read_bytes() == old
+
+
+def test_an_unchanged_table_is_not_written(table):
+    before = table.stat().st_ino
+    tables.change(table, lambda text: text, Undo())
+    assert table.stat().st_ino == before
+
+
+def test_a_table_lim_made_is_removed_again(tmp_path):
+    undo = Undo()
+    tables.change(tmp_path / "crypttab", lambda text: tables.appended(text, "new"), undo)
+    assert undo.run() == []
+    assert not (tmp_path / "crypttab").exists()
+
+
+def test_undo_leaves_lines_somebody_else_added_meanwhile(table):
+    undo = Undo()
+    tables.change(table, lambda text: tables.appended(text, "new"), undo)
+    table.write_text("rewritten by hand\n")
+    left = undo.run()
+    assert "changed by somebody else" in left[0]
+    assert table.read_text() == "rewritten by hand\n"
+
+
+def test_a_failed_write_leaves_the_table_and_no_copy(table, monkeypatch):
+    monkeypatch.setattr(tables.os, "fsync", lambda _fd: (_ for _ in ()).throw(LimError("full")))
+    with pytest.raises(LimError, match="full"):
+        tables.change(table, lambda text: tables.appended(text, "new"), Undo())
+    assert table.read_text() == FSTAB
+    assert [path.name for path in table.parent.iterdir()] == ["fstab"]
