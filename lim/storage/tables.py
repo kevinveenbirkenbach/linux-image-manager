@@ -36,8 +36,11 @@ def crypttab_row(text: str, uuid: str) -> list[str] | None:
     return next((row for row in rows(text) if row[1:2] == [f"UUID={uuid}"]), None)
 
 
-def named_device(row: list[str]) -> str:
-    source = re.sub("[\"']", "", "".join(row[1:2]))
+def crypttab_source(row: list[str]) -> str:
+    return re.sub("[\"']", "", "".join(row[1:2]))
+
+
+def named_device(source: str) -> str:
     tag, _, value = source.partition("=")
     if value and not source.startswith("/"):
         source = str(DISK_LINKS / f"by-{tag.lower()}" / value)

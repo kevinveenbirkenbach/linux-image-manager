@@ -201,6 +201,8 @@ flowchart TD
   name, the folder, the key file and the number of key slots when
   `lim --type single-boot` runs again; only the options are added, and lim
   prints both lines before and after.
+- [ ] A crypttab line with the UUID of another disk is left alone, also while a
+  link of that disk in `/dev/disk/by-uuid` still points to the new disk.
 - [ ] Two disks an older lim gave the same name are refused with the crypttab
   line to remove; `/etc/crypttab` stays unchanged.
 - [ ] A disk registered by hand without a key file, with the key file of

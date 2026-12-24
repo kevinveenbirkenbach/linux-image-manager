@@ -4,12 +4,9 @@ import pytest
 
 from lim.core import luks
 from tests.e2e.storage import blockdev
-from tests.e2e.storage.blockdev import passphrase_after, select
+from tests.e2e.storage.blockdev import ADD_KEY, OPEN, passphrase_after, select
 
-pytestmark = [*blockdev.ROOT_STORAGE, pytest.mark.usefixtures("boot_registry")]
-
-ADD_KEY = "Running: cryptsetup luksAddKey"
-OPEN = "Running: cryptsetup luksOpen"
+pytestmark = blockdev.BOOT_STORAGE
 
 
 def test_a_second_single_boot_changes_nothing(lim, single, state):

@@ -41,6 +41,9 @@ ROOT_STORAGE = [
         reason=f"needs root and {', '.join(ROOT_TOOLS)}",
     ),
 ]
+BOOT_STORAGE = [*ROOT_STORAGE, pytest.mark.usefixtures("boot_registry")]
+ADD_KEY = "Running: cryptsetup luksAddKey"
+OPEN = "Running: cryptsetup luksOpen"
 
 
 @dataclass(frozen=True)

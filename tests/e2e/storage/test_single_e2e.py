@@ -8,14 +8,13 @@ from lim.core.errors import LimError
 from lim.storage import single_drive
 from tests.e2e.dialog import Step
 from tests.e2e.storage import blockdev
-from tests.e2e.storage.blockdev import confirm, passphrase_after, select
+from tests.e2e.storage.blockdev import OPEN, confirm, passphrase_after, select
 
 pytestmark = blockdev.ROOT_STORAGE
 
 DRIVE_MIB = 320
 SWAP_MIB = 8
 PAYLOAD = "written through lim mount\n"
-OPEN = "Running: cryptsetup luksOpen"
 
 
 def test_single_drive_keeps_data_across_mount_cycles(drives, lim, tmp_path):

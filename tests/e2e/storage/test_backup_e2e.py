@@ -5,13 +5,12 @@ import pytest
 
 from tests.e2e.dialog import Step
 from tests.e2e.storage import blockdev
-from tests.e2e.storage.blockdev import confirm, passphrase_after, select
+from tests.e2e.storage.blockdev import OPEN, confirm, passphrase_after, select
 
 pytestmark = blockdev.ROOT_STORAGE
 
 SOURCE_MIB = 8
 DRIVE_MIB = 320
-OPEN = "Running: cryptsetup luksOpen"
 
 
 def _back_up(target: blockdev.Drive, image_stem: Path) -> list[Step]:

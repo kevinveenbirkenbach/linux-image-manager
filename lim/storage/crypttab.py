@@ -71,10 +71,14 @@ def _only_line(target: StorageTarget, lines: list[list[str]]) -> list[str]:
     return row
 
 
+def _names(target: StorageTarget, source: str) -> bool:
+    if source.startswith("UUID="):
+        return source == f"UUID={target.uuid}"
+    return tables.named_device(source) == os.path.realpath(target.luks_path)
+
+
 def _lines_of(target: StorageTarget, rows: list[list[str]]) -> list[list[str]]:
-    disk = os.path.realpath(target.luks_path)
-    by_uuid = [f"UUID={target.uuid}"]
-    return [row for row in rows if row[1:2] == by_uuid or tables.named_device(row) == disk]
+    return [row for row in rows if _names(target, tables.crypttab_source(row))]
 
 
 def _keeps_its_key(row: list[str], others: list[list[str]], own_key: Path) -> bool:

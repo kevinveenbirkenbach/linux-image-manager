@@ -1,14 +1,12 @@
 import stat
 from pathlib import Path
 
-import pytest
-
 from lim.core import luks
 from lim.storage import tables
 from tests.e2e.storage import blockdev
-from tests.e2e.storage.blockdev import passphrase_after, select
+from tests.e2e.storage.blockdev import ADD_KEY, passphrase_after, select
 
-pytestmark = [*blockdev.ROOT_STORAGE, pytest.mark.usefixtures("boot_registry")]
+pytestmark = blockdev.BOOT_STORAGE
 
 DRIVE_MIB = 320
 
@@ -18,7 +16,7 @@ def _keyfile(luks_path: str) -> Path:
 
 
 def _add_key_step(luks_path: str):
-    return passphrase_after(f"Running: cryptsetup luksAddKey {luks_path} {_keyfile(luks_path)}\n")
+    return passphrase_after(f"{ADD_KEY} {luks_path} {_keyfile(luks_path)}\n")
 
 
 def _assert_registered_keyfile(luks_path: str) -> None:

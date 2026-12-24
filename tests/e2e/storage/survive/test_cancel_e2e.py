@@ -1,10 +1,14 @@
+import contextlib
 import os
+import pty
 import re
 import signal
 import subprocess
 import sys
 import tempfile
+import termios
 import time
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -17,7 +21,7 @@ from tests.e2e.dialog import MAIN_PATH, Step, _await_marker, _Transcript
 from tests.e2e.storage import blockdev
 from tests.e2e.storage.dialogue import lim_env
 
-pytestmark = [*blockdev.ROOT_STORAGE, pytest.mark.usefixtures("boot_registry")]
+pytestmark = blockdev.BOOT_STORAGE
 
 OLD_CONTENT = b"old content " * (blockdev.MIB // 12)
 WAIT_SECONDS = 120
@@ -190,6 +194,33 @@ def test_a_stopped_restore_says_that_the_drive_is_incomplete(
     stopper.every_stop(run, check)
 
 
+@contextlib.contextmanager
+def _single_boot_on_a_terminal(tmp_path: Path) -> Iterator[tuple[subprocess.Popen, int]]:
+    terminal, stdin = pty.openpty()
+    process = subprocess.Popen(
+        [sys.executable, str(MAIN_PATH), "--type", "single-boot", "--auto-confirm"],
+        stdin=stdin,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        env=lim_env(tmp_path),
+        start_new_session=True,
+    )
+    os.close(stdin)
+    try:
+        yield process, terminal
+    finally:
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(process.pid, signal.SIGKILL)
+        process.wait()
+        os.close(terminal)
+
+
+def _await_hidden_input(terminal: int, deadline: float) -> None:
+    while termios.tcgetattr(terminal)[3] & termios.ECHO:
+        assert time.monotonic() < deadline, "cryptsetup never hid the passphrase"
+        time.sleep(0.01)
+
+
 @pytest.mark.parametrize("number", [signal.SIGINT, signal.SIGTERM, signal.SIGHUP])
 @pytest.mark.parametrize("passphrase", ["", f"{blockdev.THROWAWAY_LUKS_PHRASE}\n"])
 def test_a_signal_while_the_key_is_added_leaves_no_trace(
@@ -197,26 +228,18 @@ def test_a_signal_while_the_key_is_added_leaves_no_trace(
 ):
     drive = single("drive")
     before = state([drive], [drive.partition_path])
-    process = subprocess.Popen(
-        [sys.executable, str(MAIN_PATH), "--type", "single-boot", "--auto-confirm"],
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        env=lim_env(tmp_path),
-        start_new_session=True,
-    )
-    transcript = _Transcript(process.stdout.fileno())
-    deadline = time.monotonic() + WAIT_SECONDS
-    asked = _await_marker(process, transcript, Step("device: /dev/", ""), 0, deadline)
-    process.stdin.write(f"{_name(drive)}\n".encode())
-    process.stdin.flush()
-    marker = Step("Running: cryptsetup luksAddKey", "")
-    _await_marker(process, transcript, marker, asked, deadline)
-    process.stdin.write(passphrase.encode())
-    process.stdin.flush()
-    time.sleep(0.5)
+    with _single_boot_on_a_terminal(tmp_path) as (process, terminal):
+        transcript = _Transcript(process.stdout.fileno())
+        deadline = time.monotonic() + WAIT_SECONDS
+        asked = _await_marker(process, transcript, Step("device: /dev/", ""), 0, deadline)
+        os.write(terminal, f"{_name(drive)}\n".encode())
+        marker = Step("Enter any existing passphrase", "")
+        _await_marker(process, transcript, marker, asked, deadline)
+        _await_hidden_input(terminal, deadline)
+        os.write(terminal, passphrase.encode())
+        time.sleep(0.5)
 
-    os.killpg(process.pid, number)
+        os.killpg(process.pid, number)
 
-    assert process.wait(WAIT_SECONDS) != 0
+        assert process.wait(WAIT_SECONDS) != 0
     assert state([drive], [drive.partition_path]) == before, transcript.text()

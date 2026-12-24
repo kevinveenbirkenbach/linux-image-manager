@@ -62,6 +62,15 @@ def written(monkeypatch, tmp_path, one_disk):
     return write
 
 
+def test_a_link_left_over_from_the_disk_before_does_not_count(answers, written, tmp_path):
+    (tmp_path / "by-uuid/gone").symlink_to("/dev/sdb1")
+    written("gone UUID=gone /key luks\n")
+    answers("sdb")
+    single_drive.mount_on_boot()
+    names = [row[0] for row in tables.rows(luks.CRYPTTAB_PATH.read_text())]
+    assert names == ["gone", f"encrypteddrive-{SINGLE_UUID}"]
+
+
 def _refusal(answers) -> str:
     answers("sdb")
     with pytest.raises(LimError) as refused:
