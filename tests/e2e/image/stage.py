@@ -12,6 +12,7 @@ from lim import config
 from tests.e2e.dialog import MAIN_PATH, Outcome, Step, run_lim
 from tests.e2e.fixtures import account
 from tests.e2e.image import blockdev
+from tests.e2e.image.source import artifacts
 from tests.e2e.image.source.mirror import Mirror
 from tests.e2e.image.source.signing import SigningKey
 
@@ -19,6 +20,16 @@ PREFIX = "lim-e2e-"
 ARCH_RPI_VERSION = "4"
 MANJARO_RELEASE = "25"
 LUKS_MEMORY_COST = "32000"
+
+
+def lim_env(gnupg: Path) -> dict[str, str]:
+    return {
+        "PATH": os.environ["PATH"],
+        "HOME": pwd.getpwuid(os.geteuid()).pw_dir,
+        "GNUPGHOME": str(gnupg),
+        "LC_ALL": "C",
+        "PYTHONUNBUFFERED": "1",
+    }
 
 
 @dataclass
@@ -84,13 +95,7 @@ class World:
         ]
 
     def lim_env(self) -> dict[str, str]:
-        return {
-            "PATH": os.environ["PATH"],
-            "HOME": pwd.getpwuid(os.geteuid()).pw_dir,
-            "GNUPGHOME": str(self.lim_gnupg),
-            "LC_ALL": "C",
-            "PYTHONUNBUFFERED": "1",
-        }
+        return lim_env(self.lim_gnupg)
 
     def converse(self, command: list[str], steps: list[Step], timeout: float) -> Outcome:
         return run_lim(
@@ -109,6 +114,12 @@ class World:
 
     def downloaded(self) -> list[str]:
         return [path.lstrip("/") for path in self.mirror.requests if path.startswith(f"/{PREFIX}")]
+
+
+def publish_rootfs(world: World, folder: Path, tools: list[Path]) -> None:
+    path = folder / "rootfs.tar.gz"
+    tarball = artifacts.rootfs_tarball(path, artifacts.static_busybox(), tools).read_bytes()
+    world.publish_arch(tarball, tarball, world.signer)
 
 
 @contextlib.contextmanager

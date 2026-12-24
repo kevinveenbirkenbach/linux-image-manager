@@ -52,6 +52,15 @@ def run(
     return result
 
 
+def run_at_most(seconds: float, cmd: list[str], *, sudo: bool) -> None:
+    cmd = _with_sudo(cmd, sudo=sudo)
+    ui.info(f"Running for at most {seconds} seconds: {shlex.join(cmd)}")
+    try:
+        subprocess.run(cmd, check=False, timeout=seconds)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        ui.warning(str(exc))
+
+
 def output(
     cmd: list[str],
     *,
@@ -127,9 +136,10 @@ def pipeline(
     ]
     pretty = " | ".join(shlex.join(cmd) for cmd in prepared)
     ui.info(f"Running: {pretty}")
-    processes = _spawn(prepared)
-    for process in processes:
-        process.wait()
+    with system.finish_first():
+        processes = _spawn(prepared)
+        for process in processes:
+            process.wait()
     if any(process.returncode != 0 for process in processes):
         failure = f"Pipeline failed: {pretty}"
         raise LimError(error_msg or failure)

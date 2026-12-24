@@ -9,7 +9,12 @@ from lim.image.security import accounts
 from lim.image.security.encryption import configure_encryption
 from lim.image.security.tang.options import TangOptions
 from lim.image.session import ImageSession, chroot_run
-from lim.packages import install_packages, refresh_apt_lists
+from lim.packages import (
+    install_packages,
+    pacman_argv,
+    populate_pacman_keys,
+    refresh_apt_lists,
+)
 
 
 def _ensure_image_mounted(session: ImageSession) -> None:
@@ -53,7 +58,7 @@ def _update_system(plan: ImagePlan, root: Path) -> None:
         return
     ui.info("Updating system...")
     if plan.distribution in ("arch", "manjaro"):
-        chroot_run(root, ["pacman", "--noconfirm", "-Syyu"])
+        chroot_run(root, [*pacman_argv(root), "-Syyu"])
     elif plan.distribution in ("moode", "retropie", "raspios"):
         refresh_apt_lists(root)
         chroot_run(
@@ -153,10 +158,7 @@ def configure_raspberry_image(
 
     _configure_hostname(root)
 
-    if plan.distribution in ("arch", "manjaro"):
-        ui.info("Populating keys...")
-        chroot_run(root, ["pacman-key", "--init"])
-        chroot_run(root, ["pacman-key", "--populate", "archlinuxarm"])
+    populate_pacman_keys(plan.distribution, root)
 
     _update_system(plan, root)
 

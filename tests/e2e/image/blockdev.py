@@ -5,7 +5,6 @@ from pathlib import Path
 
 PROBE_ATTEMPTS = 4
 BLKID_NOTHING_FOUND = 2
-MOUNTPOINT_FIELD = 2
 
 
 def run(argv: list[str], stdin: bytes | None) -> subprocess.CompletedProcess:
@@ -21,14 +20,13 @@ def _collides(device: str) -> bool:
 
 
 def _release(device: str) -> None:
-    listing = run(["lsblk", "-nrpo", "NAME,TYPE,MOUNTPOINT", device], None).stdout.decode()
+    listing = run(["lsblk", "-nrpo", "NAME,TYPE", device], None).stdout.decode()
     children = [line.split() for line in reversed(listing.splitlines())]
-    for fields in children:
-        if len(fields) > MOUNTPOINT_FIELD:
-            run(["umount", "-R", "-l", fields[MOUNTPOINT_FIELD]], None)
-    for fields in children:
-        if fields[1:2] == ["crypt"]:
-            run(["cryptsetup", "close", fields[0]], None)
+    for name, _kind in children:
+        run(["umount", "--all-targets", "-R", "-l", name], None)
+    for name, kind in children:
+        if kind == "crypt":
+            run(["cryptsetup", "close", name], None)
     run(["losetup", "-d", device], None)
 
 

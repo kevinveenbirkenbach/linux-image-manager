@@ -1,14 +1,20 @@
 import os
 import signal
+import tempfile
 
 import pytest
 
+from lim import cli
+from lim.core import device as device_module
 from lim.core import runner, system
 from lim.core.device import Device
 from lim.core.errors import LimError
 from lim.image.initramfs.initramfs_tools import InitramfsToolsBackend
 from lim.image.session import ImageSession
-from tests.unit.image.initramfs.boot_update_image import stopped_at_every_line
+from tests.unit.image.initramfs.boot_update_image import (
+    signal_before,
+    stopped_at_every_line,
+)
 
 
 @pytest.mark.usefixtures("quiet_signals")
@@ -42,3 +48,18 @@ def test_a_stop_at_any_line_after_the_decryption_still_closes_the_root(fake_runn
             assert fake_runner.find("luksClose")
             ends.append(ended)
     assert KeyboardInterrupt in ends
+
+
+@pytest.mark.usefixtures("quiet_signals")
+@pytest.mark.parametrize("number", [signal.SIGHUP, signal.SIGTERM])
+def test_a_stop_between_two_commands_still_unmounts_the_image(
+    tmp_path, fake_runner, monkeypatch, number
+):
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    monkeypatch.setattr(system, "ensure_root", lambda: None)
+    monkeypatch.setattr(device_module, "select_device", lambda: Device("sda"))
+    signal_before(monkeypatch, ImageSession, "copy_qemu", number)
+    with pytest.raises(SystemExit):
+        cli.main(["--type", "chroot", "--auto-confirm"])
+    assert fake_runner.find("umount")
+    assert not fake_runner.find("/bin/bash")

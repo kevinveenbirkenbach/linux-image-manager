@@ -291,13 +291,14 @@ cannot detect, and how `--accept-boot-file` accepts a hand edit.
 
 ## Development & Tests 🧪
 
-The unit suite mocks every tool that reads or changes the system, so it runs safely on any machine; a few tests start a small shell or Python script of their own in a temporary folder. The end-to-end tests run the real `lim` and are grouped by pytest markers, so local runs stay fast and CI runs everything on every pull request and every push to master:
+The unit suite mocks every tool that reads or changes the system, so it runs safely on any machine; a few tests start a small shell or Python script of their own in a temporary folder. The end-to-end tests run the real `lim` and are grouped by pytest markers, so local runs stay fast and CI runs everything except `make test-guided-arch` on every pull request and every push to master:
 
 | Target | Marker | Runs |
 |---|---|---|
 | `make test-unit` | none | unit tests only |
 | `make test` | `e2e` | unit tests plus rootless, offline end-to-end tests (onion keygen, SSH host keys, their pinning and the SSH settings) |
 | `make test-e2e-root` | `e2e_root` | storage, boot registration, backup and the image flow against loop devices; uses `sudo` and changes `/etc/crypttab`, `/etc/fstab` (backed up and restored) |
+| `make test-guided-arch` | `e2e_root` and `e2e_net` | `lim --type guided` with today's Arch Linux ARM image on a loop device of 16 GB, up to the finished disk; uses `sudo`, needs the internet and can take hours without an aarch64 machine |
 | `make test-fuse` | `e2e_fuse` | the encfs data store (`import`, `lock`, `unlock`, `export`) |
 | `make test-qemu`, `test-qemu-debian`, `test-qemu-tor`, `test-qemu-aarch64` | `e2e_vm` | build, boot and unlock an encrypted VM (see [tests/e2e/qemu/README.md](tests/e2e/qemu/README.md)) |
 | `make test-tor` | `e2e_net` | a passphrase over a live onion service |

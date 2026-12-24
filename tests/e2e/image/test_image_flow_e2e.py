@@ -7,7 +7,7 @@ import pytest
 
 from lim.image.initramfs.update import backup
 from tests.e2e.dialog import MAIN_PATH, Step, run_lim
-from tests.e2e.image import answers, blockdev, prerequisites
+from tests.e2e.image import answers, blockdev, prerequisites, stage
 from tests.e2e.image.source import artifacts
 
 pytestmark = [
@@ -27,9 +27,8 @@ def _flash(world, steps):
     return outcome
 
 
-def _flash_arch(world, target, folder):
-    tarball = artifacts.rootfs_tarball(folder / "rootfs.tar.gz", artifacts.static_busybox())
-    world.publish_arch(tarball.read_bytes(), tarball.read_bytes(), world.signer)
+def _flash_arch(world, target, folder, tools):
+    stage.publish_rootfs(world, folder, tools)
     public_key = folder / "id_ed25519.pub"
     public_key.write_text(PUBLIC_KEY)
     return _flash(world, answers.arch_image(target, str(public_key)))
@@ -81,7 +80,7 @@ def _snapshot(target, tmp_path, label):
 
 @prerequisites.raspberry_chroot()
 def test_signed_arch_tarball_lands_on_a_luks_root_with_the_pi_configured(world, target, tmp_path):
-    _flash_arch(world, target, tmp_path)
+    _flash_arch(world, target, tmp_path, artifacts.stand_ins())
 
     assert world.downloaded() == [world.arch_image, f"{world.arch_image}.sig"]
     assert world.mirror.key_lookups()
@@ -120,7 +119,7 @@ def test_checksummed_disk_image_is_written_to_the_device_as_is(world, target, tm
 
 @prerequisites.raspberry_chroot()
 def test_boot_update_adds_a_key_once_and_check_turns_current(world, target, tmp_path):
-    _flash_arch(world, target, tmp_path)
+    _flash_arch(world, target, tmp_path, artifacts.stand_ins())
     new_key = tmp_path / "new.pub"
     new_key.write_text(NEW_KEY)
     home = tmp_path / "home"
@@ -148,7 +147,8 @@ def test_boot_update_adds_a_key_once_and_check_turns_current(world, target, tmp_
 
 @prerequisites.raspberry_chroot()
 def test_boot_update_restores_the_backup_after_a_failed_tor_setup(world, target, tmp_path):
-    _flash_arch(world, target, tmp_path)
+    without_tor = [tool for tool in artifacts.stand_ins() if tool.stem != "tor"]
+    _flash_arch(world, target, tmp_path, without_tor)
     new_key = tmp_path / "new.pub"
     new_key.write_text(NEW_KEY)
 

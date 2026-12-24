@@ -3,13 +3,14 @@ import os
 import signal
 import sys
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from pathlib import Path
 from types import FrameType
 
 from lim.core import ui
 
 STOP_SIGNALS = (signal.SIGHUP, signal.SIGINT, signal.SIGTERM)
+SECURITY_MODULES = Path("/sys/kernel/security/lsm")
 
 
 def is_root() -> bool:
@@ -24,6 +25,19 @@ def ensure_root() -> None:
     os.execvp(  # noqa: S606  # nocheck: clean.tool-pragma -- sudo re-exec must replace the process
         "sudo", ["sudo", sys.executable, script, *sys.argv[1:]]
     )
+
+
+def kernel_has_landlock() -> bool:
+    return SECURITY_MODULES.is_file() and "landlock" in SECURITY_MODULES.read_text().split(",")
+
+
+def processes_rooted_in(root: Path) -> list[int]:
+    found = []
+    for entry in Path("/proc").iterdir():
+        with suppress(OSError):
+            if entry.name.isdigit() and (entry / "root").samefile(root):
+                found.append(int(entry.name))
+    return found
 
 
 def real_user() -> str:

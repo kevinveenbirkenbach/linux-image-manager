@@ -146,7 +146,10 @@ class TestInstallPackages:
     def test_pacman_for_arch(self, tmp_path, fake_runner):
         install_packages("arch", tmp_path, "btrfs-progs")
         steps = [cmd[4:] for cmd in fake_runner.commands() if cmd[0] == "chroot"]
-        assert steps == [["pacman", "--noconfirm", "-Sy", "--needed", "btrfs-progs"]]
+        assert steps == [
+            ["pacman", "-Sh"],
+            ["pacman", "--noconfirm", "-Sy", "--needed", "btrfs-progs"],
+        ]
 
     def test_apt_for_retropie(self, tmp_path, fake_runner):
         install_packages("retropie", tmp_path, "btrfs-progs")

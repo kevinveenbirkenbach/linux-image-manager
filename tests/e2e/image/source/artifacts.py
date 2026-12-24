@@ -9,8 +9,7 @@ from pathlib import Path
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
 ROOTFS = FIXTURES / "rootfs"
-DISTRO_TOOL = FIXTURES / "distro-tool.sh"
-DISTRO_TOOLS = ("pacman", "pacman-key", "mkinitcpio", "lsinitcpio", "ssh-keygen")
+STAND_INS = FIXTURES / "tools"
 TOOL_LOG = "var/log/lim-e2e-tools.log"
 STOCK_HOST_KEY = "etc/ssh/ssh_host_ed25519_key"
 EMPTY_DIRS = (
@@ -26,7 +25,14 @@ EMPTY_DIRS = (
     "usr/bin",
     "var/log",
 )
-BUSYBOX_LINKS = {"bin/sh": "busybox", "bin/chown": "busybox", "usr/bin/env": "../../bin/busybox"}
+APPLETS = ("cat", "chmod", "grep", "id", "mkdir", "mktemp", "rm", "sed", "seq", "sleep", "tr")
+BUSYBOX_LINKS = {
+    "bin/sh": "busybox",
+    "bin/bash": "../usr/bin/bash",
+    "bin/chown": "busybox",
+    "usr/bin/env": "../../bin/busybox",
+    **{f"usr/bin/{name}": "../../bin/busybox" for name in APPLETS},
+}
 SECTOR = 512
 BOOT_START, BOOT_SECTORS = 2048, 32768
 ROOT_START, ROOT_SECTORS = 34816, 65536
@@ -70,7 +76,11 @@ def _add_bytes(archive: tarfile.TarFile, name: str, content: bytes, mode: int) -
     archive.addfile(info, io.BytesIO(content))
 
 
-def rootfs_tarball(path: Path, busybox: Path) -> Path:
+def stand_ins() -> list[Path]:
+    return sorted(STAND_INS.rglob("*.sh"))
+
+
+def rootfs_tarball(path: Path, busybox: Path, tools: list[Path]) -> Path:
     with tarfile.open(path, "w:gz") as archive:
         for name in EMPTY_DIRS:
             archive.addfile(_member(name, tarfile.DIRTYPE, 0o755))
@@ -85,8 +95,8 @@ def rootfs_tarball(path: Path, busybox: Path) -> Path:
             symlink = _member(link, tarfile.SYMTYPE, 0o777)
             symlink.linkname = target
             archive.addfile(symlink)
-        for tool in DISTRO_TOOLS:
-            _add_bytes(archive, f"usr/bin/{tool}", DISTRO_TOOL.read_bytes(), 0o755)
+        for tool in tools:
+            _add_bytes(archive, f"usr/bin/{tool.stem}", tool.read_bytes(), 0o755)
         _add_bytes(archive, STOCK_HOST_KEY, b"stock host key of the image\n", 0o600)
     return path
 

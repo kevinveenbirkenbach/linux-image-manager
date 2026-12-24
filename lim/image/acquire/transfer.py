@@ -119,6 +119,7 @@ def transfer_arch_image(plan: ImagePlan, session: ImageSession) -> None:
     fsutil.refuse_symlinks(session.root_mount_path, boot_source)
     for entry in sorted(boot_source.iterdir()):
         runner.run(["mv", "-v", str(entry), str(session.boot_mount_path)], sudo=True)
+    _fix_boot_fstab(session)
 
 
 def drop_stock_host_keys(root: Path) -> None:

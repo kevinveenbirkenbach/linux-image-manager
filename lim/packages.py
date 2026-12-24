@@ -5,8 +5,9 @@ from collections.abc import Iterator
 from pathlib import Path
 
 from lim import config
-from lim.core import fsutil, runner, ui
+from lim.core import fsutil, runner, system, ui
 from lim.core.errors import LimError
+from lim.image import crossarch
 from lim.image import session as image_session
 
 PACMAN_DISTRIBUTIONS = ("arch", "manjaro")
@@ -14,6 +15,9 @@ APT_DISTRIBUTIONS = ("moode", "retropie", "raspios")
 _DEFERRED_BUILDS = "run/lim-deferred-initramfs"
 _DPKG_PATH = "/usr/sbin:/usr/bin:/sbin:/bin"
 _deferring_roots: set[Path] = set()
+RUNNING_SYSTEM = Path("/")
+NO_SANDBOX = "--disable-sandbox"
+NO_FILESYSTEM_SANDBOX = "--disable-sandbox-filesystem"
 
 
 def get_packages(*collections: str) -> list[str]:
@@ -66,12 +70,44 @@ def _dpkg_options(root_mount_path: Path) -> list[str]:
     return []
 
 
+def populate_pacman_keys(distribution: str, root_mount_path: Path) -> None:
+    if distribution not in PACMAN_DISTRIBUTIONS:
+        return
+    ui.info("Populating keys...")
+    image_session.chroot_run(root_mount_path, ["pacman-key", "--init"])
+    image_session.chroot_run(root_mount_path, ["pacman-key", "--populate", "archlinuxarm"])
+
+
+def _failing_sandbox(root_mount_path: Path) -> tuple[str, ...]:
+    if root_mount_path != RUNNING_SYSTEM and not crossarch.runs_natively(
+        crossarch.image_architecture(root_mount_path)
+    ):
+        return (NO_SANDBOX,)
+    return () if system.kernel_has_landlock() else (NO_FILESYSTEM_SANDBOX, NO_SANDBOX)
+
+
+def pacman_argv(root_mount_path: Path) -> list[str]:
+    argv = ["pacman", "--noconfirm"]
+    known = image_session.chroot_output(root_mount_path, ["pacman", "-Sh"]).split()
+    if NO_SANDBOX not in known:
+        return argv
+    flag = next((flag for flag in _failing_sandbox(root_mount_path) if flag in known), None)
+    if flag is None:
+        return argv
+    ui.warning(
+        "pacman's download sandbox does not work here, because the image runs under qemu or "
+        f"this kernel has no Landlock: pacman gets {flag}. It still checks the signature of "
+        "every package."
+    )
+    return [*argv, flag]
+
+
 def install_packages(distribution: str, root_mount_path: Path, package_names: str) -> None:
     ui.info(f"Installing {package_names}...")
     names = package_names.split()
     if distribution in PACMAN_DISTRIBUTIONS:
         image_session.chroot_run(
-            root_mount_path, ["pacman", "--noconfirm", "-Sy", "--needed", *names]
+            root_mount_path, [*pacman_argv(root_mount_path), "-Sy", "--needed", *names]
         )
     elif distribution in APT_DISTRIBUTIONS:
         refresh_apt_lists(root_mount_path)

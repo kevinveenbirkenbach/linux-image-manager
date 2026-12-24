@@ -11,6 +11,7 @@ from lim.image.initramfs.mkinitcpio_hooks import (
     hook_names,
     insert_hook,
     remove_hook,
+    replace_hooks,
 )
 from lim.image.plan import ImagePlan
 from lim.image.security import hostkeys
@@ -158,11 +159,10 @@ class MkinitcpioBackend(InitramfsBackend):
         fsutil.replace_in_file("MODULES=()", f"MODULES=({modules})", mkinitcpio_path)
         fsutil.replace_in_file("BINARIES=()", "BINARIES=(/usr/lib/libgcc_s.so.1)", mkinitcpio_path)
         tor_hook = "tor " if plan.tor_unlock else ""
-        fsutil.replace_in_file(
-            f"HOOKS=({MKINITCPIO_HOOKS_PREFIX} {MKINITCPIO_HOOKS_SUFFIX})",
-            f"HOOKS=({MKINITCPIO_HOOKS_PREFIX} sleep netconf {tor_hook}dropbear "
-            f"encryptssh {MKINITCPIO_HOOKS_SUFFIX})",
-            mkinitcpio_path,
+        replace_hooks(
+            root,
+            f"{MKINITCPIO_HOOKS_PREFIX} sleep netconf {tor_hook}dropbear "
+            f"encryptssh {MKINITCPIO_HOOKS_SUFFIX}",
         )
         ui.info(f"Content of {mkinitcpio_path}:{mkinitcpio_path.read_text()}")
         hostkeys.generate_system_keys(root)
