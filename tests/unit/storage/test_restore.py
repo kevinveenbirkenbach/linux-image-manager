@@ -37,6 +37,25 @@ def test_restore_plans_the_disk_and_writes_no_new_file_into_dev(fake_runner, ima
     assert fake_runner.find("dd", opened, "of=/dev/sdz", "conv=nocreat,fsync")
 
 
+@pytest.mark.usefixtures("planned", "image")
+def test_restore_holds_the_disk_only_while_it_writes(fake_runner):
+    backup.run_restore()
+
+    steps = [cmd[0] for cmd in fake_runner.commands()]
+    assert steps.index("hold") < steps.index("dd") < steps.index("release")
+    assert steps.index("release") < steps.index("blockdev")
+
+
+def test_a_disk_taken_at_the_last_moment_is_not_free(monkeypatch):
+    monkeypatch.setattr(device_module, "refuse_changed", lambda _disk: None)
+    missing = device_module.PluggedDisk("no-such-disk", "plugged")
+    with (
+        pytest.raises(LimError, match="/dev/no-such-disk is not free"),
+        device_module.reserved(missing),
+    ):
+        pytest.fail("held")
+
+
 @pytest.mark.usefixtures("image")
 def test_restore_refuses_a_disk_in_use(fake_runner):
     fake_runner.busy.add("/dev/sdz")

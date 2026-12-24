@@ -59,17 +59,13 @@ def _transfer(source: str, target: str, conversion: str) -> None:
     )
 
 
-def _opened(descriptor: int) -> str:
-    return f"/proc/{os.getpid()}/fd/{descriptor}"
-
-
 def _is_file(path: Path, descriptor: int) -> bool:
     return os.path.lexists(path) and os.path.samestat(path.lstat(), os.fstat(descriptor))
 
 
 def _give_its_name(new: int, partial: Path, image: Path) -> None:
     exactly = "--no-target-directory"
-    linked = runner.succeeds(["ln", "--logical", exactly, _opened(new), str(image)])
+    linked = runner.succeeds(["ln", "--logical", exactly, runner.opened(new), str(image)])
     if not linked and _is_file(partial, new):
         runner.run(["mv", "--no-clobber", exactly, str(partial), str(image)], check=False)
     if not _is_file(image, new):
@@ -100,7 +96,7 @@ def _copy(disk: PluggedDisk, image: Path, size: int) -> None:
             descriptors.callback(os.close, new)
             undo.add(drop, f"the unfinished {partial}")
         device_module.refuse_changed(disk)
-        _transfer(disk.path, _opened(new), "fsync")
+        _transfer(disk.path, runner.opened(new), "fsync")
         device_module.refuse_changed(disk)
         copied = os.fstat(new).st_size
         if copied != size:
@@ -155,11 +151,10 @@ def _restore(device: Device, image: Path, source: int) -> None:
     unfinished = (
         f'{disk.path}, which may hold only a part of the backup; run "lim --type restore" again'
     )
-    with undone_on_failure() as undo:
-        device_module.refuse_changed(disk)
+    with device_module.reserved(disk), undone_on_failure() as undo:
         refuse_another_image()
         undo.add(lambda: unfinished, unfinished)
-        _transfer(_opened(source), disk.path, "nocreat,fsync")
+        _transfer(runner.opened(source), disk.path, "nocreat,fsync")
         refuse_another_image()
     runner.sync_disks()
     if not runner.succeeds(["blockdev", "--rereadpt", disk.path], sudo=True):
