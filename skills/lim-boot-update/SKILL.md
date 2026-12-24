@@ -70,6 +70,13 @@ without it:
 lim --type boot-update --remote NAME --address HOST --remote-user USER --check
 ```
 
+The device must give that login a terminal over SSH, so `PermitTTY no` must not
+apply to it. lim opens several connections and never uses one that is already
+open, so a login with a password is asked for it each time; a key is better.
+Without a terminal in front of lim, sudo there must need no password, and a
+sudoers rule for `python3` alone is not enough: lim then starts it through
+`env`.
+
 There is no plan and no typed device name here, and lim refuses
 `--unlock-target` and `--accept-boot-file` together with `--remote`. It checks
 the host key pinned for that record and asks before it reboots the device.

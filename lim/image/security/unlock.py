@@ -30,6 +30,10 @@ def record_name(hostname: str) -> str:
     return hostname or "device"  # nocheck: clean.default-value -- an empty /etc/hostname is allowed
 
 
+def over_tor(address: str) -> bool:
+    return address.lower().rstrip(".").endswith(".onion")
+
+
 def _names(directory: Path) -> set[str]:
     return {path.stem for path in directory.glob("*.json")}
 

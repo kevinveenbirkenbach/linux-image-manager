@@ -1,6 +1,7 @@
 import errno
 import os
 import signal
+import subprocess
 import sys
 from types import SimpleNamespace
 
@@ -133,6 +134,18 @@ class TestConnectionFailure:
             remote.update_remote(make_options(), remote_mode("pi", "pi.lan", "op"))
         assert [command[0] for command in fake_ssh.commands()] == ["python3"]
         assert fake_ssh.uploads == []
+
+    def test_a_target_that_gives_no_terminal_gets_no_file(self, home, fake_ssh, monkeypatch):
+        def no_terminal(argv, data):
+            if "-tt" not in argv:
+                return fake_ssh.capture(argv, data)
+            return subprocess.CompletedProcess(argv, remote.SSH_FAILED, b"", b"PTY refused")
+
+        pinned_record(home)
+        monkeypatch.setattr(remote, "capture", no_terminal)
+        with pytest.raises(LimError, match="PTY refused"):
+            remote.update_remote(make_options(), remote_mode("pi", "pi.lan", "op"))
+        assert fake_ssh.commands() == []
 
     @pytest.mark.parametrize("code", [remote.SSH_FAILED, -signal.SIGKILL])
     @pytest.mark.parametrize("check", [True, False])

@@ -11,7 +11,7 @@ from lim.image.security import hostkeys, unlock
 USER = re.compile(r"[A-Za-z_][A-Za-z0-9_.-]{0,31}")
 ADDRESS = re.compile(r"[A-Za-z0-9][A-Za-z0-9.:-]{0,252}")
 ALIVE_SECONDS = 30
-ALIVE_MISSES = 3
+ALIVE_MISSES = 2
 CONNECT_SECONDS = 90
 
 
@@ -88,16 +88,7 @@ def _unasked(command: list[str]) -> list[str]:
 def ssh_argv(connection: Connection, command: list[str], *, tty: bool) -> list[str]:
     ssh = [
         "ssh",
-        "-o",
-        "StrictHostKeyChecking=yes",
-        "-o",
-        f"HostKeyAlias={connection.alias()}",
-        "-o",
-        f"UserKnownHostsFile={connection.known_hosts}",
-        "-o",
-        "GlobalKnownHostsFile=/dev/null",
-        "-o",
-        "UpdateHostKeys=no",
+        *hostkeys.pinned_options(connection.alias(), connection.known_hosts),
         "-o",
         f"ConnectTimeout={CONNECT_SECONDS}",
         "-o",
@@ -112,6 +103,6 @@ def ssh_argv(connection: Connection, command: list[str], *, tty: bool) -> list[s
         ssh.append("-n")
         words = [*_unasked(words), "</dev/null"]
     ssh += ["--", f"{connection.user}@{connection.address}", *words]
-    if connection.address.endswith(".onion"):
+    if unlock.over_tor(connection.address):
         return ["torsocks", *ssh]
     return ssh

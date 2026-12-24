@@ -28,6 +28,13 @@ def test_a_uuid_that_is_no_uuid_never_becomes_a_name(fake_runner, written):
         luks.luks_uuid("/dev/sda1")
 
 
+@pytest.mark.parametrize("written", [f"$(id)\nLabel: x\nUUID: {UUID}", f"\n{UUID}"])
+def test_no_other_line_stands_in_for_a_broken_uuid(fake_runner, written):
+    fake_runner.outputs["luksDump"] = f"Version: 2\nUUID:          \t{written}\n"
+    with pytest.raises(LimError, match="no valid UUID"):
+        luks.luks_uuid("/dev/sda1")
+
+
 @pytest.fixture
 def key(tmp_path, fake_runner):
     fake_runner.outputs["luksDump /dev/sda1"] = LUKS_DUMP

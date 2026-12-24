@@ -92,26 +92,31 @@ def _signal(pids, number):
         os.kill(pid, number)
 
 
-def test_a_target_that_falls_silent_during_the_update_ends_the_run(tmp_path, target, monkeypatch):
-    monkeypatch.setattr(remote_target, "ALIVE_SECONDS", 1)
+def test_a_target_that_falls_silent_during_the_update_ends_as_soon_as_a_connect_would(
+    tmp_path, target, monkeypatch
+):
+    intervals = remote_target.CONNECT_SECONDS / remote_target.ALIVE_SECONDS
+    monkeypatch.setattr(remote_target, "ALIVE_SECONDS", 4)
     command = ["sh", str(UPDATE), str(tmp_path), str(2 * PATIENCE)]
     argv = _ssh(tmp_path, target.port, command, tty=False)
     with subprocess.Popen(argv, stdin=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True) as ssh:
         update = int(_wait_for(tmp_path / "started"))
         session = _ancestors(update, target.process.pid)
         _signal(session, signal.SIGSTOP)
+        silent = time.monotonic()
         try:
             _, error = ssh.communicate(timeout=PATIENCE)
         finally:
             _signal([update, *session], signal.SIGKILL)
             ssh.kill()
+    assert time.monotonic() - silent < (intervals + 0.5) * remote_target.ALIVE_SECONDS
     assert ssh.returncode == 255
     assert "not responding" in error
 
 
 def test_a_long_quiet_update_on_a_living_target_is_not_cut_off(tmp_path, target, monkeypatch):
     monkeypatch.setattr(remote_target, "ALIVE_SECONDS", 2)
-    longer = remote_target.ALIVE_SECONDS * remote_target.ALIVE_MISSES + 3
+    longer = remote_target.ALIVE_SECONDS * (remote_target.ALIVE_MISSES + 2)
     command = ["sh", str(UPDATE), str(tmp_path), str(longer)]
     argv = _ssh(tmp_path, target.port, command, tty=True)
     done = subprocess.run(argv, stdin=subprocess.DEVNULL, timeout=PATIENCE, check=False)

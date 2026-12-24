@@ -136,6 +136,10 @@ def test_export_chowns_real_home_without_sudo(tmp_path, fake_runner, monkeypatch
     real_home = tmp_path / "home/kevin"
     (real_home / ".ssh").mkdir(parents=True)
     (real_home / ".ssh/id_rsa").write_text("key")
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.touch()
+    elsewhere.chmod(0o640)
+    (real_home / ".ssh/config").symlink_to(elsewhere)
     monkeypatch.setattr(system, "real_home", lambda: real_home)
     monkeypatch.setattr(system, "real_user", lambda: "kevin")
     monkeypatch.setattr(config, "DECRYPTED_PATH", tmp_path / "decrypted")
@@ -148,6 +152,7 @@ def test_export_chowns_real_home_without_sudo(tmp_path, fake_runner, monkeypatch
     chown_calls = [(cmd, sudo) for cmd, sudo in fake_runner.sudo_log if cmd[0] == "chown"]
     assert chown_calls == [(["chown", "-R", "kevin:kevin", str(real_home)], False)]
     assert (real_home / ".ssh/id_rsa").stat().st_mode & 0o777 == 0o600
+    assert elsewhere.stat().st_mode & 0o777 == 0o640
 
 
 def test_execute_sync_plan_creates_folders_and_runs_rsync(tmp_path, fake_runner):

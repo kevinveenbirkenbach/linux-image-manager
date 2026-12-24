@@ -39,13 +39,14 @@ def capture(argv: list[str], data: bytes) -> subprocess.CompletedProcess:
 
 def _ssh_failure(connection: Connection, detail: str) -> LimError:
     return LimError(
-        f"SSH to {connection.user}@{connection.address} failed: the host key does not match "
-        f"{connection.alias()} or the host is unreachable. {detail}".strip()
+        f"SSH to {connection.user}@{connection.address} failed: the host is unreachable, its sshd "
+        "gives this login no terminal (PermitTTY no), or the host key does not match "
+        f"{connection.alias()}. {detail}".strip()
     )
 
 
 def _require_python(connection: Connection) -> None:
-    result = capture(ssh_argv(connection, PYTHON_CHECK, tty=False), b"")
+    result = capture(ssh_argv(connection, PYTHON_CHECK, tty=True), b"")
     if result.returncode == SSH_FAILED:
         raise _ssh_failure(connection, result.stderr.decode(errors="replace").strip())
     if result.returncode == COMMAND_NOT_FOUND:

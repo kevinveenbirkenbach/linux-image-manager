@@ -34,17 +34,7 @@ class _Device:
 
 
 def build_unlock_argv(target: str, key: str, unlock_command: str, alias: str) -> list[str]:
-    ssh = [
-        "ssh",
-        "-o",
-        f"HostKeyAlias={alias}",
-        "-o",
-        f"UserKnownHostsFile={hostkeys.known_hosts_path(Path.home())}",
-        "-o",
-        "GlobalKnownHostsFile=/dev/null",
-        "-o",
-        "StrictHostKeyChecking=yes",
-    ]
+    ssh = ["ssh", *hostkeys.pinned_options(alias, hostkeys.known_hosts_path(Path.home()))]
     if key:
         ssh += ["-i", str(Path(key).expanduser())]
     if unlock_command:
@@ -52,7 +42,7 @@ def build_unlock_argv(target: str, key: str, unlock_command: str, alias: str) ->
     ssh += ["--", f"root@{target}"]
     if unlock_command:
         ssh += [unlock_command]
-    if target.endswith(".onion"):
+    if unlock.over_tor(target):
         return ["torsocks", *ssh]
     return ssh
 
@@ -137,7 +127,7 @@ def _explain(device: _Device, code: int, output: str) -> LimError:
             "again."
         )
     if code == runner.SSH_FAILED:
-        tor = " and that tor runs on this machine" if device.address.endswith(".onion") else ""
+        tor = " and that tor runs on this machine" if unlock.over_tor(device.address) else ""
         return LimError(
             f"The connection to {device.address} failed or broke off; ssh names the reason above. "
             f"Check that the device is on and waits for its passphrase{tor}, then start again."
@@ -158,7 +148,7 @@ def remote_unlock() -> None:
     advice = TO_THE_LIST if records else TO_THE_OTHER_MACHINE
     device = _saved_device(*picked) if picked else _typed_device(advice)
     alias = hostkeys.host_key_alias(device.name)
-    if device.address.endswith(".onion"):
+    if unlock.over_tor(device.address):
         system.require_tools("torsocks")
         ui.info("The way leads through Tor; tor must run on this machine. This can take a minute.")
     argv = build_unlock_argv(device.address, device.key, device.unlock_command, alias)
