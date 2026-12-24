@@ -89,9 +89,14 @@ def _save(entry: pwd.struct_passwd, name: str, record: dict) -> None:
 
 def _pin(entry: pwd.struct_passwd, name: str, record: dict, host_keys: list[str]) -> None:
     if not host_keys:
+        shares_the_keys_of_sshd = not record["unlock_command"]
+        flags, effect = "--rotate-host-keys", ""
+        if shares_the_keys_of_sshd:
+            flags += " --rotate-system-host-keys"
+            effect = " Its sshd uses the same ecdsa and rsa keys, which change for SSH clients too."
         ui.warning(
             f"No initramfs host key found for {name}; lim --type remote-unlock refuses it until "
-            "lim --type boot-update --rotate-host-keys has made and pinned one."
+            f"lim --type boot-update {flags} has made and pinned one.{effect}"
         )
         return
     alias = hostkeys.pin(entry, name, record["target"], record["key"], host_keys)
