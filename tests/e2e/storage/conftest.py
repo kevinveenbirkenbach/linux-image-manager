@@ -1,10 +1,10 @@
+import os
 import shutil
 from pathlib import Path
 
 import pytest
 
 from lim.core import luks
-from lim.storage.common import StorageTarget
 from tests.e2e.dialog import MAIN_PATH, Outcome, Step
 from tests.e2e.storage import blockdev
 from tests.e2e.storage.dialogue import lim_env, lim_ok
@@ -24,14 +24,15 @@ def lim(tmp_path):
 
 @pytest.fixture
 def drives():
-    targets: list[StorageTarget] = []
+    attached: list[blockdev.Drive] = []
+    folders = set(blockdev.MEDIA.glob("encrypteddrive-*"))
 
-    def attach(backing: Path, *, partscan: bool) -> StorageTarget:
-        targets.append(blockdev.attach(backing, partscan=partscan))
-        return targets[-1]
+    def attach(backing: Path, *, partscan: bool) -> blockdev.Drive:
+        attached.append(blockdev.attach(backing, partscan=partscan))
+        return attached[-1]
 
     yield attach
-    blockdev.release_all(targets)
+    blockdev.release_all(attached, folders)
 
 
 def _save(path: Path, copy: Path) -> None:
@@ -59,5 +60,10 @@ def boot_registry(tmp_path):
     for path in BOOT_REGISTRY_PATHS:
         _save(path, saved / path.name)
     yield
-    for path in BOOT_REGISTRY_PATHS:
-        _restore(path, saved / path.name)
+    usual = os.umask(0o077)
+    try:
+        for path in BOOT_REGISTRY_PATHS:
+            _restore(path, saved / path.name)
+    finally:
+        os.umask(usual)
+    shutil.rmtree(saved)

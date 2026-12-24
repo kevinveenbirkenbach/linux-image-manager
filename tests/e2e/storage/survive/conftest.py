@@ -1,0 +1,114 @@
+import itertools
+from collections.abc import Callable
+
+import pytest
+
+from lim.core import luks, runner, ui
+from lim.core.errors import LimError
+from tests.e2e.storage import blockdev
+
+ASKS_PASSPHRASE = ("luksFormat", "luksAddKey", "luksOpen")
+HASHES_PASSPHRASE = ("luksFormat", "luksAddKey")
+
+
+class Stopper:
+    def __init__(self, real_run: Callable, *, fails: bool) -> None:
+        self.real_run = real_run
+        self.fails = fails
+        self.stop_at = 0
+        self.seen: list[str] = []
+
+    def _execute(self, cmd: list[str], options: dict):
+        cmd = [str(part) for part in cmd]
+        if any(word in cmd for word in ASKS_PASSPHRASE) and "--key-file=" not in " ".join(cmd):
+            options["input_text"] = f"{blockdev.THROWAWAY_LUKS_PHRASE}\n"
+        if any(word in cmd for word in HASHES_PASSPHRASE):
+            cmd = [*cmd, *blockdev.LUKS_FLAGS]
+        return self.real_run(cmd, **options)
+
+    def run(self, cmd: list[str], **options):
+        position = len(self.seen)
+        self.seen.append(" ".join(str(part) for part in cmd))
+        if position != self.stop_at:
+            return self._execute(cmd, options)
+        if self.fails:
+            raise LimError(f"stopped instead of: {self.seen[-1]}")
+        self._execute(cmd, options)
+        raise KeyboardInterrupt
+
+    def every_stop(self, command: Callable[[], None], check: Callable[[str], None]) -> list[str]:
+        for position in itertools.count():
+            self.stop_at, self.seen = position, []
+            try:
+                command()
+            except (KeyboardInterrupt, LimError):
+                if len(self.seen) <= position:
+                    raise
+                check(self.seen[position])
+            else:
+                assert len(self.seen) == position, f"lim swallowed the stop at {self.seen}"
+                return self.seen
+        return []
+
+
+@pytest.fixture(params=[False, True], ids=["cancelled-after", "failed-instead-of"])
+def stopper(monkeypatch, request):
+    stopper = Stopper(runner.run, fails=request.param)
+    monkeypatch.setattr(runner, "run", stopper.run)
+    return stopper
+
+
+@pytest.fixture
+def say(monkeypatch):
+    def answer(*replies: str) -> None:
+        queue = list(replies)
+        monkeypatch.setattr(ui, "ask", lambda _question: queue.pop(0))
+
+    return answer
+
+
+@pytest.fixture
+def state():
+    def read(drives: list[blockdev.Drive], luks_paths: list[str]) -> dict:
+        registry = {
+            path: (path.read_bytes(), path.stat().st_mode) if path.exists() else None
+            for path in (luks.CRYPTTAB_PATH, luks.FSTAB_PATH)
+        }
+        keys = {path: path.read_bytes() for path in luks.LUKS_KEY_DIRECTORY.glob("*")}
+        opened = {drive.device.name: blockdev.mappings(drive) for drive in drives}
+        return {
+            "registry": registry,
+            "keys": keys,
+            "key_folder": luks.LUKS_KEY_DIRECTORY.is_dir(),
+            "slots": [blockdev.key_slots(path) for path in luks_paths],
+            "opened": opened,
+            "mounts": [blockdev.mounts_of(name) for names in opened.values() for name in names],
+            "folders": sorted(blockdev.MEDIA.glob("encrypteddrive-*")),
+        }
+
+    return read
+
+
+@pytest.fixture
+def single(drives, tmp_path):
+    def make(name: str) -> blockdev.Drive:
+        drive = drives(blockdev.sparse(tmp_path / f"{name}.img", 320), partscan=True)
+        blockdev.partition(drive)
+        blockdev.luks_format(drive.partition_path)
+        blockdev.fill([drive.partition_path], f"written on {name}\n", profile="single")
+        return drive
+
+    return make
+
+
+@pytest.fixture
+def pair(drives, tmp_path):
+    members = [
+        drives(blockdev.sparse(tmp_path / f"{name}.img", 320), partscan=False)
+        for name in ("first", "second")
+    ]
+    paths = [member.device.path for member in members]
+    for path in paths:
+        blockdev.luks_format(path)
+    blockdev.fill(paths, "mirrored\n", profile="raid1")
+    return members

@@ -1,72 +1,74 @@
+import os
 import re
+import secrets
 from pathlib import Path
 
-from lim.core import fsutil, runner, ui
+from lim.core import runner, ui
 from lim.core.errors import LimError
 
 LUKS_KEY_DIRECTORY = Path("/etc/luks-keys")
 CRYPTTAB_PATH = Path("/etc/crypttab")
 FSTAB_PATH = Path("/etc/fstab")
+KEY_BYTES = 4096
+WRONG_KEY = 2
+UUID_LINE = re.compile(
+    r"^UUID:\s*([0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12})$", re.MULTILINE
+)
+
+
+def is_luks(path: str) -> bool:
+    return runner.succeeds(["cryptsetup", "isLuks", path], sudo=True)
 
 
 def luks_uuid(partition_path: str) -> str:
     dump = runner.output(["cryptsetup", "luksDump", partition_path], sudo=True)
-    match = re.search(r"UUID:\s*(\S+)", dump)
+    match = UUID_LINE.search(dump)
     if not match:
-        raise LimError(f"Could not read LUKS UUID of {partition_path}.")
+        raise LimError(f"The LUKS header of {partition_path} holds no valid UUID.")
     return match.group(1)
 
 
-def create_luks_key_and_update_crypttab(
-    mapper_name: str,
-    partition_path: str,
-    *,
-    key_directory: Path,
-    crypttab_path: Path,
-) -> None:
-    ui.info("Creating luks-key-directory...")
-    runner.run(["install", "-d", "-m", "0700", str(key_directory)], sudo=True)
-    secret_key_path = key_directory / f"{mapper_name}.keyfile"
-    ui.info(f"Generate secret key under: {secret_key_path}")
-    if secret_key_path.exists():
-        ui.warning("File already exists. Overwriting!")
-    runner.run(["install", "-m", "0600", "/dev/null", str(secret_key_path)], sudo=True)
-    runner.run(
-        ["dd", "if=/dev/urandom", f"of={secret_key_path}", "bs=512", "count=8"],
+def opens_with(partition_path: str, key: Path) -> bool:
+    tested = runner.run(
+        ["cryptsetup", "open", "--test-passphrase", "--key-file", str(key), partition_path],
         sudo=True,
+        check=False,
     )
+    if tested.returncode not in (0, WRONG_KEY):
+        raise LimError(f"cryptsetup could not test the key file {key} on {partition_path}.")
+    return tested.returncode == 0
+
+
+def new_secret() -> str:
+    return secrets.token_urlsafe(KEY_BYTES * 3 // 4)
+
+
+def _create_key_file(key: Path, secret: str) -> None:
+    ui.info(f"Generate secret key under: {key}")
+    runner.run(["install", "-d", "-m", "0700", str(key.parent)], sudo=True)
+    descriptor = os.open(key, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(descriptor, "w") as handle:
+        handle.write(secret)
     runner.sync_disks()
 
-    ui.info("Opening and closing device to verify that everything works fine...")
-    closed = runner.run(["cryptsetup", "-v", "luksClose", mapper_name], sudo=True, check=False)
-    if closed.returncode != 0:
-        ui.info(f"No need to luksClose {mapper_name}. Device isn't open.")
-    runner.run(["cryptsetup", "luksAddKey", partition_path, str(secret_key_path)], sudo=True)
-    runner.run(
-        [
-            "cryptsetup",
-            "-v",
-            "luksOpen",
-            partition_path,
-            mapper_name,
-            f"--key-file={secret_key_path}",
-        ],
+
+def add_key(partition_path: str, key: Path, secret: str) -> None:
+    _create_key_file(key, secret)
+    runner.run(["cryptsetup", "luksAddKey", partition_path, str(key)], sudo=True)
+    if not opens_with(partition_path, key):
+        raise LimError(f"The new key file {key} does not open {partition_path}.")
+
+
+def drop_key(partition_path: str, uuid: str, key: Path, secret: str) -> None:
+    if luks_uuid(partition_path) != uuid:
+        raise LimError(f"{partition_path} is another disk now")
+    removed = runner.run(
+        ["cryptsetup", "luksRemoveKey", "--key-file=-", partition_path],
+        input_text=secret,
         sudo=True,
+        check=False,
     )
-    runner.run(["cryptsetup", "-v", "luksClose", mapper_name], sudo=True)
-
-    ui.info("Reading UUID...")
-    uuid = luks_uuid(partition_path)
-    entry = f"{mapper_name} UUID={uuid} {secret_key_path} luks"
-    ui.info("Adding crypttab entry...")
-    fsutil.ensure_line_in_file(entry, crypttab_path)
-    ui.info(f"The file {crypttab_path} contains now the following:")
-    print(crypttab_path.read_text())
-
-
-def update_fstab(mapper_path: str, mount_path: str, *, fstab_path: Path) -> None:
-    entry = f"{mapper_path} {mount_path} btrfs   defaults   0       2"
-    ui.info("Adding fstab entry...")
-    fsutil.ensure_line_in_file(entry, fstab_path)
-    ui.info(f"The file {fstab_path} contains now the following:")
-    print(fstab_path.read_text())
+    if removed.returncode not in (0, WRONG_KEY):
+        raise LimError(f"cryptsetup could not remove the key slot from {partition_path}")
+    if key.exists() and secret.encode().startswith(key.read_bytes()):
+        key.unlink()
