@@ -96,17 +96,17 @@ class TestUpdate:
     def test_an_older_answer_never_replaces_what_another_run_saved(
         self, remote_home, fake_ssh, monkeypatch, newer
     ):
-        def overtaken(argv):
+        def overtaken(argv, **options):
             if newer == "target":
                 saved_record(remote_home, "pi", {**read_record(remote_home), "target": FRESH_ONION})
             else:
                 with hostkeys.known_hosts_path(remote_home).open("a") as known_hosts:
                     known_hosts.write(f"{hostkeys.host_key_alias('pi')} {NEWER_KEY}\n")
             saved.append((read_record(remote_home), _ssh_files(remote_home)))
-            return fake_ssh.stream(argv)
+            return fake_ssh.stream(argv, **options)
 
         saved = []
-        monkeypatch.setattr(remote, "stream", overtaken)
+        monkeypatch.setattr(remote.runner, "stream", overtaken)
         with pytest.raises(LimError, match=r"another run changed them.*without --remote"):
             remote.update_remote(make_options(rotate_host_keys=True), MODE)
         assert saved == [(read_record(remote_home), _ssh_files(remote_home))]
@@ -134,7 +134,7 @@ class TestUpdate:
 
 
 class TestCheck:
-    def test_outdated_check_exits_non_zero_and_records_nothing(self, remote_home, fake_ssh):
+    def test_outdated_check_exits_non_zero_and_records_nothing(self, remote_home, fake_ssh, capsys):
         before = _ssh_files(remote_home)
         output = f"changed /etc/initramfs-tools/hooks/tor\r\n{ANSWER}\r\n"
         fake_ssh.answer = OUTDATED
@@ -142,6 +142,7 @@ class TestCheck:
         with pytest.raises(SystemExit) as excinfo:
             remote.update_remote(make_options(check=True), MODE)
         assert excinfo.value.code == 1
+        assert "pi needs" in capsys.readouterr().out
         assert "--check" in fake_ssh.commands()[-1]
         assert _ssh_files(remote_home) == before
 

@@ -10,7 +10,13 @@ NO_SUID = ["-o", "nosuid,nodev"]
 SINGLE_UUID = "aaaaaaaa-0000-4000-8000-000000000001"
 FIRST_UUID = "aaaaaaaa-0000-4000-8000-00000000000a"
 SECOND_UUID = "aaaaaaaa-0000-4000-8000-00000000000b"
+PHRASE = "correct horse"
 DISKS = {"/dev/sdb1": SINGLE_UUID, "/dev/sdb": FIRST_UUID, "/dev/sdc": SECOND_UUID}
+
+
+def btrfs_says(fake_runner, report: str) -> None:
+    fake_runner.outputs["blkid -p -s TYPE"] = "btrfs"
+    fake_runner.outputs["filesystem show"] = report
 
 
 @pytest.fixture(autouse=True)
@@ -83,7 +89,7 @@ def disk_link(monkeypatch, tmp_path):
 @pytest.fixture
 def block_devices(monkeypatch, fake_runner, registry, media, mapped):
     monkeypatch.setattr(device, "is_block_device", lambda path: True)
-    monkeypatch.setattr(Device, "optimal_blocksize", property(lambda self: "4K"))
+    monkeypatch.setattr(Device, "optimal_blocksize", property(lambda _self: "4096"))
     monkeypatch.setattr(encrypt, "first_bytes", lambda path: b"")
     fake_runner.outputs["luksDump /dev/sdb1"] = f"UUID: {DISKS['/dev/sdb1']}"
     fake_runner.outputs["luksDump /dev/sdb"] = f"UUID: {DISKS['/dev/sdb']}"

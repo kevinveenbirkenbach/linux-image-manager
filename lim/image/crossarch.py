@@ -126,9 +126,9 @@ def runs_natively(architecture: str | None) -> bool:
 def auto_enable(architecture: str | None) -> bool:
     command = next((cmd for tool, cmd in _BINFMT_INSTALLERS.items() if shutil.which(tool)), None)
     if command is None:
-        ui.warning("No supported host package manager found (apt-get/dnf/zypper/pacman).")
+        ui.warning("lim knows no package manager of this machine (apt-get/dnf/zypper/pacman).")
         return False
-    runner.run(command, sudo=True, check=False)
+    runner.run(command, sudo=True, check=False, input_text=ui.no_piped_answers())
     runner.run(["systemctl", "restart", "systemd-binfmt"], sudo=True, check=False)
     return qemu_binfmt_enabled(architecture)
 
@@ -137,20 +137,20 @@ def ensure_ready(architecture: str | None) -> None:
     if runs_natively(architecture):
         return
     if qemu_binfmt_enabled(architecture):
-        ui.info("Cross-architecture build: qemu binfmt handlers are registered.")
+        ui.info("This machine runs the programs of the image through qemu.")
         return
     ui.warning(
-        f"Cross-architecture build: this host ({platform.machine()}) cannot run the "
-        "image's ARM binaries in chroot yet."
+        f"This machine ({platform.machine()}) cannot run the programs of the image yet, and lim "
+        "has to run some of them."
     )
-    if ui.confirm("Install qemu-user-static and register binfmt now?"):
+    if ui.confirm("Install qemu-user-static on this machine now?"):
         if auto_enable(architecture):
-            ui.success("qemu binfmt handlers registered.")
+            ui.success("This machine can run the programs of the image now.")
             return
-        ui.warning("Automatic setup did not register a handler.")
+        ui.warning("The installation did not help.")
     raise LimError(
-        "Cross-architecture chroot is not available. Install qemu-user-static + binfmt "
-        "manually, or build on the target itself (e.g. the Pi booted from USB).\n"
+        "This machine cannot run the programs of the image. Install qemu-user-static with "
+        "binfmt by hand, or run lim on the new device itself, started from USB.\n"
         "  Arch/Manjaro : qemu-user-static + qemu-user-static-binfmt (AUR), "
         "then: sudo systemctl restart systemd-binfmt\n"
         "  Debian/Ubuntu: sudo apt install qemu-user-static binfmt-support"

@@ -9,14 +9,10 @@ from lim.core.device import Device, PluggedDisk
 from lim.core.errors import LimError
 
 
-class TestPartitionNaming:
-    def test_letter_suffix_devices_append_number(self):
-        assert Device("sda").partition(1) == "/dev/sda1"
-        assert Device("sdb").partition(2) == "/dev/sdb2"
-
-    def test_digit_suffix_devices_get_p_infix(self):
-        assert Device("mmcblk0").partition(1) == "/dev/mmcblk0p1"
-        assert Device("nvme0n1").partition(2) == "/dev/nvme0n1p2"
+def test_only_a_name_that_ends_in_a_digit_gets_a_p_before_the_partition():
+    assert Device("sda").partition(1) == "/dev/sda1"
+    assert Device("mmcblk0").partition(1) == "/dev/mmcblk0p1"
+    assert Device("nvme0n1").partition(2) == "/dev/nvme0n1p2"
 
 
 class TestOptimalBlocksize:
@@ -26,44 +22,53 @@ class TestOptimalBlocksize:
         (queue / "physical_block_size").write_text("512\n")
         assert device.optimal_blocksize("sda", tmp_path) == str(64 * 512)
 
-    def test_falls_back_to_4k_when_missing(self, tmp_path):
-        assert device.optimal_blocksize("sda", tmp_path) == "4K"
-
-    def test_falls_back_to_4k_on_garbage(self, tmp_path):
+    def test_falls_back_to_4k_when_missing_or_garbage(self, tmp_path):
+        assert device.optimal_blocksize("sda", tmp_path) == "4096"
         queue = tmp_path / "sda" / "queue"
         queue.mkdir(parents=True)
         (queue / "physical_block_size").write_text("not-a-number")
-        assert device.optimal_blocksize("sda", tmp_path) == "4K"
+        assert device.optimal_blocksize("sda", tmp_path) == "4096"
 
 
 class TestOverwriteDevice:
     @pytest.fixture
-    def sda(self, monkeypatch):
-        monkeypatch.setattr(Device, "optimal_blocksize", property(lambda self: "4K"))
-        return PluggedDisk("sda", "plugged")
+    def overwrite(self, monkeypatch, fake_runner, answers):
+        monkeypatch.setattr(Device, "optimal_blocksize", property(lambda _self: "4096"))
+        fake_runner.outputs["blockdev --getsize64 /dev/sda"] = str(100 * 4096)
 
-    def test_full_overwrite(self, sda, fake_runner, answers):
-        answers("y")
-        device.overwrite_device(sda)
-        dd_calls = fake_runner.find("dd", "if=/dev/zero", "of=/dev/sda")
-        assert len(dd_calls) == 1
-        assert not any("count=" in part for part in dd_calls[0])
+        def answered(*typed: str) -> list[list[str]]:
+            answers(*typed)
+            disk = PluggedDisk("sda", "plugged")
+            device.overwrite_device(disk, device.ask_zeros(disk))
+            return fake_runner.find("dd", "if=/dev/zero", "of=/dev/sda", "iflag=count_bytes")
 
-    @pytest.mark.parametrize("answer", ["", "N"])
-    def test_skip(self, sda, fake_runner, answers, answer):
-        answers(answer)
-        device.overwrite_device(sda)
+        return answered
+
+    @pytest.mark.parametrize(
+        ("answer", "written"),
+        [("y", 100), ("YES", 100), ("34", 34), ("100", 100), ("999", 100), ("1", 1)],
+    )
+    def test_the_answer_says_how_much_is_overwritten(self, overwrite, answer, written):
+        [zeros] = overwrite(answer)
+        assert f"count={written * 4096}" in zeros
+        assert device.unfinished() == {"/dev/sda": device.ERASED}
+
+    @pytest.mark.parametrize("answer", ["", "N", "n", "no", "No", "0"])
+    def test_nothing_is_overwritten(self, overwrite, answer):
+        assert overwrite(answer) == []
+        assert device.unfinished() == {}
+
+    @pytest.mark.parametrize("answer", ["n", "y"])
+    def test_a_disk_swapped_during_the_questions_is_refused(self, overwrite, fake_runner, answer):
+        fake_runner.swapped.add("/dev/sda")
+        with pytest.raises(LimError):
+            overwrite(answer)
         assert fake_runner.find("dd") == []
 
-    def test_block_count(self, sda, fake_runner, answers):
-        answers("34")
-        device.overwrite_device(sda)
-        assert len(fake_runner.find("dd", "count=34", "bs=4K")) == 1
-
-    def test_invalid_input_raises(self, sda, fake_runner, answers):
-        answers("nonsense")
-        with pytest.raises(LimError):
-            device.overwrite_device(sda)
+    @pytest.mark.parametrize("unclear", ["nonsense", "-1", "1.5", "ja", "all", "²", "9" * 5000])
+    def test_an_unclear_answer_is_asked_again(self, overwrite, unclear):
+        assert overwrite(unclear, "n") == []
+        assert len(overwrite(unclear, "y")) == 1
 
 
 class TestSelectDevice:
@@ -71,12 +76,7 @@ class TestSelectDevice:
         answers("sda")
         monkeypatch.setattr(device, "is_block_device", lambda path: path == "/dev/sda")
         assert device.select_device() == Device("sda")
-
-    def test_invalid_device_raises(self, fake_runner, answers, monkeypatch):
-        answers("nope")
-        monkeypatch.setattr(device, "is_block_device", lambda path: False)
-        with pytest.raises(LimError):
-            device.select_device()
+        assert [cmd for cmd in fake_runner.commands() if "-d" in cmd] == []
 
 
 SDA_PARTITION = "/dev/sda2 part\n/dev/sda disk"
@@ -150,14 +150,14 @@ def test_is_mounted(fake_runner):
 
 
 def test_device_with_a_mounted_mapper_child_is_refused(fake_runner, monkeypatch):
-    monkeypatch.setattr(device, "select_device", lambda: Device("sda"))
+    monkeypatch.setattr(device, "select_whole_disk", lambda: Device("sda"))
     fake_runner.outputs["lsblk -nr -o MOUNTPOINT /dev/sda"] = "\n\n/mnt\n"
-    with pytest.raises(LimError, match="allready mounted"):
+    with pytest.raises(LimError, match="already mounted"):
         device.select_unmounted_device()
 
 
 def test_device_without_mounts_is_selected(fake_runner, monkeypatch):
-    monkeypatch.setattr(device, "select_device", lambda: Device("sda"))
+    monkeypatch.setattr(device, "select_whole_disk", lambda: Device("sda"))
     fake_runner.outputs["lsblk -nr -o MOUNTPOINT /dev/sda"] = "\n\n\n"
     assert device.select_unmounted_device().path == "/dev/sda"
 
@@ -220,13 +220,13 @@ class TestWritePlan:
     @pytest.mark.parametrize("typed", ["sdb", "/dev/sdb", ""])
     def test_a_wrong_typed_name_aborts(self, fake_runner, answers, typed):
         answers(typed)
-        with pytest.raises(LimError, match="did not match"):
+        with pytest.raises(LimError, match="typed name is not"):
             write_plan.confirm_plan(Device("sda"), write_plan.ERASES_DEVICE)
         assert {command[0] for command in fake_runner.commands()} == {"lsblk"}
 
     def test_a_mounted_device_is_refused_before_the_plan(self, fake_runner, capsys):
         fake_runner.outputs["lsblk -nr -o MOUNTPOINT /dev/sda"] = "\n/run/live/medium"
-        with pytest.raises(LimError, match="/dev/sda is allready mounted"):
+        with pytest.raises(LimError, match="/dev/sda is already mounted"):
             write_plan.confirm_plan(Device("sda"), write_plan.ERASES_DEVICE)
         assert capsys.readouterr().out == ""
 

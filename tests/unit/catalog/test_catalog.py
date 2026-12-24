@@ -15,7 +15,7 @@ SMALLEST_BOARD_KIB = 512 * 1024
 RASPBERRY_PI_PICKS = [
     *[(choosers.choose_raspios, (variant,)) for variant in catalog.raspios_images()],
     *[(choosers.choose_retropie, (version,)) for version in catalog.retropie_images()],
-    (choosers.choose_manjaro, ("gnome", "raspberrypi")),
+    (choosers.choose_manjaro, ("raspberrypi",)),
 ]
 
 
@@ -217,10 +217,9 @@ class TestCatalogAndChooser:
         with pytest.raises(LimError, match="does not match its pinned sha256"):
             verify.verify_image(plan)
 
-    def test_unknown_variant_raises(self, answers):
-        answers("lite999")
+    def test_unknown_variant_raises(self):
         with pytest.raises(LimError, match="isn't supported"):
-            choosers.choose_raspios(ImagePlan(distribution="raspios"))
+            choosers.apply_raspios(ImagePlan(distribution="raspios"), "lite999")
 
     def test_moode_refuses_32_bit_targets(self, answers):
         answers("n")

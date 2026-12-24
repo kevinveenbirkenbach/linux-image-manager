@@ -114,5 +114,5 @@ class TestArmImageArchitecture:
         monkeypatch.setattr(crossarch, "qemu_binfmt_enabled", _no_handler)
         root = _image_with_env(tmp_path, _arm_elf(_attributes(10)))
         answers("n")
-        with pytest.raises(LimError, match="Cross-architecture"):
+        with pytest.raises(LimError, match="cannot run the programs"):
             crossarch.ensure_ready(crossarch.image_architecture(root))

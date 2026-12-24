@@ -1,3 +1,4 @@
+import dataclasses
 import hashlib
 import tempfile
 from types import SimpleNamespace
@@ -6,16 +7,19 @@ import pytest
 
 from lim.core.device import Device, PluggedDisk
 from lim.core.errors import LimError
-from lim.image import wizard
+from lim.image import setup, wizard
 from lim.image.acquire import transfer
-from lim.image.plan import ImagePlan
+from lim.image.plan import DiskAnswers, ImagePlan
 from lim.image.session import ImageSession
+
+PHRASE = "correct horse"
+DOOR = "front door"
 
 
 class TestGuidedImageVerification:
     def _answers(self, tmp_path):
         return wizard._Answers(
-            "root", Device("sda"), tmp_path / "id.pub", "box", "pi", "", replace_record=False
+            "root", Device("sda"), tmp_path / "id.pub", "box", "pi", "", "", replace_record=False
         )
 
     def _plan(self, tmp_path, checksum):
@@ -50,6 +54,33 @@ class TestGuidedImageVerification:
             wizard._execute(plan, self._answers(tmp_path))
         assert transfers == []
 
+    @pytest.mark.usefixtures("fake_runner")
+    def test_the_build_unlocks_the_disk_with_the_passphrase_of_the_dialogue(
+        self, tmp_path, monkeypatch
+    ):
+        sessions, cleaned = [], []
+
+        def stop_after(_plan, session, **_options) -> None:
+            sessions.append(session)
+            raise LimError("far enough")
+
+        def clean_up(session) -> None:
+            cleaned.append(session)
+
+        monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+        monkeypatch.setattr(transfer, "transfer_image", stop_after)
+        monkeypatch.setattr(ImageSession, "destructor", clean_up)
+        plan = self._plan(tmp_path, hashlib.sha256(b"substituted image").hexdigest())
+        answers = dataclasses.replace(
+            self._answers(tmp_path), luks_passphrase=PHRASE, login_password=DOOR
+        )
+        with pytest.raises(LimError, match="far enough"):
+            wizard._execute(plan, answers)
+        assert [session.luks_passphrase for session in sessions] == [PHRASE]
+        assert cleaned == sessions
+        assert PHRASE not in repr(answers)
+        assert DOOR not in repr(answers)
+
     def test_collect_aborts_when_unverifiable_image_is_not_confirmed(self, answers, monkeypatch):
         monkeypatch.setattr(
             wizard.choosers,
@@ -61,22 +92,6 @@ class TestGuidedImageVerification:
             wizard._collect(
                 ImagePlan(encrypt_system=True, tor_unlock=True), None, auto_confirm=False
             )
-
-
-class TestLoginPassword:
-    def test_empty_password_is_refused(self, answers):
-        answers("")
-        with pytest.raises(LimError, match="login password is required"):
-            wizard._ask_login_password("pi")
-
-    def test_mismatching_repeat_is_refused(self, answers):
-        answers("secret", "other")
-        with pytest.raises(LimError, match="didn't match"):
-            wizard._ask_login_password("pi")
-
-    def test_confirmed_password_is_returned(self, answers):
-        answers("secret", "secret")
-        assert wizard._ask_login_password("pi") == "secret"
 
 
 class TestRootFormat:
@@ -92,7 +107,7 @@ class TestRootFormat:
         assert fake_runner.calls == []
 
 
-@pytest.mark.parametrize("interactive", [True, False])
+@pytest.mark.parametrize("wipe", [True, False])
 @pytest.mark.parametrize(
     "image",
     [
@@ -102,18 +117,16 @@ class TestRootFormat:
     ],
     ids=lambda image: image["distribution"],
 )
-def test_a_disk_swapped_since_its_confirmation_is_not_written(
-    tmp_path, fake_runner, answers, image, interactive
-):
-    answers("y")
+def test_a_disk_swapped_since_its_confirmation_is_not_written(tmp_path, fake_runner, image, wipe):
     fake_runner.outputs["losetup"] = "/dev/loop9"
     fake_runner.swapped.add("/dev/sda")
     plan = ImagePlan(**image)
     plan.image_folder = tmp_path
     session = ImageSession(PluggedDisk("sda", "plugged"))
     session.working_folder = tmp_path
+    answers = DiskAnswers(written=True, passphrase=PHRASE, wipe=wipe, zeros=0)
     with pytest.raises(LimError, match="/dev/sda is no longer the disk you confirmed"):
-        transfer.transfer_image(plan, session, interactive=interactive)
+        setup._write_image(plan, session, answers)
     assert {command[0] for command in fake_runner.find("/dev/sda")} == {"lsblk"}
 
 
@@ -124,7 +137,9 @@ class TestInitramfsBackendGuard:
         pubkey.write_text("ssh-ed25519 AAAA user@host\n")
         monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
         monkeypatch.setattr(
-            wizard.choosers, "choose_linux_image", lambda plan: plan.__dict__.update(image)
+            wizard.choosers,
+            "choose_linux_image",
+            lambda plan: plan.__dict__.update({"image_name": "pinned.img.xz", **image}),
         )
         monkeypatch.setattr(wizard.verify, "confirm_unverified", lambda _plan: None)
         monkeypatch.setattr(wizard, "_select_target", lambda: Device("sda"))
@@ -133,7 +148,7 @@ class TestInitramfsBackendGuard:
             wizard.pwd, "getpwnam", lambda _user: SimpleNamespace(pw_dir=str(tmp_path))
         )
         monkeypatch.setattr(wizard.crossarch, "ensure_ready", lambda _architecture: None)
-        answers("y", "box", "pi", "secret", "secret", str(pubkey))
+        answers("y", "box", "pi", "secret", "secret", str(pubkey), "horse", "horse")
 
     @pytest.mark.parametrize(
         "image",

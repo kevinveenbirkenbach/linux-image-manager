@@ -1,15 +1,17 @@
+import contextlib
 import getpass
 import os
+import shutil
 import signal
 import sys
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager, suppress
 from pathlib import Path
 from types import FrameType
 
 from lim.core import ui
+from lim.core.errors import LimError
 
-STOP_SIGNALS = (signal.SIGHUP, signal.SIGINT, signal.SIGTERM)
+STOP_SIGNALS = tuple(ui.STOPPED_BY)
 SECURITY_MODULES = Path("/sys/kernel/security/lsm")
 
 
@@ -20,10 +22,13 @@ def is_root() -> bool:
 def ensure_root() -> None:
     if is_root():
         return
-    ui.info("Root privileges required. Re-executing with sudo...")
+    if shutil.which("sudo") is None:
+        raise LimError("This command needs root rights and sudo is missing: start lim as root.")
+    ui.info("This command needs root rights; sudo may ask for your password now.")
     script = str(Path(sys.argv[0]).resolve())
+    plain = ["env", "NO_COLOR=1"] if os.environ.get("NO_COLOR") else []
     os.execvp(  # noqa: S606  # nocheck: clean.tool-pragma -- sudo re-exec must replace the process
-        "sudo", ["sudo", sys.executable, script, *sys.argv[1:]]
+        "sudo", ["sudo", *plain, sys.executable, script, *sys.argv[1:]]
     )
 
 
@@ -34,10 +39,18 @@ def kernel_has_landlock() -> bool:
 def processes_rooted_in(root: Path) -> list[int]:
     found = []
     for entry in Path("/proc").iterdir():
-        with suppress(OSError):
+        with contextlib.suppress(OSError):
             if entry.name.isdigit() and (entry / "root").samefile(root):
                 found.append(int(entry.name))
     return found
+
+
+def require_tools(*names: str) -> None:
+    missing = sorted(name for name in names if shutil.which(name) is None)
+    if missing:
+        raise LimError(
+            f"This machine lacks: {', '.join(missing)}. Install what is missing, then start again."
+        )
 
 
 def real_user() -> str:
@@ -51,13 +64,13 @@ def real_home() -> Path:
     return Path.home()
 
 
-def interrupt(_number: int, _frame: FrameType | None) -> None:
+def interrupt(number: int, _frame: FrameType | None) -> None:
     # Exception: a signal that arrives while an error is handled must not stop the rollback.
     if sys.exc_info()[0] is None:
-        raise KeyboardInterrupt
+        raise KeyboardInterrupt(number)
 
 
-@contextmanager
+@contextlib.contextmanager
 def on_stop(action: Callable[[int, FrameType | None], None] | signal.Handlers) -> Iterator[None]:
     replaced = {
         number: handler
@@ -75,7 +88,7 @@ def on_stop(action: Callable[[int, FrameType | None], None] | signal.Handlers) -
                 signal.signal(number, handler)
 
 
-@contextmanager
+@contextlib.contextmanager
 def unstoppable() -> Iterator[None]:
     # Exception: a terminal signals every command too, and they inherit only an ignored signal.
     with on_stop(signal.SIG_IGN):
@@ -87,10 +100,19 @@ def ignore_stops() -> None:
         signal.signal(number, signal.SIG_IGN)
 
 
-@contextmanager
+@contextlib.contextmanager
 def finish_first() -> Iterator[list[int]]:
     stops: list[int] = []
     with on_stop(lambda number, _frame: stops.append(number)):
         yield stops
     if stops:
         interrupt(stops[0], None)
+
+
+def user_path(typed: str) -> Path:
+    path = Path(typed)
+    if path.parts[:1] == ("~",):
+        path = Path(f"~{real_user()}", *path.parts[1:])
+    with contextlib.suppress(RuntimeError):
+        path = path.expanduser()
+    return path.absolute()

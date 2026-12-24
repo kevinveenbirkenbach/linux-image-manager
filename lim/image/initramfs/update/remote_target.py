@@ -1,5 +1,6 @@
 import re
 import shlex
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -95,7 +96,7 @@ def ssh_argv(connection: Connection, command: list[str], *, tty: bool) -> list[s
         f"ServerAliveInterval={ALIVE_SECONDS}",
     ]
     if tty:
-        ssh.append("-t")
+        ssh.append("-t" if sys.stdin.isatty() else "-n")
     ssh += ["--", f"{connection.user}@{connection.address}", *map(shlex.quote, command)]
     if connection.address.endswith(".onion"):
         return ["torsocks", *ssh]

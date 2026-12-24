@@ -32,7 +32,7 @@ def acquire(world, tmp_path, monkeypatch, answers):
         plan.image_folder = folder
         answers(*choices)
         choosers.choose_linux_image(plan)
-        transfer.download_image(plan, force_prompt=False)
+        transfer.download_image(plan, again=False)
         verify.verify_image(plan)
 
     return download_and_verify
@@ -60,7 +60,7 @@ def test_signature_of_an_unpinned_key_is_refused(world, acquire, foreign_signer)
 def test_disk_image_with_the_pinned_checksum_is_accepted(world, acquire, tmp_path):
     image = artifacts.disk_image_xz(tmp_path / "disk.img.xz", tmp_path).read_bytes()
     world.publish_disk(image, image)
-    acquire("manjaro", "gnome", MANJARO_RELEASE)
+    acquire("manjaro", MANJARO_RELEASE)
     assert world.downloaded() == [world.disk_image]
 
 
@@ -68,4 +68,4 @@ def test_disk_image_with_another_checksum_is_refused(world, acquire, tmp_path):
     image = artifacts.disk_image_xz(tmp_path / "disk.img.xz", tmp_path).read_bytes()
     world.publish_disk(image + b"\0", image)
     with pytest.raises(LimError, match="Verification failed"):
-        acquire("manjaro", "gnome", MANJARO_RELEASE)
+        acquire("manjaro", MANJARO_RELEASE)

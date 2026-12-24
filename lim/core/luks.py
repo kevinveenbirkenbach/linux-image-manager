@@ -11,6 +11,11 @@ CRYPTTAB_PATH = Path("/etc/crypttab")
 FSTAB_PATH = Path("/etc/fstab")
 KEY_BYTES = 4096
 WRONG_KEY = 2
+MAX_TYPED_BYTES = 512
+NO_KEY_FOUND = (
+    "If cryptsetup found no key for the passphrase, check the keyboard layout and Caps Lock, then "
+    "start again."
+)
 UUID_LINE = re.compile(
     r"^UUID:\s*([0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12})$", re.MULTILINE
 )
@@ -39,12 +44,28 @@ def opens_with(partition_path: str, key: Path) -> bool:
     return tested.returncode == 0
 
 
+def ask_new_passphrase(use: str) -> str:
+    ui.info("lim does not save this passphrase and cannot find it out again. Keep it safe.")
+    while True:
+        passphrase = ui.ask_new_secret(
+            f"New passphrase of the disk ({use}):",
+            "Repeat the passphrase of the disk:",
+            required=True,
+        )
+        if len(passphrase.encode()) <= MAX_TYPED_BYTES:
+            return passphrase
+        ui.ask_again(
+            f"This passphrase is longer than {MAX_TYPED_BYTES} bytes. cryptsetup would not accept "
+            "it when you type it later, so take a shorter one."
+        )
+
+
 def new_secret() -> str:
     return secrets.token_urlsafe(KEY_BYTES * 3 // 4)
 
 
 def _create_key_file(key: Path, secret: str) -> None:
-    ui.info(f"Generate secret key under: {key}")
+    ui.info(f"Creating the key file {key}...")
     runner.run(["install", "-d", "-m", "0700", str(key.parent)], sudo=True)
     descriptor = os.open(key, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
     with os.fdopen(descriptor, "w") as handle:
@@ -54,12 +75,16 @@ def _create_key_file(key: Path, secret: str) -> None:
 
 def add_key(partition_path: str, key: Path, secret: str) -> None:
     _create_key_file(key, secret)
+    ui.info(f"Adding it to {partition_path}; cryptsetup asks for a passphrase of that disk now.")
     descriptor = os.memfd_create(key.name)
     with os.fdopen(descriptor, "w") as memory:
         memory.write(secret)
         memory.flush()
-        add = ["cryptsetup", "luksAddKey", partition_path, runner.opened(descriptor)]
-        runner.run(add, sudo=True)
+        runner.run(
+            ["cryptsetup", "luksAddKey", partition_path, runner.opened(descriptor)],
+            sudo=True,
+            error_msg=f"{partition_path} got no new key. {NO_KEY_FOUND}",
+        )
     if not opens_with(partition_path, key):
         raise LimError(f"The new key file {key} does not open {partition_path}.")
     if key.read_bytes() != secret.encode():

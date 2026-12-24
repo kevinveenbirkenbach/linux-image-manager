@@ -4,15 +4,24 @@ from pathlib import Path
 
 import pytest
 
-from lim.core import device as device_module
 from lim.core.device import Device
 from lim.core.errors import LimError
-from lim.image import raspberry, setup
+from lim.image import raspberry
 from lim.image.acquire import retroflag, transfer
-from lim.image.plan import ImagePlan
+from lim.image.plan import ImagePlan, SystemAnswers
 from lim.image.security import accounts
 from lim.image.security.tang.options import NO_TANG
 from lim.image.session import ImageSession
+
+RETROPIE = SystemAnswers(
+    public_key_path="key.pub",
+    rename_user=False,
+    sudo_rights=False,
+    password="",
+    hostname="",
+    update=False,
+    retroflag=True,
+)
 
 
 @pytest.fixture
@@ -88,16 +97,13 @@ class TestEnsureImageMounted:
 
         raspberry._ensure_image_mounted(session)
 
-        assert len(fake_runner.find("mount", "-v")) == 2
+        assert len(fake_runner.find("mount", "/dev/sda")) == 2
         assert session.boot_partition_uuid == "boot-uuid"
         assert session.root_partition_uuid == "root-uuid"
 
 
 class TestUpdateSystem:
-    def test_debian_upgrade_keeps_local_config_without_prompting(
-        self, tmp_path, answers, fake_runner
-    ):
-        answers("y")
+    def test_debian_upgrade_keeps_local_config_without_prompting(self, tmp_path, fake_runner):
         raspberry._update_system(ImagePlan(distribution="raspios"), tmp_path)
         steps = [cmd[4:] for cmd in fake_runner.commands() if cmd[0] == "chroot"]
         assert steps[0] == ["apt-get", "update"]
@@ -107,7 +113,7 @@ class TestUpdateSystem:
 
 
 class TestBootPartition:
-    def test_encryption_sees_the_final_boot_files(self, tmp_path, session, answers, monkeypatch):
+    def test_encryption_sees_the_final_boot_files(self, tmp_path, session, monkeypatch):
         boot = session.boot_mount_path = tmp_path / "boot"
         boot.mkdir()
         for step in (
@@ -125,56 +131,34 @@ class TestBootPartition:
         monkeypatch.setattr(
             raspberry, "configure_encryption", lambda *_args: seen.extend(sorted(boot.iterdir()))
         )
-        answers("y")
         plan = ImagePlan(distribution="retropie", root_filesystem="ext4", encrypt_system=True)
-        raspberry.configure_raspberry_image(plan, session, "key.pub", NO_TANG)
+        raspberry.configure_raspberry_image(plan, session, RETROPIE, NO_TANG)
         assert seen == sorted(boot.iterdir()) == [boot / "gpi", boot / "ssh"]
 
 
 class TestChangePasswords:
-    def test_quoted_password_reaches_chpasswd_for_user_and_root(
-        self, tmp_path, answers, fake_runner
-    ):
-        answers("it's secret", "it's secret")
-        accounts.change_passwords(tmp_path, "administrator")
+    def test_quoted_password_reaches_chpasswd_for_user_and_root(self, tmp_path, fake_runner):
+        accounts.change_passwords(tmp_path, "administrator", "it's secret")
         passwords = [text for _, cmd, text in fake_runner.calls if cmd[-1] == "chpasswd"]
         assert passwords == ["administrator:it's secret\nroot:it's secret\n"]
         assert not any("secret" in " ".join(cmd) for cmd in fake_runner.commands())
 
-    def test_empty_password_skips_the_change(self, tmp_path, answers, fake_runner):
-        answers("")
-        accounts.change_passwords(tmp_path, "administrator")
+    def test_empty_password_skips_the_change(self, tmp_path, fake_runner):
+        accounts.change_passwords(tmp_path, "administrator", "")
         assert fake_runner.calls == []
 
 
 class TestUsersAndKeys:
-    def test_encrypted_system_without_a_key_stops_before_the_device_is_written(
-        self, answers, fake_runner, monkeypatch
-    ):
-        def chosen(plan):
-            plan.raspberry_pi_version = "4"
-            plan.encrypt_system = True
-
-        monkeypatch.setattr(setup.system, "is_root", lambda: True)
-        monkeypatch.setattr(setup.cache, "prepare_image_folder", lambda _plan: None)
-        monkeypatch.setattr(device_module, "select_unmounted_device", lambda: Device("sda"))
-        monkeypatch.setattr(setup, "_choose_and_verify_image", chosen)
-        answers("sda", "")
-        with pytest.raises(LimError, match="public key"):
-            setup.run_setup(NO_TANG)
-        assert {command[0] for command in fake_runner.commands()} == {"lsblk"}
-
-    def test_symlinked_hostname_never_reaches_the_build_host(self, tmp_path, answers):
+    def test_symlinked_hostname_never_reaches_the_build_host(self, tmp_path):
         (tmp_path / "etc").mkdir()
         (tmp_path / "etc/hostname").symlink_to("/etc/hostname")
-        answers("evil")
         with pytest.raises(LimError, match="symlink"):
-            raspberry._configure_hostname(tmp_path)
+            raspberry._configure_hostname(tmp_path, "evil")
 
     def test_symlinked_home_is_refused_before_any_rename(self, tmp_path, fake_runner):
         (tmp_path / "home").symlink_to("/home")
         with pytest.raises(LimError, match="symlink"):
-            accounts.select_target_user(tmp_path)
+            accounts.select_target_user(tmp_path, rename=True)
         assert fake_runner.calls == []
 
 

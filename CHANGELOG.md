@@ -1,5 +1,42 @@
 # Changelog
 
+## [4.0.0] - 2026-12-24
+
+Breaking:
+
+- Scripts: lim asks other questions, in another order and number
+- Scripts: passwords and new passphrases come from the pipe, each twice
+- Scripts: lim ends where it would ask a terminal again, and hides the answer
+- Remote unlock: ends with 1 when the device did not take the passphrase
+- Chroot: ends with 0 whatever the last command in its shell returned
+
+Changed:
+
+- Dialogues: *guided* and *image* ask everything before they download or erase
+- Dialogues: at a terminal a typing error is asked again
+- Dialogues: lim asks for a new passphrase itself; the *YES* is gone
+- Dialogues: a failure names the state of the disk and the next step
+- Dialogues: a missing tool is named before a disk is touched
+- Images: a system with several login users is refused
+- Arch Linux ARM: the disk is no longer tied to the SD slot
+
+Fixed:
+
+- Guided: Arch Linux ARM is built to its end
+- Guided: a Raspberry Pi 4 has its network driver at the start
+- Arch Linux ARM: files in *mkinitcpio.conf.d* no longer drop the drivers
+- Disks: *y* to the question about zeros no longer ends in an error
+- Disks: *umount* closes a RAID1 made of partitions
+- Images: a closed terminal no longer leaves the disk mounted and unlocked
+
+Upgrade notes:
+
+- Scripts: adapt the answers, see *Answers From a Script* in the README
+
+Contributors:
+
+- [Kevin Veen-Birkenbach](https://veen.world): dialogues, Arch Linux ARM, tests
+
 ## [3.3.0] - 2026-12-24
 
 Added:

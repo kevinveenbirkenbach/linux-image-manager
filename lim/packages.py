@@ -73,7 +73,7 @@ def _dpkg_options(root_mount_path: Path) -> list[str]:
 def populate_pacman_keys(distribution: str, root_mount_path: Path) -> None:
     if distribution not in PACMAN_DISTRIBUTIONS:
         return
-    ui.info("Populating keys...")
+    ui.info("Setting up the package signing keys...")
     image_session.chroot_run(root_mount_path, ["pacman-key", "--init"])
     image_session.chroot_run(root_mount_path, ["pacman-key", "--populate", "archlinuxarm"])
 

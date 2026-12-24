@@ -133,10 +133,11 @@ class InitramfsBackend(ABC):
             ui.info(f"Installing {target}...")
             runner.run(["install", "-D", "-m", mode, str(source), str(target)], sudo=True)
 
-    @staticmethod
-    def install_tor_files(root: Path, files: tuple[tuple[Path, Path, str], ...]) -> str:
+    def install_tor_files(self, root: Path, files: tuple[tuple[Path, Path, str], ...]) -> str:
         InitramfsBackend.install_files(root, files)
         onion_address = keygen.generate_onion_keys(root)
         ui.success(f"Onion unlock address: {onion_address}")
-        ui.info(f"Unlock later with: torsocks ssh root@{onion_address}")
+        command = self.unlock_command()
+        login = f"-t root@{onion_address} {command}" if command else f"root@{onion_address}"
+        ui.info(f"Unlock later with: torsocks ssh {login}")
         return onion_address

@@ -8,7 +8,7 @@ from lim.core.errors import LimError
 from lim.image import crossarch
 from lim.image.initramfs import InitramfsBackend, detect_backend, keygen
 from lim.image.initramfs.update import backup, files, guard, records, register
-from lim.image.initramfs.update.options import CHECK_OUTDATED, BootUpdateOptions
+from lim.image.initramfs.update.options import BootUpdateOptions
 from lim.image.security import unlock
 from lim.image.security.tang import binding, boot_files
 from lim.image.security.tang import flow as tang_flow
@@ -196,8 +196,11 @@ def _check(options: BootUpdateOptions, session: ImageSession) -> None:
     session.mount_partitions_read_only()
     root = session.root_mount_path
     current = files.report(detect_backend(root), root, options)
-    if binding.report_duplicates(session.root_partition_path) or not current:
-        raise SystemExit(CHECK_OUTDATED)
+    duplicates = binding.report_duplicates(session.root_partition_path)
+    if current and duplicates:
+        ui.info("The boot files are current; the doubled Clevis keyslots above are what is left.")
+        raise SystemExit(files.CHECK_OUTDATED)
+    files.end_check(session.device.path, current=current)
 
 
 def _run_on(session: ImageSession, options: BootUpdateOptions, tang: TangOptions) -> None:

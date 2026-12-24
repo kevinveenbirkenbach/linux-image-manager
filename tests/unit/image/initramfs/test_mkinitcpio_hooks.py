@@ -1,14 +1,19 @@
+import subprocess
+
 import pytest
 
+from lim import catalog
 from lim.core.device import Device
 from lim.core.errors import LimError
-from lim.image.initramfs.mkinitcpio import MkinitcpioBackend
+from lim.image.initramfs.mkinitcpio import LIBGCC, MkinitcpioBackend
 from lim.image.initramfs.transport import TRANSPORT_HOOK, UNLOCK_HOOK
 from lim.image.plan import ImagePlan
 from lim.image.session import ImageSession
 
 PLAIN = "HOOKS=(base netconf dropbear encryptssh filesystems)\n"
 TOR = "HOOKS=(base netconf tor dropbear encryptssh filesystems)\n"
+STOCK = "MODULES=()\nBINARIES=()\nHOOKS=(base udev filesystems)\n"
+PI_4 = set(catalog.mkinitcpio_modules_by_rpi()["4"].split())
 
 
 def _write(root, relative, text):
@@ -20,6 +25,14 @@ def _write(root, relative, text):
 
 def _contents(*paths):
     return [path.read_text() for path in paths]
+
+
+def _as_bash_reads(*paths):
+    show = 'printf "%s\\n" "${MODULES[@]}" -- "${BINARIES[@]}"\n'
+    script = "\n".join([*_contents(*paths), show])
+    done = subprocess.run(["bash"], input=script, capture_output=True, text=True, check=True)
+    names = done.stdout.splitlines()
+    return names[: names.index("--")], names[names.index("--") + 1 :]
 
 
 def test_drop_in_that_adds_tor_is_detected(tmp_path):
@@ -34,24 +47,31 @@ def test_drop_in_that_adds_tor_is_detected(tmp_path):
 
 @pytest.mark.usefixtures("fake_runner")
 def test_a_preset_with_a_file_of_its_own_gets_modules_and_hooks_there(tmp_path):
-    stock = f"MODULES=()\nBINARIES=()\n{PLAIN}"
-    main = _write(tmp_path, "etc/mkinitcpio.conf", stock)
-    board = _write(tmp_path, "etc/board.conf", stock)
+    main = _write(tmp_path, "etc/mkinitcpio.conf", STOCK)
+    board = _write(tmp_path, "etc/board.conf", STOCK)
     preset = "PRESETS=('default')\ndefault_config=\"/etc/board.conf\"\n"
     _write(tmp_path, "etc/mkinitcpio.d/linux.preset", preset)
     plan = ImagePlan(distribution="arch", raspberry_pi_version="4", tor_unlock=True)
     MkinitcpioBackend().configure_initramfs(plan, tmp_path)
-    assert main.read_text() == stock
-    assert not {"MODULES=()", "BINARIES=()"} & set(board.read_text().splitlines())
+    assert main.read_text() == STOCK
+    modules, binaries = _as_bash_reads(board)
+    assert set(modules) >= PI_4
+    assert binaries == [LIBGCC]
     assert MkinitcpioBackend().tor_boot_enabled(tmp_path) is True
 
 
-def test_a_disk_that_is_finished_keeps_its_hooks_when_a_second_run_stops(tmp_path):
-    finished = f"MODULES=(genet)\nBINARIES=()\n{TOR}"
-    main = _write(tmp_path, "etc/mkinitcpio.conf", finished)
-    with pytest.raises(LimError):
-        MkinitcpioBackend().configure_initramfs(ImagePlan(distribution="arch"), tmp_path)
-    assert main.read_text() == finished
+@pytest.mark.usefixtures("fake_runner")
+@pytest.mark.parametrize("own", ["MODULES=(vc4)", "declare -a MODULES=(vc4)", "MODULES='vc4 x'"])
+def test_modules_go_to_the_drop_in_that_sets_them_last(tmp_path, own):
+    main = _write(tmp_path, "etc/mkinitcpio.conf", STOCK)
+    board = _write(tmp_path, "etc/mkinitcpio.conf.d/90-board.conf", f"{own}\nBINARIES=(fsck)")
+    presets = "PRESETS=(default fallback)\nfallback_config=/etc/mkinitcpio.conf\n"
+    _write(tmp_path, "etc/mkinitcpio.d/linux.preset", presets)
+    MkinitcpioBackend().configure_initramfs(ImagePlan(raspberry_pi_version="4"), tmp_path)
+    modules, binaries = _as_bash_reads(main, board)
+    assert set(modules) >= PI_4 | {"vc4"}
+    assert binaries == ["fsck", LIBGCC]
+    assert set(_as_bash_reads(main)[0]) >= PI_4
 
 
 def test_a_preset_that_names_a_missing_file_is_a_clear_failure(tmp_path):

@@ -16,7 +16,7 @@ import pytest
 from lim.core import luks
 from lim.core.errors import LimError
 from lim.image import backup
-from lim.storage import raid1, single_drive
+from lim.storage import encrypt, raid1, single_drive
 from tests.e2e.dialog import MAIN_PATH, Step, _await_marker, _Transcript
 from tests.e2e.storage import blockdev
 from tests.e2e.storage.dialogue import lim_env
@@ -102,7 +102,7 @@ def _refill(drives: list[blockdev.Drive]) -> None:
 def _assert_said_whose_content_is_gone(drives: list[blockdev.Drive], step: str, said: str) -> None:
     for drive in drives:
         kept = blockdev.head(drive.device.path).startswith(OLD_CONTENT)
-        assert kept != (f"{drive.device.path} without its old content" in said), step
+        assert kept != (f"{drive.device.path}, {encrypt.HALF_DONE}" in said), step
 
 
 def _finish_with_mount(drives: list[blockdev.Drive], say, step: str) -> None:
@@ -231,7 +231,7 @@ def test_a_signal_while_the_key_is_added_leaves_no_trace(
     with _single_boot_on_a_terminal(tmp_path) as (process, terminal):
         transcript = _Transcript(process.stdout.fileno())
         deadline = time.monotonic() + WAIT_SECONDS
-        asked = _await_marker(process, transcript, Step("device: /dev/", ""), 0, deadline)
+        asked = _await_marker(process, transcript, Step("its device name", ""), 0, deadline)
         os.write(terminal, f"{_name(drive)}\n".encode())
         marker = Step("Enter any existing passphrase", "")
         _await_marker(process, transcript, marker, asked, deadline)

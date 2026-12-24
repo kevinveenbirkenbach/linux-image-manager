@@ -112,7 +112,7 @@ class TestPin:
         session.root_partition_uuid = "uuid-a"
         (session.root_mount_path / "etc/ssh").mkdir(parents=True)
         (session.root_mount_path / "etc/ssh/ssh_host_ecdsa_key.pub").write_text(ECDSA + "\n")
-        answers = wizard._Answers("op", None, pubkey, "pi", "pi", "", replace_record=replace)
+        answers = wizard._Answers("op", None, pubkey, "pi", "pi", "", "", replace_record=replace)
         plan = ImagePlan(distribution="arch")
         return wizard._save_unlock_record(plan, answers, session, "pi", "x.onion")
 
@@ -155,13 +155,6 @@ class TestPin:
         assert not (tmp_path / hostkeys.SSH_CONFIG_SUBPATH).exists()
         command = "".join(capsys.readouterr()).split(" run ", 1)[1].split(" to record", 1)[0]
         assert shlex.split(command)[-2:] == ["--authorized-key", str(pubkey)]
-
-    def test_summary_offers_no_unlock_command_without_a_saved_record(self, tmp_path, capsys):
-        answers = wizard._Answers(
-            "op", Device("sda"), tmp_path / "id.pub", "pi", "pi", "", replace_record=False
-        )
-        wizard._print_summary(answers, "pi", "x.onion", recorded=False)
-        assert "remote-unlock" not in "".join(capsys.readouterr())
 
     def test_wizard_record_belongs_to_its_disk_from_the_start(self, tmp_path, monkeypatch):
         record = self._wizard_record(tmp_path, monkeypatch)

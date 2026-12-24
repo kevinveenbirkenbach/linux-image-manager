@@ -174,28 +174,22 @@ def test_a_copy_of_a_disk_the_desktop_has_open_is_refused(fake_runner, answers, 
     assert fake_runner.find("luksOpen") == []
 
 
-@pytest.mark.usefixtures("block_devices")
-def test_raid1_refuses_the_same_disk_twice(fake_runner, answers):
-    answers("sdb", "sdb")
-    with pytest.raises(LimError, match="chosen twice"):
-        raid1.setup()
-    assert fake_runner.find("luksFormat") == []
-
-
-@pytest.mark.usefixtures("block_devices")
-def test_raid1_refuses_a_disk_and_its_own_partition(fake_runner, answers):
+@pytest.mark.parametrize("same", ["sdb", "/dev/sdb", "sdb1"])
+def test_raid1_asks_again_for_a_second_disk_that_is_the_first(fake_runner, answers, same):
     fake_runner.outputs["-nrpso NAME,TYPE /dev/sdb"] = "/dev/sdb1 part\n/dev/sdb disk"
-    answers("sdb", "sdb1")
-    with pytest.raises(LimError, match="parts of the same one"):
-        raid1.setup()
+    answers("sdb", same, same, "sdc")
+    chosen = raid1._select_devices()
+    assert [disk.path for disk in chosen] == ["/dev/sdb", "/dev/sdc"]
     assert fake_runner.find("luksFormat") == []
 
 
 @pytest.mark.usefixtures("one_disk")
-def test_raid1_refuses_one_volume_named_by_its_disk_and_its_partition(fake_runner, answers):
-    answers("sdb", "sdb1")
-    with pytest.raises(LimError, match="/dev/sdb1 was chosen twice"):
-        raid1.mount_on_boot()
+def test_raid1_boot_asks_again_for_the_volume_of_the_first_disk(fake_runner, answers):
+    fake_runner.success_by_fragment["isLuks /dev/sdc1"] = True
+    fake_runner.outputs["luksDump /dev/sdc1"] = f"UUID: {FIRST_UUID}"
+    answers("sdb", "sdb1", "sdc")
+    chosen = raid1._select_targets()
+    assert [target.luks_path for target in chosen] == ["/dev/sdb1", "/dev/sdc1"]
     assert fake_runner.find("luksAddKey") == []
 
 

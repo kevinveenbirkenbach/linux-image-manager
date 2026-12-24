@@ -181,7 +181,7 @@ class TestConfirmUnverified:
         verify.confirm_unverified(plan)
         assert plan.verification_waived is False
 
-    @pytest.mark.parametrize("answer", ["", "n", "yes"])
+    @pytest.mark.parametrize("answer", ["", "n", "No"])
     def test_default_answer_aborts(self, plan, answers, answer):
         answers(answer)
         with pytest.raises(LimError, match="cannot be verified"):

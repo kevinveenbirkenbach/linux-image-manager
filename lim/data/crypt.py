@@ -3,21 +3,19 @@ from lim.core import runner, ui
 
 
 def unlock() -> None:
-    ui.info(f"Unlocking directory {config.DECRYPTED_PATH}...")
     if not config.DECRYPTED_PATH.is_dir():
-        ui.info(f"Creating directory {config.DECRYPTED_PATH}...")
         config.DECRYPTED_PATH.mkdir()
-    ui.info(f"Decrypting directory {config.ENCRYPTED_PATH} to {config.DECRYPTED_PATH}...")
+    ui.info(f"Unlocking {config.ENCRYPTED_PATH}...")
     runner.run(["encfs", str(config.ENCRYPTED_PATH), str(config.DECRYPTED_PATH)])
-    print("ATTENTION: DATA IS NOW DECRYPTED!")
+    ui.warning(f"Your data is readable in {config.DECRYPTED_PATH} until you run: lim --type lock")
 
 
 def lock() -> None:
-    ui.info(f"Locking directory {config.DECRYPTED_PATH}...")
+    ui.info(f"Locking {config.DECRYPTED_PATH}...")
     runner.run(
         ["fusermount", "-u", str(config.DECRYPTED_PATH)],
-        error_msg="Unmounting failed.",
+        error_msg=f"{config.DECRYPTED_PATH} could not be locked: it is not unlocked, or a "
+        "program still uses its files.",
     )
-    ui.info("Data is now encrypted.")
-    ui.info(f"Removing directory {config.DECRYPTED_PATH}...")
     config.DECRYPTED_PATH.rmdir()
+    ui.success("Your data is locked.")

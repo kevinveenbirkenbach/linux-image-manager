@@ -4,7 +4,7 @@ from pathlib import Path
 from lim.core import fsutil, ui
 from lim.core.errors import LimError
 from lim.image.initramfs.base import InitramfsBackend
-from lim.image.initramfs.update.options import BootUpdateOptions
+from lim.image.initramfs.update.options import CHECK_OUTDATED, BootUpdateOptions
 
 CURRENT = "current"
 CHANGED = "changed"
@@ -86,6 +86,17 @@ def report(backend: InitramfsBackend, root: Path, options: BootUpdateOptions) ->
     for target, current in states:
         ui.info(f"{current:<8} /{target.relative_to(root)}")
     return all(current == CURRENT for _, current in states)
+
+
+def end_check(name: str, *, current: bool) -> None:
+    if current:
+        ui.success(f"The boot side of {name} is current.")
+        return
+    ui.info(
+        f"The boot side of {name} needs an update, see the lines above. lim wrote nothing. "
+        "To update it, run the same command without --check."
+    )
+    raise SystemExit(CHECK_OUTDATED)
 
 
 def write_authorized_keys(

@@ -144,8 +144,8 @@ class TestRemoteRun:
 
 
 @pytest.mark.usefixtures("remote_home")
-@pytest.mark.parametrize(("answer", "reboots"), [("y", True), ("n", False), ("yes", False)])
-def test_reboot_runs_only_on_answer_y(fake_ssh, answers, answer, reboots):
+@pytest.mark.parametrize(("answer", "reboots"), [("y", True), ("n", False), ("yes", True)])
+def test_reboot_runs_only_on_a_yes(fake_ssh, answers, answer, reboots):
     answers(answer)
     remote.update_remote(make_options(), MODE)
     assert (["sudo", "reboot"] in fake_ssh.commands()) is reboots

@@ -53,6 +53,20 @@ def test_what_cannot_be_undone_is_named_and_the_rest_is_still_undone(capsys):
     assert "Everything" not in said
 
 
+@pytest.mark.parametrize("register", ["add", "report"])
+def test_only_a_run_that_takes_something_back_says_so(capsys, register):
+    def fail_after_a_step() -> None:
+        with undone_on_failure() as undo:
+            getattr(undo, register)(lambda: "a disk with a part of the backup", "a disk")
+            _fail("broken")
+
+    with pytest.raises(LimError, match="broken"):
+        fail_after_a_step()
+    said = capsys.readouterr().out
+    assert "Left behind: a disk with a part of the backup" in said
+    assert ("Undoing" in said) is (register == "add")
+
+
 def test_a_system_error_ends_as_a_lim_error():
     with pytest.raises(LimError, match="No space left"), undone_on_failure():
         raise OSError(28, "No space left on device")

@@ -11,14 +11,16 @@ from lim.storage.lock import one_at_a_time
 from lim.storage.undo import undone_on_failure
 
 MIB = 1024 * 1024
+RESTORED = "holds the complete backup, but this run did not end as planned."
+PARTLY_RESTORED = "may hold only a part of the backup, so do not use it yet."
 
 
-def _ask_image(purpose: str) -> Path:
-    working_dir = Path.cwd()
-    typed = ""
-    while not typed:
-        typed = ui.ask(f"Please type in {purpose} path+name relative to {working_dir}:")
-    return working_dir / f"{typed.removesuffix('.img')}.img"
+def _ask_image(purpose: str, plain_name: str) -> Path:
+    while True:
+        typed = ui.ask(f"{purpose} lim adds .img and {plain_name} {Path.cwd()}:")
+        if typed:
+            return system.user_path(f"{typed.removesuffix('.img')}.img")
+        ui.ask_again("Type the name of a file, such as card.img.")
 
 
 def _size(device: Device) -> int:
@@ -55,7 +57,7 @@ def _transfer(source: str, target: str, conversion: str) -> None:
     runner.run(
         ["dd", f"if={source}", f"of={target}", "bs=1M", f"conv={conversion}", "status=progress"],
         sudo=True,
-        error_msg='"dd" failed.',
+        error_msg='"dd" failed. Its message above names the reason.',
     )
 
 
@@ -102,28 +104,25 @@ def _copy(disk: PluggedDisk, image: Path, size: int) -> None:
         if copied != size:
             raise LimError(f"Only {copied} of {size} bytes of {disk.path} were copied.")
         _give_its_name(new, partial, image)
+        runner.sync_disks()
 
 
 @one_at_a_time()
 def run_backup() -> None:
-    ui.info("Backupscript for memory devices started...")
-    print()
     disk = device_module.plugged_disk(device_module.select_device())
     size = _size(disk)
-    image = _ask_image("backup image")
+    image = _ask_image("Name of the new image file?", "puts a plain name into")
     _refuse_existing(image)
     _refuse_unfinished(image)
     _refuse_full_folder(image, size)
 
-    ui.info(f"Input file: {disk.path}")
-    ui.info(f"Output file: {image}")
-    ui.ask('Please confirm by pushing "Enter". To cancel use "Ctrl + C"')
+    ui.info(f"lim copies {size // MIB} MiB from {disk.path} to {image}.")
+    ui.ask("Press Enter to start the copy, or Ctrl+C to stop.")
 
-    ui.info("Imagetransfer starts. This can take a while...")
+    ui.info("Copying; this takes a while...")
     _copy(disk, image, size)
-    runner.sync_disks()
 
-    ui.success("Imagetransfer successfull.")
+    ui.success(f"The backup is complete: {image}")
 
 
 def _size_and_time(source: int) -> tuple[int, int]:
@@ -151,27 +150,36 @@ def _restore(device: Device, image: Path, source: int) -> None:
     unfinished = (
         f'{disk.path}, which may hold only a part of the backup; run "lim --type restore" again'
     )
-    with device_module.reserved(disk), undone_on_failure() as undo:
+    complete = f"the complete backup {image} on {disk.path}"
+    ui.info("Writing the image back; this takes a while...")
+    with write_plan.reserved(disk), undone_on_failure() as undo:
         refuse_another_image()
-        undo.add(lambda: unfinished, unfinished)
+        device_module.mark(disk, PARTLY_RESTORED)
+        undo.report(lambda: unfinished, unfinished)
         _transfer(runner.opened(source), disk.path, "nocreat,fsync")
         refuse_another_image()
-    runner.sync_disks()
+        with system.finish_first():
+            undo.keep_the_result()
+            undo.report(lambda: complete, complete)
+            device_module.mark(disk, RESTORED)
+        runner.sync_disks()
     if not runner.succeeds(["blockdev", "--rereadpt", disk.path], sudo=True):
         ui.warning(
-            f"Linux may still use the old partitions of {disk.path}. Unplug the device and plug it "
+            f"Linux may still use the old partitions of {disk.path}. Unplug the disk and plug it "
             "in again before you mount it."
         )
 
 
 @one_at_a_time()
 def run_restore() -> None:
-    ui.info("Restoring a backup image to a memory device...")
     device = device_module.select_device()
-    image = _ask_image("the image to restore,")
+    image = _ask_image("Name of the image file to write back?", "looks for a plain name in")
     if not image.is_file():
-        raise LimError(f"{image} is no backup image.")
+        raise LimError(f"There is no file {image}. Start again with the right name.")
     with image.open("rb") as source:
         _restore(device, image, source.fileno())
 
-    ui.success(f"{image} is back on {device.path}. Never use it together with a copy of itself.")
+    ui.success(
+        f"{image} is back on {device.path}. Never plug in this disk and the original at the same "
+        "time: Linux takes them for one disk."
+    )

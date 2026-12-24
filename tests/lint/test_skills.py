@@ -8,6 +8,7 @@ from lim import cli
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SKILLS = REPO_ROOT / "skills"
 LIM_COMMAND = re.compile(r"lim --type ([a-z0-9-]+)")
+README_COMMAND_ROW = re.compile(r"^\| `([a-z][a-z0-9-]*)` +\|", re.MULTILINE)
 YAML_PARSING = re.compile(r"import yaml|yaml\.safe_load|yaml\.load|\byq\b")
 SKILL_REFERENCE = re.compile(r"`(lim-[a-z0-9-]+)` skill")
 
@@ -52,3 +53,8 @@ def test_every_skill_front_matter_names_itself_and_describes_itself():
         front_matter = yaml.safe_load(path.read_text().split("---")[1])
         assert front_matter["name"] == path.parent.name, path
         assert front_matter["description"], path
+
+
+def test_the_readme_table_lists_exactly_the_commands_of_lim():
+    documented = README_COMMAND_ROW.findall((REPO_ROOT / "README.md").read_text())
+    assert sorted(documented) == sorted(cli.COMMANDS)

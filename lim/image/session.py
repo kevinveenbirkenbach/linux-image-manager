@@ -4,15 +4,18 @@ from pathlib import Path
 
 from lim import config
 from lim.core import device as device_module
-from lim.core import fsutil, readonly, runner, system, ui
+from lim.core import fsutil, luks, readonly, runner, system, ui
 from lim.core.device import Device
 from lim.core.errors import LimError
+from lim.image import crossarch
 
 CHROOT_BINDS = ("dev", "sys", "proc", "dev/pts")
-QEMU_TARGET = "usr/bin/qemu-arm-static"
+QEMU_SOURCE = Path("/usr/bin/qemu-arm-static")
 PACMAN_KEYRING = "/etc/pacman.d/gnupg"
 AGENT_EXIT_SECONDS = 10
 AGENT_POLL_SECONDS = 0.05
+CHROOT_SCRIPTS_PATH = config.CONFIGURATION_PATH / "chroot"
+_PATH_WITH_SBIN = "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 
 
 class ImageSession:
@@ -26,18 +29,17 @@ class ImageSession:
         self.root_mapper_path = self.root_partition_path
         self.root_mapper_name: str | None = None
         self.opened_root_mapping = False
+        self.luks_passphrase: str | None = None
         self.boot_partition_uuid: str | None = None
         self.root_partition_uuid: str | None = None
         self.mounted_binds: list[tuple[str, str]] = []
 
     def make_working_folder(self) -> None:
         self.working_folder = Path(tempfile.mkdtemp(prefix="linux-image-manager-"))
-        ui.info(f"Create temporary working folder in {self.working_folder}")
 
     def make_mount_folders(self) -> None:
         if self.working_folder is None:
             self.make_working_folder()
-        ui.info("Preparing mount paths...")
         self.boot_mount_path = self.working_folder / "boot"
         self.root_mount_path = self.working_folder / "root"
         self.boot_mount_path.mkdir()
@@ -59,25 +61,26 @@ class ImageSession:
         self.root_partition_uuid = device_module.blkid_value(self.root_partition_path, "UUID")
         self.root_mapper_name = f"linux-image-manager-{self.root_partition_uuid}"
         self.root_mapper_path = f"/dev/mapper/{self.root_mapper_name}"
-        ui.info(f"Decrypting of {self.root_partition_path} is neccessary...")
+        ui.info(f"Unlocking {self.root_partition_path}...")
         mapped_before = Path(self.root_mapper_path).exists()
         try:
             runner.run(
                 [
                     "cryptsetup",
-                    "-v",
                     *flags,
                     "luksOpen",
                     self.root_partition_path,
                     self.root_mapper_name,
                 ],
+                input_text=self.luks_passphrase and f"{self.luks_passphrase}\n",
                 sudo=True,
+                error_msg=f"{self.root_partition_path} was not unlocked. {luks.NO_KEY_FOUND}",
             )
             self.opened_root_mapping = True
         except LimError:
             raise
         except BaseException:
-            self.opened_root_mapping = not mapped_before
+            self.opened_root_mapping = Path(self.root_mapper_path).exists() and not mapped_before
             raise
 
     def decrypt_root(self) -> None:
@@ -89,19 +92,16 @@ class ImageSession:
     def _mount(self, boot_options: list[str], root_options: list[str]) -> None:
         if self.boot_mount_path is None:
             raise LimError("Mount folders are not prepared yet.")
-        ui.info("Mount boot and root partition...")
+        ui.info("Mounting the boot and the root partition...")
         runner.run(
-            ["mount", "-v", *boot_options, self.boot_partition_path, str(self.boot_mount_path)],
+            ["mount", *boot_options, self.boot_partition_path, str(self.boot_mount_path)],
             sudo=True,
         )
         runner.run(
-            ["mount", "-v", *root_options, self.root_mapper_path, str(self.root_mount_path)],
+            ["mount", *root_options, self.root_mapper_path, str(self.root_mount_path)],
             sudo=True,
         )
-        ui.info("Setting uuid variables...")
         self.read_partition_uuids()
-        ui.info("The following mounts refering this setup exist:")
-        runner.run(["findmnt", "-R", str(self.working_folder)], check=False)
 
     def mount_partitions(self) -> None:
         self._mount([], [])
@@ -125,7 +125,7 @@ class ImageSession:
         ]
 
     def mount_chroot_binds(self) -> None:
-        ui.info("Mount chroot environments...")
+        ui.info("Preparing the image to run its own programs...")
         binds = self._bind_targets()
         for _, target in binds:
             fsutil.refuse_symlinks(self.root_mount_path, Path(target))
@@ -133,23 +133,35 @@ class ImageSession:
         for source, target in binds:
             runner.run(["mount", "--bind", source, target], sudo=True)
 
+    def _runs_its_programs(self) -> bool:
+        probe = ["chroot", str(self.root_mount_path), "/usr/bin/env"]
+        return runner.succeeds(probe, sudo=True)
+
+    def offer_qemu(self) -> None:
+        if not self._runs_its_programs():
+            crossarch.ensure_ready(crossarch.image_architecture(self.root_mount_path))
+
     def copy_qemu(self) -> None:
-        ui.info("Copy qemu binary...")
-        fsutil.refuse_symlinks(self.root_mount_path, self.root_mount_path / QEMU_TARGET)
-        runner.run(
-            ["cp", "-v", f"/{QEMU_TARGET}", str(self.root_mount_path / QEMU_TARGET)],
-            sudo=True,
-        )
+        if self._runs_its_programs():
+            return
+        if QEMU_SOURCE.is_file():
+            target = self.root_mount_path / "usr/bin" / QEMU_SOURCE.name
+            fsutil.refuse_symlinks(self.root_mount_path, target)
+            runner.run(["cp", str(QEMU_SOURCE), str(target)], sudo=True)
+        if not self._runs_its_programs():
+            raise LimError(
+                f"This machine cannot run the programs on {self.root_partition_path}. Install "
+                "qemu-user-static with binfmt, then start again."
+            )
 
     def copy_resolv_conf(self) -> None:
-        ui.info("Copy resolv.conf...")
         fsutil.refuse_symlinks(self.root_mount_path, self.root_mount_path / "etc")
         etc = f"{self.root_mount_path}/etc/"
         copied = runner.run(
-            ["cp", "--remove-destination", "-v", "/etc/resolv.conf", etc], sudo=True, check=False
+            ["cp", "--remove-destination", "/etc/resolv.conf", etc], sudo=True, check=False
         )
         if copied.returncode != 0:
-            ui.warning("Failed. Probably there is no internet connection available.")
+            ui.warning("/etc/resolv.conf was not copied, so the image may find no network.")
 
     def _end_pacman_agent(self) -> None:
         root = self.root_mount_path
@@ -163,22 +175,23 @@ class ImageSession:
             time.sleep(AGENT_POLL_SECONDS)
 
     def _umount(self, path: str, *, lazy: bool = False) -> None:
-        flags = ["-lv"] if lazy else ["-v"]
+        if not fsutil.may_be_mounted(Path(path)):
+            return
+        flags = ["-l"] if lazy else []
         result = runner.run(["umount", *flags, path], sudo=True, check=False)
         if result.returncode != 0:
-            ui.warning(f"Umounting {path} failed!")
+            ui.warning(f"{path} is still mounted; unmount it before you unplug the disk.")
 
     def _rmdir(self, path: Path | None) -> None:
         if path is None:
             return
-        result = runner.run(["rmdir", "-v", str(path)], sudo=True, check=False)
+        result = runner.run(["rmdir", str(path)], sudo=True, check=False)
         if result.returncode != 0:
-            ui.warning(f"Removing {path} failed!")
+            ui.warning(f"The empty folder {path} could not be removed.")
 
     @system.unstoppable()
     def destructor(self) -> None:
         ui.info("Cleaning up...")
-        ui.info("Unmounting everything...")
         root = self.root_mount_path
         if root is not None:
             self._end_pacman_agent()
@@ -188,25 +201,19 @@ class ImageSession:
             self._umount(str(root))
         if self.boot_mount_path is not None:
             self._umount(str(self.boot_mount_path))
-        ui.info("Deleting mount folders...")
         self._rmdir(self.root_mount_path)
         self._rmdir(self.boot_mount_path)
         self._rmdir(self.working_folder)
         if self.opened_root_mapping and self.root_mapper_name and self.root_is_luks():
-            ui.info(f"Trying to close decrypted {self.root_mapper_name}...")
             closed = runner.run(
-                ["cryptsetup", "-v", "luksClose", self.root_mapper_name],
+                ["cryptsetup", "luksClose", self.root_mapper_name],
                 sudo=True,
                 check=False,
             )
             if closed.returncode != 0:
-                ui.warning("Failed.")
-
-
-_PATH_WITH_SBIN = "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
-
-
-CHROOT_SCRIPTS_PATH = config.CONFIGURATION_PATH / "chroot"
+                ui.warning(
+                    f"The disk is still unlocked; lock it: cryptsetup close {self.root_mapper_name}"
+                )
 
 
 def in_chroot(root_mount_path: Path | str, argv: list[str]) -> list[str]:
@@ -222,7 +229,7 @@ def chroot_run(
 ) -> None:
     runner.run(
         in_chroot(root_mount_path, argv),
-        input_text=input_text,
+        input_text=ui.no_piped_answers() if input_text is None else input_text,
         sudo=True,
         error_msg=error_msg,
     )

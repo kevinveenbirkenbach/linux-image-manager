@@ -3,7 +3,7 @@ import pytest
 from lim.core import luks
 from lim.core.errors import LimError
 from lim.storage import filesystem, single_drive
-from tests.unit.storage.conftest import FIRST_UUID, SECOND_UUID
+from tests.unit.storage.conftest import FIRST_UUID, SECOND_UUID, btrfs_says
 from tests.unit.storage.test_names import FIRST, MOUNTED, OPEN_ONE
 from tests.unit.storage.test_setup import RAID1_REPORT
 
@@ -44,7 +44,7 @@ SECOND_HALF = _report(2, CHOSEN_LINE + ORIGINAL_LINES.replace("devid    1", "dev
     ids=["copied", "made-with-the-same-uuid", "claims-to-be-the-second-disk"],
 )
 def twin(request, fake_runner, mounted_volume, chosen):
-    fake_runner.outputs["filesystem show"] = request.param
+    btrfs_says(fake_runner, request.param)
     mounted_volume(ORIGINAL, total=1)
 
 
@@ -74,7 +74,7 @@ def test_a_twin_is_neither_mounted_nor_registered_beside_the_original(fake_runne
     ],
 )
 def test_a_stranger_is_told_apart_while_nothing_is_mounted(fake_runner, report, stranger):
-    fake_runner.outputs["filesystem show"] = report
+    btrfs_says(fake_runner, report)
     volume = filesystem.inspect(OPEN_ONE)
     assert volume.paths == (OPEN_ONE,)
     assert volume.strangers == (stranger,)
@@ -83,8 +83,7 @@ def test_a_stranger_is_told_apart_while_nothing_is_mounted(fake_runner, report, 
 def test_a_label_brings_no_disk_into_a_volume_with_a_temporary_uuid(fake_runner, mounted_volume):
     label = f"x\n\tTotal devices 1\n{ORIGINAL_LINES}"
     report = _report(1, CHOSEN_LINE).replace("none  uuid: fs-uuid", f"'{label}'  uuid: temporary")
-    fake_runner.outputs["filesystem show"] = report
-    fake_runner.outputs["blkid -p -s TYPE"] = "btrfs"
+    btrfs_says(fake_runner, report)
     with pytest.raises(LimError, match="does not say which disks"):
         filesystem.inspect(OPEN_ONE)
     mounted_volume(OPEN_ONE, total=1)
@@ -108,7 +107,7 @@ def test_umount_takes_every_disk_the_kernel_mounted_together(fake_runner, answer
 
 
 def test_a_raid1_mounted_with_one_disk_is_not_complete(mounted_volume, fake_runner):
-    fake_runner.outputs["filesystem show"] = RAID1_REPORT
+    btrfs_says(fake_runner, RAID1_REPORT)
     mounted_volume(FIRST, total=2)
     assert not filesystem.inspect(FIRST).complete
     assert filesystem.inspect(SECOND).strangers == (FIRST,)

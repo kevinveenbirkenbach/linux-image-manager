@@ -74,7 +74,7 @@ def update(spec: QemuSpec, flags: list[str], later_steps: list[Step]) -> QemuSpe
     with account.throwaway() as user, _attached(spec.image_path) as loop:
         name = loop.removeprefix("/dev/")
         steps = [
-            Step("name of the device", name),
+            Step("its device name", name),
             Step("Type the device name", name),
             Step("luksOpen", spec.passphrase),
             *later_steps,

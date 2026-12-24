@@ -50,10 +50,10 @@ def build_sync_plan(
             source, destination = system_path, data_path_item
         else:
             raise LimError(f"Unknown sync mode: {mode}")
-        ui.info(f"{mode.capitalize()} data from {source} to {destination}...")
         if not (source.is_file() or source.is_dir()):
-            ui.warning(f"{source} doesn't exist. Copying data is not possible.")
+            ui.warning(f"{source} does not exist, so lim skips it.")
             continue
+        ui.info(f"{mode.capitalize()}: {source} to {destination}")
         if is_directory:
             backup_dir = Path(f"{backup_folder}{system_path}")
         else:
@@ -87,8 +87,7 @@ def execute_sync_plan(operations: list[SyncOperation]) -> None:
         )
         destination_dir.mkdir(parents=True, exist_ok=True)
         if not operation.is_directory and Path(operation.destination).is_file():
-            ui.info("The destination file already exists!")
-            ui.info("Difference:")
+            ui.info(f"{operation.destination} exists already. What the new file changes:")
             runner.run(["diff", operation.destination, operation.source], check=False)
         runner.run(rsync_command(operation))
 
@@ -109,7 +108,7 @@ def is_encfs_mounted(path: Path) -> bool:
 def ensure_unlocked() -> None:
     if is_encfs_mounted(config.DECRYPTED_PATH):
         return
-    ui.info(f"The decrypted folder {config.DECRYPTED_PATH} is locked. You need to unlock it!")
+    ui.info("The data folder is locked, so lim unlocks it first.")
     crypt.unlock()
     if not is_encfs_mounted(config.DECRYPTED_PATH):
         raise LimError(f"{config.DECRYPTED_PATH} is still no encfs mount; nothing was copied.")
@@ -131,13 +130,13 @@ def export_to_system() -> None:
     _sync("export")
     user = system.real_user()
     home = system.real_home()
-    ui.info("Setting right permissions for imported files...")
+    ui.info("Setting the rights of the copied files...")
     try:
         (home / ".ssh").chmod(0o700)
         for child in (home / ".ssh").rglob("*"):
             child.chmod(0o700 if child.is_dir() else 0o600)
     except OSError as exc:
-        raise LimError(f"Failed to set correct ssh permissions: {exc}") from exc
+        raise LimError(f"The rights of {home}/.ssh could not be set: {exc}") from exc
     chowned = runner.run(["chown", "-R", f"{user}:{user}", str(home)], check=False)
     if chowned.returncode != 0:
-        ui.warning(f'Not all files could be owned by user "{user}"...')
+        ui.warning(f"Some files in {home} could not be given to the user {user}.")

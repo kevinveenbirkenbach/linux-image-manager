@@ -51,10 +51,15 @@ class TestSshArgv:
         argv = remote_target.ssh_argv(_connection(tmp_path, "pi.lan"), command, tty=False)
         assert argv[argv.index("--") + 2 :] == ["tar", "-x", "-C", "'/srv/dir with space'"]
 
-    def test_tty_is_requested_only_on_demand(self, tmp_path):
-        connection = _connection(tmp_path, "pi.lan")
-        assert "-t" in remote_target.ssh_argv(connection, ["true"], tty=True)
-        assert "-t" not in remote_target.ssh_argv(connection, ["true"], tty=False)
+    def test_a_terminal_is_shared_only_on_demand_and_a_pipe_never(self, tmp_path, monkeypatch):
+        def flags(*, terminal: bool, tty: bool) -> set[str]:
+            monkeypatch.setattr(sys, "stdin", SimpleNamespace(isatty=lambda: terminal))
+            connection = _connection(tmp_path, "pi.lan")
+            return {"-t", "-n"} & set(remote_target.ssh_argv(connection, ["true"], tty=tty))
+
+        assert flags(terminal=True, tty=True) == {"-t"}
+        assert flags(terminal=False, tty=True) == {"-n"}
+        assert flags(terminal=True, tty=False) == flags(terminal=False, tty=False) == set()
 
 
 class TestSystemPinRefusal:
@@ -92,10 +97,11 @@ def test_a_closed_terminal_loses_no_output_of_the_target(monkeypatch):
     def closed(*_args):
         raise OSError(errno.EIO, os.strerror(errno.EIO))
 
-    monkeypatch.setattr(
-        sys, "stdout", SimpleNamespace(buffer=SimpleNamespace(write=closed, flush=closed))
-    )
-    assert remote.stream(["printf", "log\\nresult\\n"]) == (0, "log\nresult\n")
+    buffer = SimpleNamespace(write=closed, flush=closed)
+    terminal = SimpleNamespace(write=closed, flush=closed, buffer=buffer)
+    monkeypatch.setattr(sys, "stdout", terminal)
+    printed = remote.runner.stream(["printf", "log\\nresult\\n"], with_errors=False)
+    assert printed == (0, "log\nresult\n")
 
 
 class TestConnectionFailure:

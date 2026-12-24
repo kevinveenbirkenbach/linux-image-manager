@@ -47,8 +47,8 @@ def configure_encryption(
 ) -> str | None:
     root = session.root_mount_path
     backend = get_backend(plan.distribution)
-    ui.info("Setup encryption...")
-    ui.info("Installing neccessary software...")
+    ui.info("Setting up the encryption...")
+    ui.info("Installing the packages it needs...")
     luks_packages = " ".join(packages.get_packages(backend.luks_package_collection()))
     with packages.deferred_initramfs_builds(root):
         install_packages(plan.distribution, root, luks_packages)

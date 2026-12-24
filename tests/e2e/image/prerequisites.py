@@ -1,6 +1,5 @@
 import os
 import shutil
-from pathlib import Path
 
 import pytest
 
@@ -22,7 +21,6 @@ ROOT_TOOLS = (
     "unxz",
     "wipefs",
 )
-QEMU_ARM_STATIC = Path("/usr/bin/qemu-arm-static")
 
 
 def _missing(tools: tuple[str, ...]) -> list[str]:
@@ -42,17 +40,20 @@ def root_tools() -> pytest.MarkDecorator:
     )
 
 
-def raspberry_chroot() -> pytest.MarkDecorator:
-    return pytest.mark.skipif(
-        artifacts.static_busybox() is None or not QEMU_ARM_STATIC.is_file(),
-        reason="needs a statically linked busybox (busybox-static) and "
-        f"{QEMU_ARM_STATIC} (qemu-user-static)",
-    )
+def _runs_a_pi_4_image() -> bool:
+    return crossarch.runs_natively("aarch64") or crossarch.qemu_binfmt_enabled("aarch64")
 
 
 def cross_arch_ready() -> pytest.MarkDecorator:
-    ready = crossarch.runs_natively("aarch64") or crossarch.qemu_binfmt_enabled("aarch64")
     return pytest.mark.skipif(
-        not ready,
-        reason="the guided Pi 4 flow needs an aarch64 host or the qemu-aarch64 binfmt handler",
+        not _runs_a_pi_4_image(),
+        reason="the Pi 4 flow needs an aarch64 host or the qemu-aarch64 binfmt handler",
+    )
+
+
+def raspberry_chroot() -> pytest.MarkDecorator:
+    return pytest.mark.skipif(
+        artifacts.static_busybox() is None or not _runs_a_pi_4_image(),
+        reason="needs a statically linked busybox (busybox-static) and an aarch64 host or the "
+        "qemu-aarch64 binfmt handler (qemu-user-static)",
     )

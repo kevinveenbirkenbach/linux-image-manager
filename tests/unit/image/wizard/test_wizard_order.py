@@ -1,0 +1,115 @@
+import os
+import pwd
+from unittest import mock
+
+import pytest
+
+from lim.core.device import Device
+from lim.core.errors import LimError
+from lim.image import wizard
+from lim.image.plan import ImagePlan
+from tests.unit.image.wizard.wizard_stubs import stub_image_steps
+
+
+@pytest.fixture
+def chosen(tmp_path, monkeypatch):
+    entry = pwd.struct_passwd(("op", "x", os.getuid(), os.getgid(), "", str(tmp_path), "/bin/sh"))
+    disks = []
+
+    def choose_image(plan: ImagePlan) -> None:
+        plan.distribution = "raspios"
+        plan.image_name = "pi.img.xz"
+
+    def choose_disk() -> Device:
+        disks.append("sda")
+        return Device("sda")
+
+    stub_image_steps(monkeypatch, choose_image, entry)
+    monkeypatch.setattr(wizard, "_select_target", choose_disk)
+    return disks
+
+
+def _refuse(_checked):
+    raise LimError("install it first")
+
+
+@pytest.mark.parametrize("check", ["crossarch.ensure_ready", "tools.require_for_the_new_system"])
+def test_a_machine_that_cannot_build_is_told_before_the_disk_question(
+    chosen, answers, monkeypatch, check
+):
+    module, function = check.split(".")
+    monkeypatch.setattr(getattr(wizard, module), function, _refuse)
+    answers("y")
+    with pytest.raises(LimError, match="install it first"):
+        wizard.run_guided(None, auto_confirm=False)
+    assert chosen == []
+
+
+def test_the_build_gets_every_answer_and_asks_nothing(chosen, answers, monkeypatch, tmp_path):
+    built = []
+    key = tmp_path / "id.pub"
+    key.write_text("ssh-ed25519 AAAA user@host\n")
+    monkeypatch.setattr(wizard, "_execute", lambda _plan, collected: built.append(collected))
+    password = ("", "", "door", "back door", "door", "door")
+    answers("y", "pi4", *password, "", str(key), "", "horse", "typo", "horse", "horse")
+    wizard.run_guided(None, auto_confirm=False)
+    assert answers.ended == ["last_question"]
+    [collected] = built
+    assert chosen == ["sda"]
+    assert (collected.hostname, collected.login_user) == ("pi4", "pi")
+    assert (collected.login_password, collected.luks_passphrase) == ("door", "horse")
+    assert collected.pubkey == key
+
+
+def test_a_no_at_the_start_builds_nothing(chosen, answers, monkeypatch):
+    monkeypatch.setattr(wizard, "_execute", lambda *_a: pytest.fail("built without a yes"))
+    answers("")
+    wizard.run_guided(None, auto_confirm=False)
+    assert chosen == []
+
+
+@pytest.fixture
+def build(monkeypatch):
+    session = mock.MagicMock()
+    monkeypatch.setattr(wizard, "ImageSession", lambda _device: session)
+    for step in (
+        "transfer",
+        "verify",
+        "configure_encryption",
+        "install_packages",
+        "_build_authorized_keys",
+        "_apply_system_config",
+        "_configure_login_user",
+        "_save_unlock_record",
+        "get_backend",
+    ):
+        monkeypatch.setattr(wizard, step, mock.MagicMock())
+    return session
+
+
+def test_the_disk_is_called_ready_only_after_the_clean_up(build, monkeypatch):
+    told = []
+    build.destructor.side_effect = lambda: told.append("cleaned up")
+    monkeypatch.setattr(wizard, "_print_summary", lambda *_a, **_k: told.append("ready"))
+    wizard._execute(mock.MagicMock(), mock.MagicMock())
+    assert told == ["cleaned up", "ready"]
+
+
+def test_a_failure_of_guided_is_left_to_the_report_after_the_clean_up(build, capsys):
+    wizard.transfer.transfer_image.side_effect = LimError("broken cable")
+    with pytest.raises(LimError, match="broken cable"):
+        wizard._execute(mock.MagicMock(), mock.MagicMock())
+    build.destructor.assert_called_once()
+    assert "broken cable" not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("command", ["", "cryptroot-unlock"])
+@pytest.mark.parametrize("recorded", [True, False])
+def test_summary_names_only_ways_that_ask_for_the_passphrase(tmp_path, capsys, command, recorded):
+    answers = wizard._Answers(
+        "op", Device("sda"), tmp_path / "id.pub", "pi", "pi", "", "", replace_record=False
+    )
+    wizard._print_summary(answers, "pi", "x.onion", command, recorded=recorded)
+    said = capsys.readouterr().out
+    assert ("remote-unlock" in said) is recorded
+    assert (f"ssh -t boot.pi {command}" in said) is (recorded and bool(command))

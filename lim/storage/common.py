@@ -41,7 +41,7 @@ def identify(device: Device, luks_path: str) -> StorageTarget:
     uuid = luks.luks_uuid(luks_path)
     registered = tables.registered_row(tables.read(luks.CRYPTTAB_PATH), luks_path, uuid)
     name = registered[0] if registered else f"{NAME_PREFIX}{uuid}"
-    ui.info(f"mapper name set to : {name}")
+    ui.info(f"Name of the disk while it is open: {MAPPER_FOLDER}{name}")
     return StorageTarget(device, luks_path, uuid, name)
 
 
@@ -61,8 +61,8 @@ def refuse_encrypted(device: Device) -> None:
     for path in runner.output(["lsblk", "-nrpo", "NAME", device.path]).split():
         if luks.is_luks(path):
             raise LimError(
-                f"{path} already holds an encrypted volume (LUKS UUID {luks.luks_uuid(path)}); "
-                f'nothing is changed. Open it with "lim --type mount". To give up everything on '
+                f"{path} already holds an encrypted volume (LUKS UUID {luks.luks_uuid(path)}). "
+                f'Open it with "lim --type mount". To give up everything on '
                 f'it, run "wipefs --all {path}" first.'
             )
 
@@ -132,19 +132,33 @@ def _refuse_name_in_use(target: StorageTarget) -> None:
     )
 
 
-def open_mapping(target: StorageTarget, undo: Undo, key: Path | None) -> str:
+def _open(target: StorageTarget, undo: Undo, key_file: list[str], secret: str | None) -> str:
     name = open_name(target.luks_path)
     if name:
         ui.info(f"{target.luks_path} is already open as {name}.")
         return f"{MAPPER_FOLDER}{name}"
     _refuse_name_in_use(target)
-    ui.info(f"Unlock {target.luks_path}...")
+    asks = not key_file and not secret
+    how = "; cryptsetup asks for its passphrase now" if asks else ""
+    ui.info(f"Unlocking {target.luks_path}{how}...")
     close_on_undo(target.mapper_name, undo)
-    key_file = [f"--key-file={key}"] if key else []
     runner.run(
-        ["cryptsetup", "luksOpen", target.luks_path, target.mapper_name, *key_file], sudo=True
+        ["cryptsetup", "luksOpen", target.luks_path, target.mapper_name, *key_file],
+        input_text=secret and f"{secret}\n",
+        sudo=True,
+        error_msg=" ".join(
+            [f"{target.luks_path} was not unlocked.", *([luks.NO_KEY_FOUND] if asks else [])]
+        ),
     )
     return target.mapper_path
+
+
+def open_mapping(target: StorageTarget, undo: Undo, key: Path | None) -> str:
+    return _open(target, undo, [f"--key-file={key}"] if key else [], None)
+
+
+def open_new_mapping(target: StorageTarget, undo: Undo, passphrase: str) -> str:
+    return _open(target, undo, [], passphrase)
 
 
 def _clear_staging(volume: Path) -> None:
@@ -167,8 +181,8 @@ def _staging_volume(undo: Undo) -> Path:
 
 
 def restrict_volume_root(mapper_path: str, undo: Undo) -> None:
-    ui.info("Own partition by user...")
     user = system.real_user()
+    ui.info(f"Giving the new file system to {user}...")
     volume = _staging_volume(undo)
     runner.run(["mount", mapper_path, str(volume)], sudo=True)
     runner.run(["chown", f"{user}:{user}", str(volume)], sudo=True)
@@ -189,7 +203,7 @@ def make_mount_folder(mount_path: str, undo: Undo) -> None:
     folder = Path(mount_path)
     if folder.is_dir():
         return
-    ui.info(f'Creating mount folder under "{mount_path}"...')
+    ui.info(f"Creating the folder {mount_path}...")
     for new in (*reversed(folder.parents), folder):
         remove_new_folder(new, undo)
     runner.run(["mkdir", "-p", mount_path], sudo=True)
@@ -199,7 +213,7 @@ def mount_volume(mapper_path: str, mount_path: str, options: list[str], undo: Un
     make_mount_folder(mount_path, undo)
     if is_mount_point(mount_path):
         raise LimError(f"Another volume is mounted on {mount_path}; unmount that first.")
-    ui.info("Mount partition...")
+    ui.info(f"Mounting on {mount_path}...")
     undo.add(
         lambda: unmount(mount_path),
         f'{mount_path} is mounted; unmount it with "{shlex.join(["umount", mount_path])}"',

@@ -161,7 +161,8 @@ class FakeSsh:
         code = self.codes[command[0]]
         return subprocess.CompletedProcess(argv, code, stdout=stdout, stderr=b"")
 
-    def stream(self, argv):
+    def stream(self, argv, *, with_errors):
+        assert not with_errors
         self.streamed.append(argv)
         if remote_command(argv)[:2] == ["sudo", "reboot"]:
             return self.reboot_code, ""

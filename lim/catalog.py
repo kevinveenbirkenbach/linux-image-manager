@@ -1,4 +1,7 @@
+import argparse
+import contextlib
 import hashlib
+from collections.abc import Iterator
 from functools import cache
 from pathlib import Path
 
@@ -22,8 +25,40 @@ RETROFLAG_URL = (
 _SOURCE = {"catalog": yaml.safe_load(CATALOG_PATH.read_bytes())}
 
 
+def add_arguments(parser: argparse.ArgumentParser) -> None:
+    images = parser.add_argument_group("image options (--type guided, image)")
+    images.add_argument(
+        "--catalog",
+        type=Path,
+        metavar="FILE",
+        help="Image catalog to use instead of the bundled lim/distributions.yml "
+        "(same schema; may also set arch_download_url and keyserver). "
+        "Requires --catalog-sha256.",
+    )
+    images.add_argument(
+        "--catalog-sha256",
+        metavar="DIGEST",
+        help="sha256 hex digest the --catalog file must match; lim refuses the file otherwise.",
+    )
+
+
+@contextlib.contextmanager
+def refuse_gaps() -> Iterator[None]:
+    try:
+        yield
+    except KeyError as missing:
+        raise LimError(f"The image catalog lacks {missing}, or lim does not know it.") from missing
+
+
 def _load() -> dict:
     return _SOURCE["catalog"]
+
+
+def _table(name: str) -> dict:
+    table = _load().get(name)
+    if not isinstance(table, dict):
+        raise LimError(f"The image catalog has no table {name}.")
+    return table
 
 
 def use_catalog(path: Path, sha256: str) -> None:
@@ -40,6 +75,16 @@ def use_catalog(path: Path, sha256: str) -> None:
     if not isinstance(catalog, dict):
         raise LimError(f"Catalog {path} is not a YAML mapping.")
     _SOURCE["catalog"] = catalog
+
+
+def use_pinned_catalog(path: Path | None, sha256: str | None) -> None:
+    if path is None:
+        if sha256 is not None:
+            raise LimError("--catalog-sha256 needs --catalog with the catalog file it pins.")
+        return
+    if sha256 is None:
+        raise LimError("--catalog needs --catalog-sha256 with the file's sha256 digest.")
+    use_catalog(path.resolve(), sha256)
 
 
 def override(key: str, bundled: str) -> str:
@@ -66,12 +111,12 @@ def arch_rpi_images() -> dict[str, dict[str, str]]:
     floors = pins()["alarm_signature_not_before"]
     return {
         version: {**entry, "signature_not_before": floors[entry["architecture"]]}
-        for version, entry in _load()["arch_rpi_images"].items()
+        for version, entry in _table("arch_rpi_images").items()
     }
 
 
 def manjaro_gnome_releases() -> dict[str, dict[str, str]]:
-    releases = dict(_load()["manjaro_gnome_releases"])
+    releases = dict(_table("manjaro_gnome_releases"))
     releases["raspberrypi"] = {
         **releases["raspberrypi"],
         **release_image("manjaro_arm_rpi4", "gnome"),
@@ -85,7 +130,7 @@ def retropie_images() -> dict[str, dict[str, str]]:
             **release_image("retropie", entry["variant"]),
             "architecture": entry["architecture"],
         }
-        for version, entry in _load()["retropie_images"].items()
+        for version, entry in _table("retropie_images").items()
     }
 
 
@@ -98,8 +143,8 @@ def retroflag_script() -> dict[str, str]:
 
 
 def raspios_images() -> dict[str, dict[str, str]]:
-    return _load()["raspios_images"]
+    return _table("raspios_images")
 
 
 def mkinitcpio_modules_by_rpi() -> dict[str, str]:
-    return _load()["mkinitcpio_modules_by_rpi"]
+    return _table("mkinitcpio_modules_by_rpi")

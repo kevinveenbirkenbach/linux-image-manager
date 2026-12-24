@@ -1,7 +1,6 @@
-import contextlib
 import os
 import stat as stat_module
-from collections.abc import Iterator
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -11,22 +10,16 @@ from lim.core.errors import LimError
 SYS_BLOCK_PATH = Path("/sys/block")
 SYS_CLASS_BLOCK_PATH = Path("/sys/class/block")
 BASE_TYPES = ("disk", "loop")
+MOST_DIGITS = 18
+WHOLE_DISK = sys.maxsize
 
-PARTITION_TABLE_INFO = """\
-##########################################################################################
-Note on Partition Table Deletion:
----------------------------------------------
-• MBR (Master Boot Record):
-  - Typically occupies the first sector (512 bytes), i.e., 1 block.
-
-• GPT (GUID Partition Table):
-  - Uses a protective MBR (1 block), a GPT header (1 block),
-    and usually a partition entry array that takes up about 32 blocks.
-  - Total: approximately 34 blocks (assuming a 512-byte block size).
-
-Recommendation: For deleting a GPT partition table, use a block size of 512 bytes
-                and overwrite at least 34 blocks to ensure the entire table is cleared.
-##########################################################################################"""
+WITHOUT_RAM_AND_LOOP = ["-e", "1,7"]
+SHOWN = ["-o", "NAME,SIZE,TRAN,MODEL"]
+DO_NOT_USE = "do not use it yet, and old files may still be on it."
+ERASED = f"is not finished, and lim has begun to erase it: {DO_NOT_USE}"
+CHANGED = "is changed but not finished, so its system may not start."
+_unfinished: dict[str, str] = {}
+overwritten: set[str] = set()
 
 
 def optimal_blocksize(name: str, sys_block_path: Path) -> str:
@@ -34,7 +27,7 @@ def optimal_blocksize(name: str, sys_block_path: Path) -> str:
     try:
         return str(64 * int(size_path.read_text().strip()))
     except (OSError, ValueError):
-        return "4K"
+        return "4096"
 
 
 @dataclass(frozen=True)
@@ -86,64 +79,83 @@ def refuse_root_disk(device: Device) -> None:
     shared = root_disks() & base_devices(device.path)
     if shared:
         raise LimError(
-            f"{device.path} is {', '.join(sorted(shared))}, the disk holding "
-            "the running system; refusing to use it."
+            f"{device.path} cannot be used: {', '.join(sorted(shared))} is the disk holding "
+            "the running system."
         )
 
 
-def select_device() -> Device:
-    ui.info("Available devices:")
-    runner.run(["lsblk", "-o", "NAME,SIZE,TYPE,MODEL"], check=False)
-    answer = ui.ask("Please type in the name of the device: /dev/")
-    typed = Path("/dev", answer)
-    device = Device(os.path.relpath(typed.resolve(), "/dev"))
-    if not answer or not is_block_device(device.path):
-        raise LimError(f"{typed} is not a valid device.")
+def _typed_device() -> Device:
+    while True:
+        answer = ui.ask("Which disk? Type its device name, such as sda:")
+        typed = Path("/dev", answer)
+        device = Device(os.path.relpath(typed.resolve(), "/dev"))
+        if answer and is_block_device(device.path):
+            return device
+        known = f"This machine has no disk {typed}. " if answer else ""
+        ui.ask_again(f"{known}Type a device name from the list above.")
+
+
+def _select(title: str, lsblk: list[str]) -> Device:
+    ui.info(title)
+    ui.say(runner.output([*lsblk, *WITHOUT_RAM_AND_LOOP, *SHOWN], check=False))
+    device = _typed_device()
     refuse_root_disk(device)
-    ui.info(f"Device path set to: {device.path}")
-    ui.info(f"Optimal blocksize set to: {device.optimal_blocksize}")
+    ui.info(f"Selected: {device.path}")
     return device
 
 
-def overwrite_device(device: PluggedDisk) -> None:
-    print(PARTITION_TABLE_INFO)
-    answer = ui.ask(
-        f"Should {device.path} be overwritten with zeros before copying? (y/N/block count)"
+def select_device() -> Device:
+    return _select("Disks of this machine and their partitions:", ["lsblk"])
+
+
+def select_whole_disk() -> Device:
+    while True:
+        device = _select("Disks of this machine:", ["lsblk", "-d"])
+        if not (SYS_CLASS_BLOCK_PATH / device.name / "partition").exists():
+            return device
+        ui.ask_again(f"{device.path} is one partition; this command needs the whole disk.")
+
+
+def ask_zeros(device: Device) -> int:
+    block = int(device.optimal_blocksize)
+    ui.info(
+        "Without zeros, old files can stay readable on the disk; with them, a big disk takes long. "
+        f"A number overwrites only so many blocks of {block} bytes at its start."
     )
-    refuse_changed(device)
-    if answer == "y":
-        ui.info("Overwriting entire device...")
-        runner.run(
-            [
-                "dd",
-                "if=/dev/zero",
-                f"of={device.path}",
-                f"bs={device.optimal_blocksize}",
-                "status=progress",
-            ],
-            sudo=True,
-            error_msg=f"Overwriting {device.path} failed.",
-        )
-        runner.sync_disks()
-    elif answer in ("", "N"):
-        ui.info("Skipping Overwriting...")
-    elif answer.isdigit():
-        ui.info(f"Overwriting {answer} blocks...")
-        runner.run(
-            [
-                "dd",
-                "if=/dev/zero",
-                f"of={device.path}",
-                f"bs={device.optimal_blocksize}",
-                f"count={answer}",
-                "status=progress",
-            ],
-            sudo=True,
-            error_msg=f"Overwriting {device.path} failed.",
-        )
-        runner.sync_disks()
-    else:
-        raise LimError("Invalid input. Block count must be a number.")
+    while True:
+        answer = ui.ask(
+            f"Should {device.path} be overwritten with zeros first? (y/N/number of blocks)"
+        ).lower()
+        if answer in ui.NO:
+            return 0
+        if answer in ui.YES:
+            return WHOLE_DISK
+        if answer.isdecimal() and len(answer) <= MOST_DIGITS:
+            return int(answer) * block
+        ui.ask_again("Answer y, n or a number of blocks; Enter alone means n.")
+
+
+def overwrite_device(disk: PluggedDisk, wanted: int) -> None:
+    if not wanted:
+        refuse_changed(disk)
+        return
+    start_writing(disk, ERASED)
+    overwritten.add(disk.path)
+    size = int(runner.output(["blockdev", "--getsize64", disk.path], sudo=True))
+    runner.run(
+        [
+            "dd",
+            "if=/dev/zero",
+            f"of={disk.path}",
+            f"bs={disk.optimal_blocksize}",
+            "iflag=count_bytes",
+            f"count={min(wanted, size)}",
+            "status=progress",
+        ],
+        sudo=True,
+        error_msg=f"Overwriting {disk.path} failed.",
+    )
+    runner.sync_disks()
 
 
 def blkid_value(path: str, tag: str) -> str:
@@ -171,7 +183,8 @@ def busy_reason(path: str) -> str:
 def refuse_in_use(device: Device) -> None:
     if has_mounts(device.path):
         raise LimError(
-            f'Device {device.path} is allready mounted. Umount with "umount {device.path}*".'
+            f"{device.path} is already mounted, so it is in use. Unmount it first: "
+            f"umount {device.path}* (a disk that lim mounted: lim --type umount)."
         )
     reason = busy_reason(device.path)
     if reason:
@@ -205,17 +218,22 @@ def refuse_changed(disk: PluggedDisk) -> None:
         )
 
 
-@contextlib.contextmanager
-def reserved(disk: PluggedDisk) -> Iterator[None]:
+def mark(disk: Device, state: str) -> None:
+    _unfinished[disk.path] = state
+
+
+def start_writing(disk: PluggedDisk, state: str) -> None:
     refuse_changed(disk)
-    try:
-        descriptor = os.open(disk.path, os.O_RDONLY | os.O_EXCL)
-    except OSError as exc:
-        raise LimError(f"{disk.path} is not free ({exc.strerror}).") from exc
-    try:
-        yield
-    finally:
-        os.close(descriptor)
+    mark(disk, state)
+
+
+def mark_changed(disk: Device) -> None:
+    if disk.path not in _unfinished:
+        mark(disk, CHANGED)
+
+
+def unfinished() -> dict[str, str]:
+    return dict(_unfinished)
 
 
 def hold_name(path: str) -> None:
@@ -226,6 +244,6 @@ def hold_name(path: str) -> None:
 
 
 def select_unmounted_device() -> Device:
-    device = select_device()
+    device = select_whole_disk()
     refuse_in_use(device)
     return device

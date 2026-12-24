@@ -8,4 +8,5 @@
 | [004](004-tang-release-window-role.md) | Tang release window as an Infinito role | open, after 003; role repo `i8-role-svc-luks-unlock` |
 | [005](005-lim-skills.md) | Agent skills for hardware setup with lim | open |
 | [006](006-guided-arch.md) | Guided Arch Linux ARM build that runs to its end | open |
+| [007](007-clear-dialogues.md) | Clear dialogues in every lim command | open |
 | [009](009-storage-that-survives.md) | Storage that survives a changed name, a missing disk, a cancelled and a second run | open |

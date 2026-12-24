@@ -30,7 +30,7 @@ class TestCrossArch:
         fake_runner.success_by_fragment[PROBE] = False
         monkeypatch.setattr(crossarch, "qemu_binfmt_enabled", _no_handler)
         answers("n")
-        with pytest.raises(LimError, match="Cross-architecture"):
+        with pytest.raises(LimError, match="cannot run the programs"):
             crossarch.ensure_ready(architecture)
 
     @pytest.mark.parametrize("architecture", ["armv7", "armv6"])
@@ -90,14 +90,14 @@ class TestCrossArch:
         monkeypatch.setattr(crossarch.platform, "machine", lambda: "armv6l")
         monkeypatch.setattr(crossarch, "qemu_binfmt_enabled", _no_handler)
         answers("n")
-        with pytest.raises(LimError, match="Cross-architecture"):
+        with pytest.raises(LimError, match="cannot run the programs"):
             crossarch.ensure_ready("armv7")
 
     def test_armv7_host_without_aarch64_handler_refuses_arm64_image(self, monkeypatch, answers):
         monkeypatch.setattr(crossarch.platform, "machine", lambda: "armv7l")
         monkeypatch.setattr(crossarch, "qemu_binfmt_enabled", _no_handler)
         answers("n")
-        with pytest.raises(LimError, match="Cross-architecture"):
+        with pytest.raises(LimError, match="cannot run the programs"):
             crossarch.ensure_ready("aarch64")
 
     def test_armv7_host_with_aarch64_handler_builds_arm64_image(self, monkeypatch):
@@ -116,7 +116,7 @@ class TestCrossArch:
         monkeypatch.setattr(crossarch.platform, "machine", lambda: "x86_64")
         monkeypatch.setattr(crossarch, "qemu_binfmt_enabled", _no_handler)
         answers("n")
-        with pytest.raises(LimError, match="Cross-architecture"):
+        with pytest.raises(LimError, match="cannot run the programs"):
             crossarch.ensure_ready(None)
 
     def test_auto_install_success_proceeds(self, monkeypatch, answers):
@@ -131,7 +131,7 @@ class TestCrossArch:
         monkeypatch.setattr(crossarch, "qemu_binfmt_enabled", _no_handler)
         monkeypatch.setattr(crossarch, "auto_enable", lambda _architecture: False)
         answers("y")
-        with pytest.raises(LimError, match="Cross-architecture"):
+        with pytest.raises(LimError, match="cannot run the programs"):
             crossarch.ensure_ready("aarch64")
 
     def test_auto_enable_uses_detected_manager_and_registers(self, monkeypatch, fake_runner):

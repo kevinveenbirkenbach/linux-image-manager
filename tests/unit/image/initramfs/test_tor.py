@@ -147,12 +147,13 @@ class TestInitramfsToolsBackend:
         assert "auto_initramfs=1" in (session.boot_mount_path / "config.txt").read_text()
 
     def test_install_tor_unlock_places_initramfs_tools_scripts(
-        self, tmp_path, debian_plan, fake_runner
+        self, tmp_path, debian_plan, fake_runner, capsys
     ):
         onion = f"{'debianonion':a<56}.onion"
         _write_onion_hostname(tmp_path, onion)
         address = InitramfsToolsBackend().install_tor_unlock(debian_plan.distribution, tmp_path)
         assert address == onion
+        assert f"torsocks ssh -t root@{onion} cryptroot-unlock" in capsys.readouterr().out
         assert len(fake_runner.find("install", "hook", "hooks/tor")) == 1
         assert len(fake_runner.find("premount", "init-premount/tor")) == 1
         assert len(fake_runner.find("bottom", "init-bottom/tor")) == 1

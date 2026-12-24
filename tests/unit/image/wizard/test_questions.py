@@ -1,0 +1,136 @@
+import pytest
+
+from lim.core import device as device_module
+from lim.core.device import Device
+from lim.image import raspberry, setup
+from lim.image.acquire import choosers, questions, tools
+from lim.image.plan import ImagePlan
+from lim.image.security.tang.options import NO_TANG
+
+KEY = "ssh-ed25519 AAAA user@host\n"
+PRIVATE_KEY = "-----BEGIN OPENSSH PRIVATE KEY-----\nb3Bl\n"
+
+
+@pytest.fixture
+def key(home):
+    path = home / ".ssh/id.pub"
+    path.parent.mkdir()
+    path.write_text(KEY)
+    return path
+
+
+def test_the_home_folder_is_the_one_of_the_user_who_started_lim(key, answers):
+    answers("~/.ssh/id.pub")
+    assert questions.ask_public_key("key", required=True) == key
+
+
+def test_a_relative_key_path_is_kept_whole(key, answers, monkeypatch):
+    monkeypatch.chdir(key.parent)
+    answers("id.pub")
+    assert questions.ask_public_key("key", required=True) == key
+
+
+@pytest.mark.parametrize(
+    ("name", "content"),
+    [
+        ("missing", None),
+        ("id", PRIVATE_KEY),
+        ("both", PRIVATE_KEY + KEY),
+        ("notes.txt", "no key here\n"),
+    ],
+)
+def test_a_path_without_a_public_key_is_asked_again(key, answers, name, content):
+    wrong = key.with_name(name)
+    if content is not None:
+        wrong.write_text(content)
+    answers(str(wrong), str(key))
+    assert questions.ask_public_key("key", required=True) == key
+
+
+@pytest.mark.usefixtures("home")
+def test_only_an_optional_key_can_be_skipped(key, answers):
+    answers("")
+    assert questions.ask_public_key("key", required=False) is None
+    answers("", str(key))
+    assert questions.ask_public_key("key", required=True) == key
+
+
+def test_encrypted_system_asks_again_for_a_key_before_the_device_is_written(
+    key, answers, fake_runner, monkeypatch
+):
+    collected = []
+
+    def chosen(plan):
+        plan.distribution, plan.image_name = "raspios", "pi.img.xz"
+        plan.raspberry_pi_version = "4"
+        plan.encrypt_system = True
+
+    monkeypatch.setattr(setup.system, "is_root", lambda: True)
+    monkeypatch.setattr(setup.cache, "prepare_image_folder", lambda _plan: None)
+    monkeypatch.setattr(device_module, "select_unmounted_device", lambda: Device("sda"))
+    monkeypatch.setattr(setup, "_choose_image", chosen)
+    monkeypatch.setattr(Device, "optimal_blocksize", property(lambda _self: "4096"))
+    monkeypatch.setattr(setup.transfer, "download_image", lambda _plan, **_again: None)
+    monkeypatch.setattr(setup.verify, "verify_image", lambda _plan: None)
+    monkeypatch.setattr(setup, "_work_on_the_disk", lambda *work: collected.append(work[3]))
+    disk = ("sda", "y", "ext4", "horse", "horse", "N", "N")
+    answers(*disk, "", str(key), "N", "N", "", "", "N")
+    setup.run_setup(NO_TANG)
+    assert [system.public_key_path for system in collected] == [str(key)]
+    assert {command[0] for command in fake_runner.commands()} == {"lsblk"}
+
+
+@pytest.mark.parametrize("refused", ["root", "Anna", "two words", "1st"])
+def test_a_login_name_the_system_refuses_is_asked_again(answers, refused):
+    answers(refused, "anna")
+    assert questions.ask_login_user() == "anna"
+
+
+def test_enter_takes_the_offered_login_name(answers):
+    answers("")
+    assert questions.ask_login_user() == "pi"
+
+
+def test_a_button_of_the_case_needs_wget(answers, fake_runner):
+    answers("", "", "", "", "", "", "y")
+    raspberry.ask_about_the_system(ImagePlan(distribution="retropie"))
+    assert fake_runner.required == ["wget"]
+
+
+def test_a_file_name_cannot_fake_a_line_of_lim(answers, tmp_path, capsys):
+    (tmp_path / "x\n[QUESTION]: \x1b[2J").touch()
+    (tmp_path / "windows.iso").touch()
+    answers("windows.iso")
+    choosers.choose_local_image(ImagePlan(image_folder=tmp_path))
+    said = capsys.readouterr().out
+    assert "\n[QUESTION]" not in said
+    assert "\x1b[2J" not in said
+
+
+def test_a_ready_made_image_needs_no_file_system(answers):
+    answers("ext5", "")
+    assert questions.ask_file_system(ImagePlan(distribution="torbox"), written=True) == ""
+
+
+ENCRYPTED = {"cryptsetup", "fdisk", "mkfs.vfat", "mkfs.ext4"}
+
+
+@pytest.mark.parametrize(
+    ("image", "needed"),
+    [
+        ({"distribution": "torbox", "image_name": "t.gz"}, {"gunzip"}),
+        ({"distribution": "torbox", "image_name": "t.gz", "source_url": "u"}, {"gunzip", "wget"}),
+        (
+            {"distribution": "raspios", "image_name": "p.xz", "encrypt_system": True},
+            {"unxz"} | ENCRYPTED,
+        ),
+        (
+            {"distribution": "arch", "image_name": "a.tar.gz", "encrypt_system": True},
+            {"bsdtar"} | ENCRYPTED,
+        ),
+    ],
+)
+def test_the_tools_a_build_needs_are_checked(fake_runner, tmp_path, image, needed):
+    plan = ImagePlan(image_folder=tmp_path, root_filesystem="ext4", **image)
+    tools.require_for_the_new_system(plan)
+    assert sorted(fake_runner.required) == sorted(needed)

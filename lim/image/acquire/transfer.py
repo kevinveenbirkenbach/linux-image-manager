@@ -1,4 +1,5 @@
 import shutil
+import sys
 from pathlib import Path
 
 from lim.core import device as device_module
@@ -9,29 +10,26 @@ from lim.image.plan import DEFAULT_BOOT_SIZE, ImagePlan
 from lim.image.session import ImageSession
 
 MKFS_FORCE_FLAG_BY_FILESYSTEM = {
-    "btrfs": "-f",
     "ext4": "-F",
+    "btrfs": "-f",
 }
 
 
-def download_image(plan: ImagePlan, *, force_prompt: bool) -> None:
-    if force_prompt and ui.confirm("Should the image download be forced?"):
-        if plan.image_path.is_file():
-            ui.info(f"Removing image {plan.image_path}.")
-            plan.image_path.unlink()
-        else:
-            ui.info(f"Forcing download wasn't neccessary. File {plan.image_path} doesn't exist.")
-
-    ui.info("Start Download procedure...")
-    if plan.image_path.is_file():
-        ui.info("Image exist local. Download skipped.")
+def download_image(plan: ImagePlan, *, again: bool) -> None:
+    if plan.image_path.is_file() and not again:
+        ui.info(f"Using the image on this machine: {plan.image_path}")
         return
-    ui.info(f'Image "{plan.image_name}" doesn\'t exist under local path "{plan.image_path}".')
-    ui.info(f'Image "{plan.image_name}" gets downloaded from "{plan.download_url}"...')
-    runner.run(
-        ["wget", plan.download_url, "-O", str(plan.image_path)],
-        error_msg=f'Download from "{plan.download_url}" failed.',
-    )
+    plan.image_path.unlink(missing_ok=True)
+    ui.info(f"Downloading the image to {plan.image_path}...")
+    quiet = [] if sys.stderr.isatty() else ["-nv"]
+    try:
+        runner.run(
+            ["wget", *quiet, plan.download_url, "-O", str(plan.image_path)],
+            error_msg=f"The download from {plan.download_url} failed. Is this machine online?",
+        )
+    except BaseException:
+        plan.image_path.unlink(missing_ok=True)
+        raise
 
 
 def arch_partition_input(boot_size: str) -> str:
@@ -48,13 +46,14 @@ def decompress_command(image_path: Path) -> list[str]:
         return ["pv", str(image_path)]
     if suffix == ".xz":
         return ["unxz", "-c", str(image_path)]
-    raise LimError(f'Image transfer for "{image_path.name}" is not supported yet!')
+    raise LimError(f"lim cannot unpack {image_path.name}; it reads .xz, .gz, .zip and .iso files.")
 
 
 def _luks_format_root(plan: ImagePlan, session: ImageSession) -> None:
+    if not session.luks_passphrase:
+        raise LimError(f"No passphrase was given for {session.root_partition_path}.")
     luks_format = [
         "cryptsetup",
-        "-v",
         "luksFormat",
         "-c",
         "aes-xts-plain64",
@@ -67,14 +66,13 @@ def _luks_format_root(plan: ImagePlan, session: ImageSession) -> None:
         "1000",
     ]
     if plan.luks_memory_cost:
-        ui.info(
-            f"Formating {session.root_partition_path} with LUKS "
-            f"with --pbkdf-memory set to {plan.luks_memory_cost}"
-        )
         luks_format += ["--pbkdf-memory", plan.luks_memory_cost]
-    else:
-        ui.info(f"Formating {session.root_partition_path} with LUKS")
-    runner.run([*luks_format, session.root_partition_path], sudo=True)
+    ui.info(f"Encrypting {session.root_partition_path}...")
+    runner.run(
+        [*luks_format, session.root_partition_path],
+        input_text=f"{session.luks_passphrase}\n",
+        sudo=True,
+    )
 
 
 def format_root(plan: ImagePlan, session: ImageSession) -> None:
@@ -84,29 +82,29 @@ def format_root(plan: ImagePlan, session: ImageSession) -> None:
     runner.run([f"mkfs.{plan.root_filesystem}", force_flag, session.root_mapper_path], sudo=True)
 
 
-def transfer_arch_image(plan: ImagePlan, session: ImageSession) -> None:
+def _create_partitions(plan: ImagePlan, session: ImageSession) -> None:
     boot_size = plan.boot_size or DEFAULT_BOOT_SIZE
-    ui.info(f"The boot partition will be set to {boot_size}.")
-    ui.info("Creating partitions...")
-    device_module.refuse_changed(session.device)
+    ui.info("Creating the partitions; fdisk prints questions, and lim answers them...")
+    device_module.start_writing(session.device, device_module.ERASED)
     runner.run(
         ["fdisk", session.device.path],
         input_text=arch_partition_input(boot_size),
         sudo=True,
     )
-
-    ui.info("Format boot partition...")
     runner.run(["mkfs.vfat", session.boot_partition_path], sudo=True)
+
+
+def transfer_arch_image(plan: ImagePlan, session: ImageSession) -> None:
+    _create_partitions(plan, session)
 
     if plan.encrypt_system:
         _luks_format_root(plan, session)
         session.decrypt_root()
 
-    ui.info("Format root partition...")
     format_root(plan, session)
     session.mount_partitions()
 
-    ui.info("Root files will be transfered to device...")
+    ui.info("Copying the root files to the disk...")
     runner.run(
         ["bsdtar", "-xpf", str(plan.image_path), "-C", str(session.root_mount_path)],
         sudo=True,
@@ -114,11 +112,11 @@ def transfer_arch_image(plan: ImagePlan, session: ImageSession) -> None:
     drop_stock_host_keys(session.root_mount_path)
     runner.sync_disks()
 
-    ui.info("Boot files will be transfered to device...")
+    ui.info("Copying the boot files to the disk...")
     boot_source = session.root_mount_path / "boot"
     fsutil.refuse_symlinks(session.root_mount_path, boot_source)
     for entry in sorted(boot_source.iterdir()):
-        runner.run(["mv", "-v", str(entry), str(session.boot_mount_path)], sudo=True)
+        runner.run(["mv", str(entry), str(session.boot_mount_path)], sudo=True)
     _fix_boot_fstab(session)
 
 
@@ -132,15 +130,7 @@ def drop_stock_host_keys(root: Path) -> None:
 
 
 def _create_encrypted_layout(plan: ImagePlan, session: ImageSession) -> None:
-    boot_size = plan.boot_size or DEFAULT_BOOT_SIZE
-    ui.info(f"Creating partitions (boot {boot_size})...")
-    device_module.refuse_changed(session.device)
-    runner.run(
-        ["fdisk", session.device.path],
-        input_text=arch_partition_input(boot_size),
-        sudo=True,
-    )
-    runner.run(["mkfs.vfat", session.boot_partition_path], sudo=True)
+    _create_partitions(plan, session)
     _luks_format_root(plan, session)
     session.decrypt_root()
     format_root(plan, session)
@@ -172,11 +162,11 @@ def _fix_boot_fstab(session: ImageSession) -> None:
 
 def transfer_disk_image(plan: ImagePlan, session: ImageSession) -> None:
     raw = plan.image_path.with_suffix("")
-    ui.info(f"Decompressing {plan.image_path} to {raw}...")
+    ui.info(f"Unpacking the image to {raw}...")
     runner.pipeline(
         decompress_command(plan.image_path),
         ["dd", f"of={raw}", "bs=4M", "conv=fsync", "status=progress"],
-        error_msg=f"Decompressing {plan.image_path} failed.",
+        error_msg=f"Unpacking {plan.image_path} failed. Is the drive of {raw.parent} full?",
     )
     loop = loopimg.attach(raw)
     source_boot = session.working_folder / "source-boot"
@@ -189,37 +179,23 @@ def transfer_disk_image(plan: ImagePlan, session: ImageSession) -> None:
 
         _create_encrypted_layout(plan, session)
 
-        ui.info("Copying the root filesystem into the encrypted container...")
+        ui.info("Copying the root files to the encrypted partition...")
         _copy_tree(str(source_root), str(session.root_mount_path), ["-aHAX"])
         drop_stock_host_keys(session.root_mount_path)
-        ui.info("Copying the boot partition...")
+        ui.info("Copying the boot files...")
         _copy_tree(str(source_boot), str(session.boot_mount_path), ["-a"])
         runner.sync_disks()
         _fix_boot_fstab(session)
     finally:
-        runner.run(["umount", "-v", str(source_boot)], sudo=True, check=False)
-        runner.run(["umount", "-v", str(source_root)], sudo=True, check=False)
+        for path in (source_boot, source_root):
+            if fsutil.may_be_mounted(path):
+                runner.run(["umount", str(path)], sudo=True, check=False)
         loopimg.detach(loop)
         for path in (source_boot, source_root):
             runner.run(["rmdir", str(path)], sudo=True, check=False)
 
 
-def transfer_image(
-    plan: ImagePlan,
-    session: ImageSession,
-    *,
-    interactive: bool = True,  # nocheck: clean.default-value -- only the wizard skips the prompts
-) -> None:
-    if interactive:
-        if ui.confirm(f"Should the partition table of {session.device.path} be deleted?"):
-            ui.info("Deleting...")
-            device_module.refuse_changed(session.device)
-            runner.run(["wipefs", "-a", session.device.path], sudo=True)
-        else:
-            ui.info("Skipping partition table deletion...")
-        device_module.overwrite_device(session.device)
-
-    ui.info("Starting image transfer...")
+def transfer_image(plan: ImagePlan, session: ImageSession) -> None:
     if plan.distribution == "arch":
         transfer_arch_image(plan, session)
         return
@@ -227,8 +203,8 @@ def transfer_image(
         transfer_disk_image(plan, session)
         return
     blocksize = session.device.optimal_blocksize
-    ui.info(f"Transfering {plan.image_path.suffix} file...")
-    device_module.refuse_changed(session.device)
+    ui.info(f"Writing the image to {session.device.path}...")
+    device_module.start_writing(session.device, device_module.ERASED)
     runner.pipeline(
         decompress_command(plan.image_path),
         [
@@ -239,6 +215,6 @@ def transfer_image(
             "status=progress",
         ],
         sudo_last=True,
-        error_msg=f"DD {plan.image_path} to {session.device.path} failed.",
+        error_msg=f"Writing {plan.image_path} to {session.device.path} failed.",
     )
     runner.sync_disks()

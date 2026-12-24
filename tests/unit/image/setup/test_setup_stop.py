@@ -1,12 +1,13 @@
 import os
 import signal
 import tempfile
+from pathlib import Path
 
 import pytest
 
 from lim import cli
 from lim.core import device as device_module
-from lim.core import runner, system
+from lim.core import fsutil, runner, system
 from lim.core.device import Device
 from lim.core.errors import LimError
 from lim.image.initramfs.initramfs_tools import InitramfsToolsBackend
@@ -31,7 +32,8 @@ def test_a_termination_while_the_initramfs_is_updated_ends_the_build(tmp_path, m
         InitramfsToolsBackend().create_initramfs(tmp_path)
 
 
-def test_a_stop_at_any_line_after_the_decryption_still_closes_the_root(fake_runner):
+def test_a_stop_at_any_line_after_the_decryption_still_closes_the_root(fake_runner, monkeypatch):
+    monkeypatch.setattr(Path, "exists", lambda _mapper: bool(fake_runner.find("luksOpen")))
     fake_runner.outputs["-s TYPE"] = "crypto_LUKS"
     fake_runner.outputs["-s UUID"] = "uuid-1"
     sessions = []
@@ -57,8 +59,10 @@ def test_a_stop_between_two_commands_still_unmounts_the_image(
 ):
     monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
     monkeypatch.setattr(system, "ensure_root", lambda: None)
-    monkeypatch.setattr(device_module, "select_device", lambda: Device("sda"))
-    signal_before(monkeypatch, ImageSession, "copy_qemu", number)
+    monkeypatch.setattr(device_module, "select_whole_disk", lambda: Device("sda"))
+    monkeypatch.setattr(device_module, "is_block_device", lambda _path: True)
+    monkeypatch.setattr(fsutil, "may_be_mounted", lambda _path: True)
+    signal_before(monkeypatch, ImageSession, "offer_qemu", number)
     with pytest.raises(SystemExit):
         cli.main(["--type", "chroot", "--auto-confirm"])
     assert fake_runner.find("umount")

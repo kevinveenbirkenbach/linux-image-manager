@@ -66,26 +66,29 @@ class TestMissingBinaries:
         assert spawned[0].poll() is not None
         assert spawned[0].stdout.closed
 
-    def test_run_prefers_explicit_error_message(self):
-        with pytest.raises(LimError, match="custom message"):
-            runner.run([MISSING], error_msg="custom message")
+    @pytest.mark.parametrize("start", [runner.run, runner.output])
+    def test_a_missing_command_is_never_explained_as_something_else(self, start):
+        with pytest.raises(LimError, match=f"Command not found: {MISSING}"):
+            start([MISSING], error_msg="Was the passphrase right?")
 
-    def test_output_prefers_explicit_error_message(self):
+    @pytest.mark.parametrize("start", [runner.run, runner.output])
+    def test_a_failed_command_prefers_the_explicit_error_message(self, start):
         with pytest.raises(LimError, match="custom message"):
-            runner.output([MISSING], error_msg="custom message")
+            start(["false"], error_msg="custom message")
 
 
 @pytest.mark.usefixtures("quiet_signals")
 class TestStopSignal:
     @staticmethod
-    def _sleep_through_a_termination():
+    def _sleep_through_a_termination(start):
         threading.Timer(0.1, os.kill, (os.getpid(), signal.SIGTERM)).start()
-        return runner.run(["sleep", "0.5"])
+        return start(["sleep", "0.5"])
 
-    def test_the_running_command_ends_before_lim_stops(self):
+    @pytest.mark.parametrize("start", [runner.run, runner.pipeline])
+    def test_the_running_command_ends_before_lim_stops(self, start):
         started = time.monotonic()
         with system.on_stop(system.interrupt), pytest.raises(KeyboardInterrupt):
-            self._sleep_through_a_termination()
+            self._sleep_through_a_termination(start)
         assert time.monotonic() - started >= 0.5
 
     def test_a_running_pipeline_ends_before_lim_stops(self):
@@ -100,7 +103,7 @@ class TestStopSignal:
             try:
                 runner.run(["false"])
             except LimError:
-                undo = self._sleep_through_a_termination()
+                undo = self._sleep_through_a_termination(runner.run)
         assert undo.returncode == 0
 
     def test_a_command_of_an_unstoppable_step_outlives_the_signal_too(self):
@@ -146,3 +149,10 @@ class TestHappyPath:
         runner.pipeline(["echo", "x"], ["cat"])
         with pytest.raises(LimError, match="Pipeline failed"):
             runner.pipeline(["false"], ["cat"])
+
+
+@pytest.mark.parametrize("with_errors", [True, False])
+def test_a_streamed_command_hands_over_its_errors_only_when_asked(with_errors):
+    talks = "import sys; print('out', flush=True); print('err', file=sys.stderr); sys.exit(3)"
+    code, output = runner.stream([sys.executable, "-c", talks], with_errors=with_errors)
+    assert (code, output.split()) == (3, ["out", "err"] if with_errors else ["out"])
