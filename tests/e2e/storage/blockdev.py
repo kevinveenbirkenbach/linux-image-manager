@@ -56,14 +56,17 @@ class Drive:
 
 
 def run(argv: list[str], *, stdin_text: str | None) -> subprocess.CompletedProcess:
-    return subprocess.run(
+    done = subprocess.run(
         argv,
         input=stdin_text,
         capture_output=True,
         text=True,
-        check=True,
+        check=False,
         timeout=TOOL_TIMEOUT_SECONDS,
     )
+    print(done.stderr, end="")
+    done.check_returncode()
+    return done
 
 
 def attempt(argv: list[str]) -> subprocess.CompletedProcess:
@@ -157,6 +160,7 @@ def release_all(drives: list[Drive], folders: set[Path]) -> None:
 
 def partition(drive: Drive) -> None:
     run(["fdisk", drive.device.path], stdin_text=GPT_ONE_PARTITION_INPUT)
+    run(["udevadm", "settle"], stdin_text=None)
 
 
 def luks_format(device_path: str) -> None:

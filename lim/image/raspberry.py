@@ -37,7 +37,8 @@ def _seed_boot_uuid(session: ImageSession) -> None:
         ui.info(f"{fstab_path} does not reference /dev/mmcblk0p1. Skipping UUID seeding.")
         return
     ui.info(f"Seeding UUID to {fstab_path} to avoid path conflicts...")
-    fsutil.replace_in_file("/dev/mmcblk0p1", f"UUID={session.boot_partition_uuid}", fstab_path)
+    source = fsutil.by_uuid(session.boot_partition_uuid, session.boot_partition_path)
+    fsutil.replace_in_file("/dev/mmcblk0p1", source, fstab_path)
     ui.info(f"Content of {fstab_path}:{fstab_path.read_text()}")
 
 

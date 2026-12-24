@@ -86,12 +86,17 @@ def _failing_sandbox(root_mount_path: Path) -> tuple[str, ...]:
     return () if system.kernel_has_landlock() else (NO_FILESYSTEM_SANDBOX, NO_SANDBOX)
 
 
+def _pacman_takes(root_mount_path: Path, flag: str) -> bool:
+    probe = image_session.in_chroot(root_mount_path, ["pacman", flag, "-V"])
+    return runner.succeeds(probe, sudo=True)
+
+
 def pacman_argv(root_mount_path: Path) -> list[str]:
     argv = ["pacman", "--noconfirm"]
-    known = image_session.chroot_output(root_mount_path, ["pacman", "-Sh"]).split()
-    if NO_SANDBOX not in known:
+    if not _pacman_takes(root_mount_path, NO_SANDBOX):
         return argv
-    flag = next((flag for flag in _failing_sandbox(root_mount_path) if flag in known), None)
+    failing = _failing_sandbox(root_mount_path)
+    flag = next((flag for flag in failing if _pacman_takes(root_mount_path, flag)), None)
     if flag is None:
         return argv
     ui.warning(

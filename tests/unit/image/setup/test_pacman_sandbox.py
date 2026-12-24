@@ -9,8 +9,8 @@ from lim.image import raspberry
 from lim.image.plan import ImagePlan
 from lim.packages import install_packages
 
-HELP_OF_PACMAN_7 = "      --disable-sandbox\n                       disables all sandbox features\n"
-HELP_OF_PACMAN_7_1 = f"{HELP_OF_PACMAN_7}      --disable-sandbox-filesystem\n"
+ONE_OPTION = ("--disable-sandbox",)
+BOTH_OPTIONS = (*ONE_OPTION, "--disable-sandbox-filesystem")
 WITH_LANDLOCK = "capability,landlock,bpf"
 AARCH64_ELF = b"\x7fELF\x02\x01\x01".ljust(16, b"\0") + struct.pack("<HH", 2, 183)
 
@@ -36,6 +36,11 @@ def host(tmp_path, monkeypatch):
     return _host
 
 
+def _takes(fake_runner, options):
+    for option in options:
+        fake_runner.success_by_fragment[f"pacman {option} -V"] = True
+
+
 def _pacman_calls(fake_runner):
     return [call[4:] for call in fake_runner.commands() if "--noconfirm" in call]
 
@@ -43,38 +48,39 @@ def _pacman_calls(fake_runner):
 @pytest.mark.parametrize(
     ("build", "flags"),
     [
-        (("x86_64", WITH_LANDLOCK, HELP_OF_PACMAN_7_1), ["--disable-sandbox"]),
-        (("aarch64", WITH_LANDLOCK, HELP_OF_PACMAN_7_1), []),
-        (("aarch64", "capability", HELP_OF_PACMAN_7_1), ["--disable-sandbox-filesystem"]),
-        (("aarch64", None, HELP_OF_PACMAN_7_1), ["--disable-sandbox-filesystem"]),
-        (("aarch64", "capability", HELP_OF_PACMAN_7), ["--disable-sandbox"]),
-        (("x86_64", WITH_LANDLOCK, ""), []),
-        (("aarch64", "capability", ""), []),
+        (("x86_64", WITH_LANDLOCK, BOTH_OPTIONS), ["--disable-sandbox"]),
+        (("aarch64", WITH_LANDLOCK, BOTH_OPTIONS), []),
+        (("aarch64", "capability", BOTH_OPTIONS), ["--disable-sandbox-filesystem"]),
+        (("aarch64", None, BOTH_OPTIONS), ["--disable-sandbox-filesystem"]),
+        (("aarch64", "capability", ONE_OPTION), ["--disable-sandbox"]),
+        (("x86_64", WITH_LANDLOCK, ()), []),
+        (("aarch64", "capability", ()), []),
     ],
     ids=[
         "emulated",
         "native",
         "Pi kernel without Landlock",
         "no list",
-        "Pi kernel and pacman 7.0",
+        "Pi kernel and pacman 7.0 or 7.1.0",
         "emulated pacman without a sandbox",
         "native pacman without a sandbox",
     ],
 )
 def test_pacman_keeps_its_sandbox_wherever_it_works(arch_root, fake_runner, host, build, flags):
-    machine, security_modules, help_text = build
+    machine, security_modules, options = build
     host(machine, security_modules)
-    fake_runner.outputs["pacman -Sh"] = help_text
+    _takes(fake_runner, options)
     install_packages("arch", arch_root, "tor")
     raspberry._update_system(ImagePlan(distribution="arch"), arch_root)
     assert _pacman_calls(fake_runner) == [
         ["pacman", "--noconfirm", *flags, "-Sy", "--needed", "tor"],
         ["pacman", "--noconfirm", *flags, "-Syyu"],
     ]
+    assert len({tuple(call[:4]) for call in fake_runner.commands() if "pacman" in call}) == 1
 
 
 def test_a_running_system_is_never_taken_for_an_emulated_image(fake_runner, host):
     host("armv6l", WITH_LANDLOCK)
-    fake_runner.outputs["pacman -Sh"] = HELP_OF_PACMAN_7_1
+    _takes(fake_runner, BOTH_OPTIONS)
     install_packages("arch", Path("/"), "tor")
     assert _pacman_calls(fake_runner) == [["pacman", "--noconfirm", "-Sy", "--needed", "tor"]]

@@ -31,6 +31,14 @@ def replace_in_file(search: str, replace: str, path: str | Path) -> None:
     path.write_text(new_text)
 
 
+def by_uuid(uuid: str, partition_path: str) -> str:
+    if not uuid:
+        raise LimError(
+            f"{partition_path} shows no UUID, so lim cannot name it in the fstab of the image."
+        )
+    return f"UUID={uuid}"
+
+
 def drop_fstab_mount(mount_point: str, path: str | Path) -> None:
     path = Path(path)
     if not path.exists():

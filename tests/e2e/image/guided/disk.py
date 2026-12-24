@@ -52,7 +52,7 @@ def assert_found_by_uuid(disk: Disk) -> None:
     mapper_name = f"linux-image-manager-{disk.luks_uuid}"
     assert disk.mount_sources() == {
         "/boot": f"UUID={disk.boot_uuid}",
-        "/": f"UUID={disk.luks_uuid}",
+        "/": f"/dev/mapper/{mapper_name}",
     }
     assert disk.mapping_sources() == {mapper_name: f"UUID={disk.luks_uuid}"}
     assert {

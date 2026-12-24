@@ -163,7 +163,7 @@ def _fix_boot_fstab(session: ImageSession) -> None:
     for line in fstab.read_text().splitlines():
         fields = line.split()
         if not line.lstrip().startswith("#") and fields[1:2] and fields[1].startswith("/boot"):
-            fields[0] = f"UUID={session.boot_partition_uuid}"
+            fields[0] = fsutil.by_uuid(session.boot_partition_uuid, session.boot_partition_path)
             lines.append("  ".join(fields))
         else:
             lines.append(line)

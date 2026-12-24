@@ -41,8 +41,10 @@ afar.
    "Landlock is not supported by the kernel", after the disk was erased. lim
    passes `--disable-sandbox` when the image runs emulated, and
    `--disable-sandbox-filesystem` when `/sys/kernel/security/lsm` does not list
-   Landlock, so a Pi keeps the user `alpm` and seccomp; pacman 7.0 knows only
-   the first option and gets that one. A pacman without the options gets none.
+   Landlock, so a Pi keeps the user `alpm` and seccomp; pacman 7.0 and 7.1.0
+   take only the first option and get that one. The help of 7.1.0 names both, so
+   lim tries an option instead of reading the help. A pacman without the options
+   gets none.
    lim says what it passes. The price under qemu: pacman downloads as root
    inside the image, as every pacman before version 7 did; it still checks the
    signature of every package. Rejected: only one half of the sandbox off under
@@ -135,8 +137,9 @@ flowchart TD
 
 ### Finished disk
 
-- [ ] `etc/fstab` names the boot partition and the root by their new UUIDs and
-  no `/dev/mmcblk0` device, so the same disk works in the SD slot and on USB.
+- [ ] `etc/fstab` names the boot partition by its new UUID, the root by its
+  mapper, which carries the new LUKS UUID, and no `/dev/mmcblk0` device, so the
+  same disk works in the SD slot and on USB.
 - [ ] `etc/crypttab` and the kernel command line, in `cmdline.txt` or in the
   compiled `boot.scr`, name the new LUKS UUID.
 - [ ] The initramfs holds `dropbear`, `tor`, the hooks `netconf`, `tor`,

@@ -203,10 +203,14 @@ class ImageSession:
                 ui.warning("Failed.")
 
 
-_CHROOT_PATH_WITH_SBIN = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+_PATH_WITH_SBIN = "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 
 
 CHROOT_SCRIPTS_PATH = config.CONFIGURATION_PATH / "chroot"
+
+
+def in_chroot(root_mount_path: Path | str, argv: list[str]) -> list[str]:
+    return ["chroot", str(root_mount_path), "/usr/bin/env", _PATH_WITH_SBIN, *argv]
 
 
 def chroot_run(
@@ -217,7 +221,7 @@ def chroot_run(
     error_msg: str | None = None,
 ) -> None:
     runner.run(
-        ["chroot", str(root_mount_path), "/usr/bin/env", f"PATH={_CHROOT_PATH_WITH_SBIN}", *argv],
+        in_chroot(root_mount_path, argv),
         input_text=input_text,
         sudo=True,
         error_msg=error_msg,
@@ -225,10 +229,7 @@ def chroot_run(
 
 
 def chroot_output(root_mount_path: Path | str, argv: list[str]) -> str:
-    return runner.output(
-        ["chroot", str(root_mount_path), "/usr/bin/env", f"PATH={_CHROOT_PATH_WITH_SBIN}", *argv],
-        sudo=True,
-    )
+    return runner.output(in_chroot(root_mount_path, argv), sudo=True)
 
 
 def chroot_script(

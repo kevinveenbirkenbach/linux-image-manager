@@ -10,8 +10,11 @@ from lim.core.errors import LimError
 MKINITCPIO_CONF_PATH = "etc/mkinitcpio.conf"
 MKINITCPIO_DROPIN_DIR = "etc/mkinitcpio.conf.d"
 MKINITCPIO_PRESET_DIR = "etc/mkinitcpio.d"
+_SPACE_OR_COMMENTS = r"(?:\s|#[^\n]*\n)*"
+_WORD = r"[^\s#)][^\s)]*"
 _ACTIVE_HOOKS = re.compile(
-    r"^[ \t]*HOOKS=\(((?:[^)#]|(?<=[\s(])#[^\n]*\n|(?<![\s(])#)*)\)", re.MULTILINE
+    rf"^[ \t]*HOOKS=\(({_SPACE_OR_COMMENTS}(?:{_WORD}\s{_SPACE_OR_COMMENTS})*(?:{_WORD})?)\)",
+    re.MULTILINE,
 )
 _CONTINUATION = re.compile(r"^([^#\n]*)\\\n", re.MULTILINE)
 _COMMENT = re.compile(r"(?<!\S)#[^\n]*")

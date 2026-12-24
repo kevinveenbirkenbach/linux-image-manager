@@ -99,7 +99,7 @@ def test_signed_arch_tarball_lands_on_a_luks_root_with_the_pi_configured(world, 
         assert (root / "etc/dropbear/root_key").read_text() == PUBLIC_KEY
         assert f"UUID={luks_uuid} none luks" in (root / "etc/crypttab").read_text()
         fstab = (root / "etc/fstab").read_text()
-        assert f"UUID={luks_uuid}" in fstab
+        assert f"/dev/mapper/linux-image-manager-{luks_uuid}  / " in fstab
         assert f"UUID={boot_uuid}" in fstab
         assert "encryptssh" in (root / "etc/mkinitcpio.conf").read_text()
         assert "mkinitcpio -vP" in (root / artifacts.TOOL_LOG).read_text()
