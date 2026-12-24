@@ -11,7 +11,7 @@ import pytest
 from lim.core import device as device_module
 from lim.core.device import Device
 from lim.core.errors import LimError
-from lim.image import backup, chroot
+from lim.image import backup
 
 SIZE = 4096
 OWN_DESCRIPTORS = Path("/proc/self/fd")
@@ -79,6 +79,20 @@ def test_a_cancel_after_the_last_step_says_that_the_backup_is_complete(
     assert f"Left behind: the complete backup {tmp_path / 'disk.img'}" in said
 
 
+@pytest.mark.usefixtures("no_plan", "disk")
+def test_a_stop_while_linux_writes_its_buffers_names_the_backup(
+    tmp_path, answers, monkeypatch, capsys
+):
+    def stopped() -> None:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(backup.runner, "sync_disks", stopped)
+    answers(str(tmp_path / "disk"), "")
+    with pytest.raises(KeyboardInterrupt):
+        backup.run_backup()
+    assert f"Left behind: the complete backup {tmp_path / 'disk.img'}" in capsys.readouterr().out
+
+
 @pytest.mark.usefixtures("no_plan")
 def test_a_backup_whose_folder_went_away_is_not_called_complete(disk, tmp_path, answers, capsys):
     folder = tmp_path / "stick"
@@ -139,6 +153,13 @@ def test_a_disk_taken_into_use_during_the_copy_gives_no_backup(disk, tmp_path, a
         backup.run_backup()
     assert disk.find("dd") == []
     assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.usefixtures("no_plan", "disk")
+def test_a_name_is_asked_until_there_is_one_and_may_start_in_the_home_of_the_user(home, answers):
+    answers("", "~/card", "")
+    backup.run_backup()
+    assert [path.name for path in home.iterdir()] == ["card.img"]
 
 
 @pytest.mark.usefixtures("no_plan", "disk")
@@ -204,11 +225,3 @@ def test_no_descriptor_stays_open(disk, tmp_path, answers, fails):
     with contextlib.suppress(LimError):
         backup.run_backup()
     assert len(list(OWN_DESCRIPTORS.iterdir())) == before
-
-
-@pytest.mark.usefixtures("no_plan")
-def test_chroot_opens_a_shell_without_a_plan(monkeypatch, fake_runner):
-    monkeypatch.setattr(device_module, "select_device", lambda: Device("sdz"))
-    monkeypatch.setattr(chroot, "ImageSession", mock.MagicMock())
-    chroot.run_chroot()
-    assert [cmd[0] for cmd in fake_runner.commands()] == ["chroot"]

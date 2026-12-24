@@ -123,7 +123,8 @@ def verify_signature(
     )
     status = runner.output(
         ["gpg", "--status-fd", "1", "--verify", str(signature_path), str(image_path)],
-        error_msg=f"Signature verification failed: gpg rejected the signature of {image_path}.",
+        error_msg=f"Signature verification failed: gpg rejected the signature of {image_path}. "
+        "Delete it and run lim again to download a fresh copy.",
     )
     problem = signature_problem(status, fingerprint, not_before)
     if problem is not None:
@@ -135,10 +136,10 @@ def _missing_trust_anchor(plan: ImagePlan) -> str | None:
     if plan.signing_key_fingerprint is not None:
         return None
     if plan.image_checksum is None:
-        return "the catalog pins neither a sha256/sha512 digest nor a signing key"
+        return "lim knows neither a sha256 or sha512 checksum nor a signing key for it"
     weak_algorithm = WEAK_ALGORITHM_BY_DIGEST_LENGTH.get(len(plan.image_checksum))
     if weak_algorithm is not None:
-        return f"the catalog pins only a {weak_algorithm} digest, which is too weak"
+        return f"lim knows only a {weak_algorithm} checksum for it, which is too weak"
     return None
 
 
@@ -147,7 +148,7 @@ def confirm_unverified(plan: ImagePlan) -> None:
     if reason is None:
         return
     ui.warning(f'Image "{plan.image_name}" cannot be verified: {reason}.')
-    if not ui.confirm("Continue WITHOUT verification? "):
+    if not ui.confirm("Continue WITHOUT verification?"):
         raise LimError("Aborted: the image cannot be verified.")
     plan.verification_waived = True
 
@@ -159,7 +160,7 @@ def verify_image(plan: ImagePlan) -> None:
             raise LimError(
                 f'Image "{plan.image_name}" has no trusted digest or signature. Aborting.'
             )
-        ui.warning("Image verification was waived by the operator.")
+        ui.warning("This image is used without verification, as you chose.")
         return
     if plan.image_checksum is not None:
         verify_checksum(plan.image_path, plan.image_checksum)

@@ -63,6 +63,7 @@ def say(monkeypatch):
     def answer(*replies: str) -> None:
         queue = list(replies)
         monkeypatch.setattr(ui, "ask", lambda _question: queue.pop(0))
+        monkeypatch.setattr(ui, "ask_secret", lambda _prompt: blockdev.THROWAWAY_LUKS_PHRASE)
 
     return answer
 

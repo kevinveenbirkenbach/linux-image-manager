@@ -178,7 +178,9 @@ def _save_built_record(tmp_path, monkeypatch, distribution):
     session = ImageSession(Device("sda"))
     session.root_mount_path = tmp_path / "root"
     session.root_partition_uuid = "uuid-a"
-    answers = wizard._Answers("op", None, tmp_path / "id.pub", "pi", "pi", "", replace_record=False)
+    answers = wizard._Answers(
+        "op", None, tmp_path / "id.pub", "pi", "pi", "", "", replace_record=False
+    )
     plan = ImagePlan(distribution=distribution)
     return wizard._save_unlock_record(plan, answers, session, "pi", "x")
 

@@ -1,7 +1,6 @@
 import pytest
 
 from tests.e2e.image import answers, blockdev, prerequisites
-from tests.e2e.image.stage import ARCH_RPI_VERSION, MANJARO_RELEASE
 
 pytestmark = [
     pytest.mark.e2e_root,
@@ -26,13 +25,14 @@ def public_key(tmp_path):
     return str(path)
 
 
+@prerequisites.cross_arch_ready()
 @pytest.mark.parametrize("tampered", [True, False], ids=["tampered-tarball", "foreign-signer"])
 def test_image_flow_refuses_an_unauthentic_tarball_before_touching_the_device(
-    world, target, foreign_signer, tampered
+    world, target, foreign_signer, public_key, tampered
 ):
     served = TARBALL + b"tampered\n" if tampered else TARBALL
     world.publish_arch(TARBALL, served, world.signer if tampered else foreign_signer)
-    steps = answers.image_choice(target, ["arch", ARCH_RPI_VERSION], encrypt=True)
+    steps = answers.arch_image(target, public_key)
     outcome = world.converse(["--type", "image"], steps, REFUSAL_TIMEOUT)
     _refused(outcome, "Signature verification failed")
     assert blockdev.is_untouched(target)
@@ -40,14 +40,14 @@ def test_image_flow_refuses_an_unauthentic_tarball_before_touching_the_device(
 
 def test_image_flow_refuses_a_disk_image_with_another_checksum(world, target):
     world.publish_disk(b"served disk image\n", b"pinned disk image\n")
-    steps = answers.image_choice(target, ["manjaro", "gnome", MANJARO_RELEASE], encrypt=False)
+    steps = answers.disk_image(target)
     _refused(world.converse(["--type", "image"], steps, REFUSAL_TIMEOUT), "Verification failed")
     assert blockdev.is_untouched(target)
 
 
 def test_image_flow_refuses_to_encrypt_an_image_it_cannot_boot(world, target):
     world.publish_disk(b"pinned disk image\n", b"pinned disk image\n")
-    steps = answers.distribution_choice(target, ["manjaro", "gnome", MANJARO_RELEASE], encrypt=True)
+    steps = answers.encrypted_disk_image(target)
     outcome = world.converse(["--type", "image"], steps, REFUSAL_TIMEOUT)
     _refused(outcome, "lim --type image cannot encrypt manjaro")
     assert world.downloaded() == []

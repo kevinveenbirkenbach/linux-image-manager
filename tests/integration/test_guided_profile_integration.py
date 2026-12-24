@@ -2,15 +2,19 @@ import pytest
 
 from lim import cli
 from lim.core import device, profiles, system, write_plan
+from lim.image import crossarch
 
 TARGET = "sdz"
 SYSTEM_DISK = "nvme0n1"
+pytestmark = pytest.mark.usefixtures("home")
 
 
 @pytest.fixture
 def device_tree(fake_runner, monkeypatch):
+    monkeypatch.setenv("SUDO_USER", system.real_user())
     monkeypatch.setattr(system, "ensure_root", lambda: None)
     monkeypatch.setattr(device, "is_block_device", lambda _path: True)
+    monkeypatch.setattr(crossarch, "ensure_ready", lambda _architecture: None)
     fake_runner.outputs = {
         "-dno MODEL": "FAKE-USB-STICK",
         "-dno SIZE": "29.8G",
@@ -57,7 +61,8 @@ def test_guided_profile_prints_the_plan_and_aborts_on_a_wrong_typed_name(
     assert "FAKE-USB-STICK" in output
     assert "29.8G" in output
     assert f"{TARGET}1 512M vfat BOOT" in output
-    assert f"Typed name did not match {TARGET}" in output
+    assert f"typed name is not {TARGET}" in output
+    assert "No disk was changed" in output
     assert not fake_runner.find("fdisk")
     assert not fake_runner.find("cryptsetup")
     assert not fake_runner.find("dd", "of=")

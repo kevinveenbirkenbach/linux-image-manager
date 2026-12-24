@@ -1,4 +1,6 @@
+import errno
 import os
+from pathlib import Path
 
 import pytest
 
@@ -78,3 +80,15 @@ def test_drop_fstab_mount_is_noop_when_absent(tmp_path):
     fsutil.drop_fstab_mount("/", target)
     assert target.read_text() == "PARTUUID=aa-01  /boot  vfat  defaults  0  2\n"
     fsutil.drop_fstab_mount("/", tmp_path / "missing")
+
+
+def test_only_a_folder_that_answers_counts_as_not_mounted(tmp_path, monkeypatch):
+    assert not fsutil.may_be_mounted(tmp_path)
+    assert not fsutil.may_be_mounted(tmp_path / "missing")
+    assert fsutil.may_be_mounted(Path("/proc"))
+
+    def broken(_path):
+        raise OSError(errno.EIO, "Input/output error")
+
+    monkeypatch.setattr(Path, "lstat", broken)
+    assert fsutil.may_be_mounted(tmp_path)

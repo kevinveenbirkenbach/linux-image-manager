@@ -219,7 +219,7 @@ def sha256(path: Path) -> str:
 
 
 def select(target: Drive) -> Step:
-    return Step("name of the device: /dev/", target.device.name)
+    return Step("its device name", target.device.name)
 
 
 def confirm(target: Drive) -> Step:
@@ -228,3 +228,8 @@ def confirm(target: Drive) -> Step:
 
 def passphrase_after(marker: str) -> Step:
     return Step(marker, THROWAWAY_LUKS_PHRASE)
+
+
+def new_passphrase() -> list[Step]:
+    questions = ("New passphrase of the disk", "Repeat the passphrase of the disk")
+    return [passphrase_after(question) for question in questions]

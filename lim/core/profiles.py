@@ -40,10 +40,12 @@ def names() -> list[str]:
 
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument(
+    guided = parser.add_argument_group("guided options (--type guided)")
+    guided.add_argument(
         "--profile",
         choices=names(),
-        help="Hardware profile whose image choices guided pre-selects (see --type profiles).",
+        help="Take the image choices from this hardware profile; its command must be guided "
+        "(see --type profiles).",
     )
 
 

@@ -1,12 +1,12 @@
 import pwd
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from lim.core import device as device_module
 from lim.core import fsutil, profiles, ui, write_plan
 from lim.core.errors import LimError
 from lim.image import crossarch
-from lim.image.acquire import cache, choosers, transfer, verify
+from lim.image.acquire import cache, choosers, questions, tools, transfer, verify
 from lim.image.initramfs import can_encrypt, get_backend
 from lim.image.plan import ImagePlan
 from lim.image.security import hostkeys, unlock
@@ -15,6 +15,7 @@ from lim.image.security.tang.options import NO_TANG
 from lim.image.session import ImageSession, chroot_run, chroot_script
 from lim.packages import install_packages, populate_pacman_keys
 
+PUBLIC_KEY_PROMPT = "Path to your SSH public key, such as ~/.ssh/id_ed25519.pub:"
 SUDOERS_DROP_IN = "/etc/sudoers.d/lim-login-user"
 
 
@@ -25,51 +26,32 @@ class _Answers:
     pubkey: Path
     hostname: str
     login_user: str
-    login_password: str
+    login_password: str = field(repr=False)
+    luks_passphrase: str = field(repr=False)
     replace_record: bool
 
 
 def _intro() -> None:
-    ui.info("Guided encrypted Linux image setup with Tor remote unlock.")
-    ui.info("The TARGET must be an attached block device:")
-    ui.info("  - internal SSD: boot the Pi from USB, then target /dev/sda or /dev/nvme0n1")
-    ui.info("  - golden image: target a spare USB stick, clone it onto the SSD afterwards")
-    ui.warning("The target device will be COMPLETELY ERASED.")
+    ui.info(
+        "lim asks its questions first. Then it writes the image, encrypts it and sets up the "
+        "unlocking over Tor without asking again. Have these two ready:"
+    )
+    ui.say("  - the SD card, USB stick or SSD of the Raspberry Pi, plugged into this machine")
+    ui.say("    (for a built-in SSD: start the Pi from USB and run lim on it)")
+    ui.say("  - your SSH public key; ssh-keygen -t ed25519 makes one if you have none")
+    ui.warning("The disk you choose is erased completely. lim shows it to you before.")
 
 
 def _select_target() -> device_module.PluggedDisk:
-    return write_plan.confirm_plan(device_module.select_device(), write_plan.ERASES_DEVICE)
-
-
-def _ask_pubkey() -> Path:
-    answer = ui.ask("Path to the SSH PUBLIC key (unlocks AND logs in):").strip()
-    if not answer:
-        raise LimError("No SSH public key path given.")
-    pubkey = Path(answer).expanduser()
-    if not pubkey.is_file():
-        raise LimError(f"SSH public key {pubkey} not found.")
-    return pubkey
-
-
-def _ask_login_password(user: str) -> str:
-    password = ui.ask_secret(f"Password for {user} (used for sudo; SSH login stays key-only):")
-    if not password:
-        raise LimError(
-            "A login password is required: sudo needs it, and it replaces the image's "
-            "stock password."
-        )
-    if ui.ask_secret(f"Repeat the password for {user}:") != password:
-        raise LimError("Passwords didn't match.")
-    return password
+    return write_plan.confirm_plan(device_module.select_whole_disk(), write_plan.ERASES_DEVICE)
 
 
 def _ask_hostname(host_user: str, *, auto_confirm: bool) -> tuple[str, bool]:
     records = unlock.records_dir(Path(pwd.getpwnam(host_user).pw_dir))
     while True:
-        hostname = ui.ask("Hostname for the system:").strip()
-        if not hostname:
-            ui.warning("A hostname is required: its unlock record is checked before the write.")
-            continue
+        hostname = questions.ask_hostname(
+            "Hostname for the system, its name in your network:", required=True
+        )
         saved = unlock.saved_as(records, unlock.record_name(hostname))
         if saved is None:
             return hostname, False
@@ -81,7 +63,7 @@ def _ask_hostname(host_user: str, *, auto_confirm: bool) -> tuple[str, bool]:
             )
             if auto_confirm:
                 raise LimError(twin)
-            ui.warning(twin)
+            ui.ask_again(twin)
             continue
         existing = records / f"{saved}.json"
         if auto_confirm:
@@ -92,10 +74,11 @@ def _ask_hostname(host_user: str, *, auto_confirm: bool) -> tuple[str, bool]:
             )
         ui.warning(f"An unlock record for {hostname!r} already exists at {existing}.")
         if ui.confirm(
-            "Re-flash that device and replace its record and pinned host key after the write? "
-            "Answer N to choose another hostname."
+            "Is this the same device? With y, lim replaces its record and pinned host key; with n, "
+            "you choose another hostname."
         ):
             return hostname, True
+        ui.ask_again("Choose another hostname.")
 
 
 def _collect(
@@ -111,22 +94,22 @@ def _collect(
     verify.confirm_unverified(plan)
     if not can_encrypt(plan):
         raise LimError(
-            f"The guided wizard cannot set up an encrypted boot for {plan.distribution}."
+            f"guided writes only encrypted systems, and lim cannot encrypt {plan.distribution}. "
+            "Start again and choose another one, such as raspios."
         )
     plan.root_filesystem = (
         plan.root_filesystem or "ext4"  # nocheck: clean.default-value -- wizard formats ext4
     )
-    device = _select_target()
-    host_user = cache.prepare_image_folder(plan)
-    hostname, replace_record = _ask_hostname(host_user, auto_confirm=auto_confirm)
-    login_user = (
-        ui.ask("Login username to create on the system (default pi):").strip()
-        or "pi"  # nocheck: clean.default-value -- prompt advertises pi
-    )
-    login_password = _ask_login_password(login_user)
-    pubkey = _ask_pubkey()
     crossarch.ensure_ready(plan.architecture)
-    ui.success("All questions answered: the build now runs unattended.")
+    host_user = cache.prepare_image_folder(plan)
+    tools.require_for_the_new_system(plan)
+    device = _select_target()
+    hostname, replace_record = _ask_hostname(host_user, auto_confirm=auto_confirm)
+    login_user = questions.ask_login_user()
+    login_password = questions.ask_login_password()
+    pubkey = questions.ask_public_key(PUBLIC_KEY_PROMPT, required=True)
+    luks_passphrase = questions.ask_luks_passphrase()
+    ui.last_question()
     return _Answers(
         host_user,
         device,
@@ -134,6 +117,7 @@ def _collect(
         hostname,
         login_user,
         login_password,
+        luks_passphrase,
         replace_record=replace_record,
     )
 
@@ -154,7 +138,7 @@ def _apply_system_config(session: ImageSession, hostname: str) -> str:
 
 
 def _configure_login_user(session: ImageSession, user: str, password: str, pubkey: Path) -> None:
-    ui.info(f"Configuring login user {user}...")
+    ui.info(f"Creating the login user {user}...")
     root = session.root_mount_path
     chroot_script(root, "login-user.sh", user, pubkey.read_text().strip(), SUDOERS_DROP_IN)
     chroot_run(
@@ -192,28 +176,34 @@ def _system_keys(root: Path) -> list[str]:
         return []
 
 
-def _print_summary(answers: _Answers, hostname: str, onion: str | None, *, recorded: bool) -> None:
+def _print_summary(
+    answers: _Answers, hostname: str, onion: str | None, command: str, *, recorded: bool
+) -> None:
     ui.success("Encrypted Linux image is ready.")
-    ui.info(f"Target device : {answers.device.path}  (hostname: {hostname})")
+    ui.info(write_plan.HOW_IT_STARTS)
+    ui.info(f"Disk          : {answers.device.path}  (hostname: {hostname})")
     if onion:
         ui.info(f"Onion address : {onion}")
     if recorded:
         alias = hostkeys.host_key_alias(unlock.record_name(hostname))
-        ui.info(f"Unlock later  : lim --type remote-unlock   (or: torsocks ssh {alias})")
-    ui.info(f"After unlock, log in: ssh {answers.login_user}@<the box>")
-    ui.info("Golden image? Clone this device onto the SSD, then grow it:")
-    ui.info("  parted <ssd> resizepart 2 100% && cryptsetup resize <mapper> && resize2fs <mapper>")
+        way = f"torsocks ssh -t {alias} {command}" if command else f"torsocks ssh {alias}"
+        ui.info(f"Unlock later  : lim --type remote-unlock   (or: {way})")
+    ui.info(f"Then log in   : ssh {answers.login_user}@<address of the Raspberry Pi>")
+    ui.info("To use a bigger disk instead, clone this one onto it and grow the copy:")
+    ui.say("  parted <disk> resizepart 2 100%")
+    ui.say("  cryptsetup resize <mapper> && resize2fs <mapper>")
 
 
 def _execute(plan: ImagePlan, answers: _Answers) -> None:
-    transfer.download_image(plan, force_prompt=False)
+    transfer.download_image(plan, again=False)
     verify.verify_image(plan)
     session = ImageSession(answers.device)
+    session.luks_passphrase = answers.luks_passphrase
     authorized_keys = None
     try:
         session.make_working_folder()
         session.make_mount_folders()
-        transfer.transfer_image(plan, session, interactive=False)
+        transfer.transfer_image(plan, session)
         authorized_keys = _build_authorized_keys(session, answers.pubkey)
         hostname = _apply_system_config(session, answers.hostname)
         session.mount_chroot_binds()
@@ -223,11 +213,12 @@ def _execute(plan: ImagePlan, answers: _Answers) -> None:
         install_packages(plan.distribution, session.root_mount_path, "sudo")
         _configure_login_user(session, answers.login_user, answers.login_password, answers.pubkey)
         recorded = _save_unlock_record(plan, answers, session, hostname, onion)
-        _print_summary(answers, hostname, onion, recorded=recorded)
     finally:
         if authorized_keys is not None:
             authorized_keys.unlink(missing_ok=True)
         session.destructor()
+    command = get_backend(plan.distribution).unlock_command()
+    _print_summary(answers, hostname, onion, command, recorded=recorded)
 
 
 def guided_profile(name: str) -> profiles.Profile:
@@ -240,11 +231,10 @@ def guided_profile(name: str) -> profiles.Profile:
 
 
 def run_guided(profile_name: str | None, *, auto_confirm: bool) -> None:
-    ui.header()
     plan = ImagePlan(encrypt_system=True, tor_unlock=True)
     source = None if profile_name is None else guided_profile(profile_name).source
     answers = _collect(plan, source, auto_confirm=auto_confirm)
     if answers is None:
-        ui.info("Aborted.")
+        ui.info("Stopped. Nothing was written to a disk.")
         return
     _execute(plan, answers)

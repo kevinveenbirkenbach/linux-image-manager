@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 
 from tests.e2e.storage import blockdev
-from tests.e2e.storage.blockdev import confirm, passphrase_after, select
+from tests.e2e.storage.blockdev import confirm, new_passphrase, passphrase_after, select
 
 pytestmark = blockdev.ROOT_STORAGE
 
@@ -23,7 +23,7 @@ def _member_count(mount_path: Path) -> int:
 
 
 def _assert_refused_while_in_use(lim, target: blockdev.Drive) -> None:
-    refusal = f"{target.device.path} is (not free|allready mounted)"
+    refusal = f"{target.device.path} is (not free|already mounted)"
     with pytest.raises(AssertionError, match=refusal):
         lim("single", [select(target)])
 
@@ -39,10 +39,7 @@ def test_raid1_mirrors_data_over_two_encrypted_drives(drives, lim, tmp_path):
             select(second),
             confirm(first),
             confirm(second),
-            passphrase_after(f"Running: cryptsetup luksFormat {first.device.path}\n"),
-            passphrase_after(f"Running: cryptsetup luksFormat {second.device.path}\n"),
-            passphrase_after(f"Running: cryptsetup luksOpen {first.device.path} "),
-            passphrase_after(f"Running: cryptsetup luksOpen {second.device.path} "),
+            *new_passphrase(),
         ],
     )
     for target in (first, second):

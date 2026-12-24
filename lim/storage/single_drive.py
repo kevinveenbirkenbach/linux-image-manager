@@ -4,7 +4,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from lim.core import device as device_module
-from lim.core import luks, runner, ui, write_plan
+from lim.core import luks, runner, system, ui, write_plan
 from lim.core.device import Device
 from lim.core.errors import LimError
 from lim.storage import boot, encrypt, filesystem, tables
@@ -20,6 +20,7 @@ from lim.storage.common import (
     mount_volume,
     open_mapping,
     open_name,
+    open_new_mapping,
     refuse_encrypted,
     restrict_volume_root,
     select_storage_target,
@@ -27,53 +28,58 @@ from lim.storage.common import (
 from lim.storage.lock import one_at_a_time
 from lim.storage.undo import undone_on_failure
 
+BEFORE_UNPLUGGING = 'Before you unplug it, run "lim --type umount".'
 CREATE_GPT_TABLE_INPUT = "g\nw\n"
 CREATE_PARTITION_INPUT = "n\n\n\n\np\nw\n"
 
 
 @one_at_a_time()
 def setup() -> None:
-    print("Setups disk encryption")
-    device = device_module.select_device()
+    system.require_tools("cryptsetup", "fdisk", "mkfs.btrfs")
+    device = device_module.select_whole_disk()
     refuse_encrypted(device)
     disk = write_plan.confirm_plan(device, write_plan.ERASES_DEVICE)
     partition_path = disk.partition(1)
+    zeros = device_module.ask_zeros(disk)
+    passphrase = luks.ask_new_passphrase("you need it whenever you open the disk")
+    ui.last_question()
 
     with undone_on_failure() as undo:
         encrypt.watch_content(disk, undo)
-        device_module.overwrite_device(disk)
+        device_module.overwrite_device(disk, zeros)
+        device_module.start_writing(disk, device_module.ERASED)
 
-        ui.info("Creating new GPT partition table...")
+        ui.info("Creating a new partition table; fdisk prints questions, and lim answers them...")
         runner.run(
             ["fdisk", "--wipe", "always", disk.path], input_text=CREATE_GPT_TABLE_INPUT, sudo=True
         )
-        ui.info("Creating partition table...")
+        ui.info("Creating the partition...")
         runner.run(
             ["fdisk", "--wipe", "always", disk.path], input_text=CREATE_PARTITION_INPUT, sudo=True
         )
 
-        ui.info(f"Encrypt {disk.path}...")
-        encrypt.encrypt(disk, partition_path, ["-v", "-y"], undo)
+        encrypt.encrypt(disk, partition_path, passphrase, undo)
         target = identify(device, partition_path)
-        open_mapping(target, undo, None)
+        open_new_mapping(target, undo, passphrase)
 
-        ui.info("Create btrfs file system...")
+        ui.info("Creating the Btrfs file system...")
         runner.run(["mkfs.btrfs", target.mapper_path], sudo=True)
         restrict_volume_root(target.mapper_path, undo)
         encrypt.mount_new_volume([target.mapper_name], target.mount_path, undo)
 
-    ui.success("Encryption successfull :)")
+    ui.success(f"{disk.path} is encrypted and mounted on {target.mount_path}.")
+    ui.info(BEFORE_UNPLUGGING)
 
 
 def _missing_disk(
-    volume: filesystem.Filesystem, mapper_path: str, mount_path: str, options: list[str]
+    path: str, volume: filesystem.Filesystem, mapper_path: str, mount_path: str, options: list[str]
 ) -> LimError:
     degraded = ",".join(["degraded", *options])
     command = shlex.join(["mount", "-o", degraded, mapper_path, mount_path])
     return LimError(
-        f"{len(volume.paths)} of {volume.total} disks of this RAID1 are open, so it is not "
-        'mounted. If the other disk is plugged in, run "lim --type mount" for it too; if it is '
-        f'lost, run "{command}".'
+        f"{path} is unlocked and stays open. {len(volume.paths)} of {volume.total} disks of this "
+        'RAID1 are open, so it is not mounted yet. Now run "lim --type mount" for the other disk '
+        f'too. Only if that disk is lost, run "{command}" instead.'
     )
 
 
@@ -114,7 +120,7 @@ def _name_the_old_folder(device: Device, mount_path: str) -> None:
 
 @one_at_a_time()
 def mount() -> None:
-    print("Mounts encrypted storages")
+    system.require_tools("cryptsetup")
     target = select_storage_target()
 
     with undone_on_failure() as undo:
@@ -131,14 +137,15 @@ def mount() -> None:
             make_mount_folder(mount_path, undo)
 
     if not volume.complete:
-        raise _missing_disk(volume, mapper_path, mount_path, options)
+        raise _missing_disk(target.device.path, volume, mapper_path, mount_path, options)
     _name_the_old_folder(target.device, mount_path)
-    ui.success(f"Mounting on {mount_path} successfull :)")
+    ui.success(f"{target.device.path} is mounted on {mount_path}.")
+    ui.info(BEFORE_UNPLUGGING)
 
 
 @one_at_a_time()
 def umount() -> None:
-    print("Unmount encrypted storages")
+    system.require_tools("cryptsetup")
     target = select_storage_target()
     name = open_name(target.luks_path)
     if name is None:
@@ -148,18 +155,19 @@ def umount() -> None:
     chosen = f"{MAPPER_FOLDER}{name}"
     volume = filesystem.inspect(chosen)
     for mount_point in reversed(volume.mount_points):
-        ui.info(f"Unmount {mount_point}...")
+        ui.info(f"Unmounting {mount_point}...")
         runner.run(["umount", mount_point], sudo=True)
     chosen_last = sorted(volume.paths, key=chosen.__eq__)
     for path in chosen_last:
         close_mapping(path.removeprefix(MAPPER_FOLDER))
 
-    ui.success("Successfull :)")
+    if len(volume.paths) > 1:
+        ui.success("Both disks are unmounted and locked. You can unplug them now.")
+    else:
+        ui.success("The disk is unmounted and locked. You can unplug it now.")
 
 
 @one_at_a_time()
 def mount_on_boot() -> None:
-    print("Automount encrypted storages")
-    boot.register([select_storage_target()])
-
-    ui.success("Installation finished. Please restart :)")
+    system.require_tools("cryptsetup")
+    boot.register([select_storage_target()], "the disk")

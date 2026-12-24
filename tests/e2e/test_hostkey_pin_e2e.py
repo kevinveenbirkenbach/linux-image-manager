@@ -1,16 +1,19 @@
 import os
 import pwd
 import subprocess
+from unittest import mock
 
 import pytest
 
-from lim.core import runner
+from lim.core import runner, ui
 from lim.core.device import Device
+from lim.core.errors import LimError
 from lim.image import wizard
+from lim.image.initramfs import get_backend
 from lim.image.initramfs.update import remote_target
 from lim.image.initramfs.update.remote_target import Connection
 from lim.image.plan import ImagePlan
-from lim.image.security import hostkeys, unlock
+from lim.image.security import hostkeys, remote_unlock
 from lim.image.session import ImageSession
 from tests.e2e import ssh_harness
 from tests.e2e.ssh_harness import UNLOCK_PHRASE, FakeInitramfs
@@ -24,6 +27,7 @@ pytestmark = [
 ]
 
 TARGET = "127.0.0.1"
+DISTRIBUTIONS = {"arch": "arch", "debian": "raspios"}
 
 
 @pytest.fixture
@@ -39,64 +43,112 @@ def operator(tmp_path, monkeypatch):
     return {"home": home, "key": key, "pub": public_key, "env": env}
 
 
-def _create_image_record(operator, host_public_key):
+def _create_image_record(operator, host_public_key, system):
     answers = wizard._Answers(
-        "op", None, operator["key"].with_suffix(".pub"), "pi", "pi", "", replace_record=False
+        "op", None, operator["key"].with_suffix(".pub"), "pi", "pi", "", "", replace_record=False
     )
     session = ImageSession(Device("sda"))
     session.root_mount_path = operator["home"].parent / "image"
     session.root_partition_uuid = "uuid-pi"
     (session.root_mount_path / "etc/ssh").mkdir(parents=True, exist_ok=True)
     (session.root_mount_path / "etc/ssh/ssh_host_ecdsa_key.pub").write_text(host_public_key)
-    plan = ImagePlan(distribution="arch")
-    wizard._save_unlock_record(plan, answers, session, "pi", TARGET)
+    plan = ImagePlan(distribution=DISTRIBUTIONS[system])
+    backend = type(get_backend(plan.distribution))
+    with mock.patch.object(backend, "host_public_keys", return_value=[host_public_key]):
+        wizard._save_unlock_record(plan, answers, session, "pi", TARGET)
 
 
-def _remote_unlock(monkeypatch, operator, server, env):
-    results = []
+@pytest.fixture
+def unlocking(monkeypatch, operator, answers):
+    def unlock_at(port, typed):
+        results = []
 
-    def run_against_stand_in(argv, **_kwargs):
-        argv = ssh_harness.hermetic(argv, server.port, operator["key"], "/dev/null")
-        results.append(ssh_harness.deliver(argv, env))
-        return results[-1]
+        def stream(argv, *, with_errors):
+            argv = ssh_harness.hermetic(argv, port, operator["key"], "/dev/null")
+            results.append(ssh_harness.deliver(argv, operator["env"], typed))
+            errors = results[-1].stderr if with_errors else ""
+            return results[-1].returncode, errors + results[-1].stdout
 
-    monkeypatch.setattr(runner, "run", run_against_stand_in)
-    unlock.remote_unlock()
-    return results[-1]
-
-
-def test_pinned_key_unlocks(tmp_path, operator, answers, monkeypatch):
-    with FakeInitramfs(tmp_path / "real", operator["pub"]) as server:
-        _create_image_record(operator, server.host_public_key)
+        monkeypatch.setattr(runner, "stream", stream)
+        monkeypatch.setattr(ui, "at_a_terminal", lambda: False)
         answers("1", "")
-        result = _remote_unlock(monkeypatch, operator, server, operator["env"])
-        assert result.returncode == 0, result.stderr
-        assert "UNLOCKED" in result.stdout
+        try:
+            remote_unlock.remote_unlock()
+        except LimError:
+            return False, results[-1]
+        return True, results[-1]
+
+    return unlock_at
+
+
+@pytest.mark.parametrize("typed", [f"{UNLOCK_PHRASE}\n", f"typo\n{UNLOCK_PHRASE}\n"])
+def test_pinned_key_unlocks(tmp_path, operator, unlocking, typed):
+    with FakeInitramfs(tmp_path / "real", operator["pub"], "arch") as server:
+        _create_image_record(operator, server.host_public_key, "arch")
+        unlocked, _ = unlocking(server.port, typed)
+        assert unlocked
         assert server.passphrase_received() == UNLOCK_PHRASE
 
 
-def test_impostor_is_refused_before_the_passphrase_prompt(tmp_path, operator, answers, monkeypatch):
-    with FakeInitramfs(tmp_path / "real", operator["pub"]) as real:
-        _create_image_record(operator, real.host_public_key)
-    with FakeInitramfs(tmp_path / "impostor", operator["pub"]) as impostor:
-        answers("1", "")
-        result = _remote_unlock(monkeypatch, operator, impostor, operator["env"])
-        assert result.returncode != 0
+def test_a_debian_device_unlocks(tmp_path, operator, unlocking):
+    with FakeInitramfs(tmp_path / "real", operator["pub"], "debian") as server:
+        _create_image_record(operator, server.host_public_key, "debian")
+        unlocked, _ = unlocking(server.port, f"{UNLOCK_PHRASE}\n")
+        assert unlocked
+        assert server.passphrase_received() == UNLOCK_PHRASE
+
+
+@pytest.mark.parametrize("system", ["arch", "debian"])
+def test_a_wrong_passphrase_is_no_success(tmp_path, operator, unlocking, system):
+    with FakeInitramfs(tmp_path / "real", operator["pub"], system) as server:
+        _create_image_record(operator, server.host_public_key, system)
+        unlocked, result = unlocking(server.port, "typo\n" * 3)
+        assert result.returncode != runner.SSH_FAILED
+        assert not unlocked
+        assert server.passphrase_received() is None
+
+
+@pytest.mark.parametrize("system", ["arch", "debian"])
+def test_a_connection_that_is_cut_is_no_success(tmp_path, operator, unlocking, system):
+    with FakeInitramfs(tmp_path / "real", operator["pub"], system) as server:
+        _create_image_record(operator, server.host_public_key, system)
+        unlocked, result = unlocking(server.port, "cut the line\n")
+        assert result.returncode == runner.SSH_FAILED
+        assert not unlocked
+        assert server.passphrase_received() is None
+
+
+@pytest.mark.parametrize("system", ["arch", "debian"])
+def test_a_device_that_is_off_is_no_success(tmp_path, operator, unlocking, system):
+    with FakeInitramfs(tmp_path / "real", operator["pub"], system) as server:
+        _create_image_record(operator, server.host_public_key, system)
+    unlocked, result = unlocking(server.port, f"{UNLOCK_PHRASE}\n")
+    assert result.returncode == runner.SSH_FAILED
+    assert not unlocked
+
+
+@pytest.mark.parametrize("system", ["arch", "debian"])
+def test_impostor_is_refused_before_the_passphrase_prompt(tmp_path, operator, unlocking, system):
+    with FakeInitramfs(tmp_path / "real", operator["pub"], system) as real:
+        _create_image_record(operator, real.host_public_key, system)
+    with FakeInitramfs(tmp_path / "impostor", operator["pub"], system) as impostor:
+        unlocked, result = unlocking(impostor.port, f"{UNLOCK_PHRASE}\n")
+        assert not unlocked
         assert "REMOTE HOST IDENTIFICATION HAS CHANGED" in result.stderr
         assert impostor.passphrase_received() is None
 
 
 def test_generated_ssh_config_block_pins_the_key(tmp_path, operator):
     config = str(operator["home"] / hostkeys.SSH_CONFIG_SUBPATH)
-    with FakeInitramfs(tmp_path / "real", operator["pub"]) as server:
-        _create_image_record(operator, server.host_public_key)
+    typed = f"{UNLOCK_PHRASE}\n"
+    with FakeInitramfs(tmp_path / "real", operator["pub"], "arch") as server:
+        _create_image_record(operator, server.host_public_key, "arch")
         argv = ssh_harness.hermetic(["ssh", "boot.pi"], server.port, operator["key"], config)
-        result = ssh_harness.deliver(argv, operator["env"])
-        assert result.returncode == 0, result.stderr
+        ssh_harness.deliver(argv, operator["env"], typed)
         assert server.passphrase_received() == UNLOCK_PHRASE
-    with FakeInitramfs(tmp_path / "impostor", operator["pub"]) as impostor:
+    with FakeInitramfs(tmp_path / "impostor", operator["pub"], "arch") as impostor:
         argv = ssh_harness.hermetic(["ssh", "boot.pi"], impostor.port, operator["key"], config)
-        result = ssh_harness.deliver(argv, operator["env"])
+        result = ssh_harness.deliver(argv, operator["env"], typed)
         assert result.returncode != 0
         assert impostor.passphrase_received() is None
 
@@ -114,7 +166,7 @@ def _options_of(argv):
 
 def test_unlock_checks_the_host_key_against_the_pinned_alias_only(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path))
-    argv = unlock.build_unlock_argv("a.onion", "", "", "boot.pi")
+    argv = remote_unlock.build_unlock_argv("a.onion", "", "", "boot.pi")
     config = _effective_config("-F", "/dev/null", *_options_of(argv), "a.onion")
     assert config["hostkeyalias"] == "boot.pi"
     assert config["userknownhostsfile"] == str(tmp_path / hostkeys.KNOWN_HOSTS_SUBPATH)

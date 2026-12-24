@@ -6,7 +6,7 @@ import pytest
 from lim.core import luks
 from lim.core.errors import LimError
 from lim.storage import raid1, single_drive, tables
-from tests.unit.storage.conftest import FIRST_UUID, SECOND_UUID, SINGLE_UUID
+from tests.unit.storage.conftest import FIRST_UUID, SECOND_UUID, SINGLE_UUID, btrfs_says
 from tests.unit.storage.test_setup import RAID1_REPORT
 
 SINGLE = f"encrypteddrive-{SINGLE_UUID}"
@@ -16,7 +16,7 @@ SINGLE = f"encrypteddrive-{SINGLE_UUID}"
 def two_disks(fake_runner, block_devices):
     fake_runner.success_by_fragment["isLuks /dev/sdb"] = True
     fake_runner.success_by_fragment["isLuks /dev/sdc"] = True
-    fake_runner.outputs["filesystem show"] = RAID1_REPORT
+    btrfs_says(fake_runner, RAID1_REPORT)
     luks.LUKS_KEY_DIRECTORY.mkdir()
 
 
@@ -221,6 +221,30 @@ def test_a_command_that_dies_leaves_no_key_file(answers, fake_runner):
     fake_runner.failures.add("luksAddKey")
     fake_runner.returncodes["luksRemoveKey"] = luks.WRONG_KEY
     answers("sdb")
-    with pytest.raises(LimError, match="luksAddKey"):
+    with pytest.raises(LimError, match="/dev/sdb1"):
         single_drive.mount_on_boot()
     assert list(luks.LUKS_KEY_DIRECTORY.iterdir()) == []
+
+
+MAPPED = f"/dev/mapper/{SINGLE} /data ext4 {{}} 0 2\n"
+SHUT, BY_UUID = "luks,noauto", "UUID=fs-uuid /data ext4 {} 0 2\n"
+MOUNTS_BY_ITSELF = {
+    ("luks", BY_UUID.format("defaults")): True,
+    ("luks", BY_UUID.format("noauto")): False,
+    ("luks", BY_UUID.format("noauto,x-systemd.automount")): True,
+    ("luks", MAPPED.format("noauto") + BY_UUID.format("defaults")): True,
+    (SHUT, ""): True,
+    (SHUT, BY_UUID.format("defaults")): False,
+}
+
+
+@pytest.mark.usefixtures("one_disk")
+@pytest.mark.parametrize(("tables", "mounts"), MOUNTS_BY_ITSELF.items())
+def test_lim_says_what_systemd_does_with_noauto(fake_runner, answers, capsys, tables, mounts):
+    fake_runner.success_by_fragment["--test-passphrase"] = True
+    (key := luks.LUKS_KEY_DIRECTORY / f"{SINGLE}.keyfile").touch()
+    luks.CRYPTTAB_PATH.write_text(f"{SINGLE} UUID={SINGLE_UUID} {key} {tables[0]}\n")
+    luks.FSTAB_PATH.write_text(tables[1])
+    answers("sdb")
+    single_drive.mount_on_boot()
+    assert ("not mount" in capsys.readouterr().out.splitlines()[-1]) is not mounts

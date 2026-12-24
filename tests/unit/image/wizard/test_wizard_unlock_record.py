@@ -34,14 +34,14 @@ def guided(tmp_path, answers, monkeypatch):
     monkeypatch.setattr("builtins.input", lambda *_args: "")
     monkeypatch.setattr(cli.system, "ensure_root", lambda: None)
     stub_image_steps(monkeypatch, lambda plan: setattr(plan, "distribution", "raspios"), entry)
-    monkeypatch.setattr(wizard.crossarch, "ensure_ready", lambda _architecture: None)
     monkeypatch.setattr(wizard, "get_backend", lambda _distribution: _StubBackend())
     monkeypatch.setattr(
         wizard, "_execute", lambda plan, collected: executed.append((plan, collected))
     )
 
     def run(flags, hostname_replies):
-        answers("y", *hostname_replies, "pi", "secret", "secret", str(pubkey))
+        phrases = ("secret", "secret", str(pubkey), "horse", "horse")
+        answers("y", *hostname_replies, "pi", *phrases)
         cli.main(["--type", "guided", *flags])
 
     return SimpleNamespace(record=record, executed=executed, run=run)

@@ -4,6 +4,25 @@ from pathlib import Path
 DEFAULT_BOOT_SIZE = "+500M"
 
 
+@dataclass(frozen=True)
+class DiskAnswers:
+    written: bool
+    passphrase: str | None = field(repr=False)
+    wipe: bool
+    zeros: int
+
+
+@dataclass(frozen=True)
+class SystemAnswers:
+    public_key_path: str
+    rename_user: bool
+    sudo_rights: bool
+    password: str = field(repr=False)
+    hostname: str
+    update: bool
+    retroflag: bool
+
+
 @dataclass
 class ImagePlan:
     operation_system: str = "linux"
@@ -23,6 +42,10 @@ class ImagePlan:
     tor_unlock: bool = False
     root_filesystem: str = ""
     image_folder: Path = field(default_factory=Path)
+
+    @property
+    def formatted_by_lim(self) -> bool:
+        return self.distribution == "arch" or self.encrypt_system
 
     @property
     def download_url(self) -> str | None:

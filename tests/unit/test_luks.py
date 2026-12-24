@@ -123,3 +123,10 @@ def test_a_key_file_stays_when_another_disk_took_the_name_of_the_drive(fake_runn
         luks.drop_key("/dev/sda1", UUID, key, "new")
     assert key.exists()
     assert fake_runner.find("luksRemoveKey") == []
+
+
+@pytest.mark.parametrize("too_long", ["x" * 513, "ä" * 257])
+def test_a_passphrase_cryptsetup_could_never_read_again_is_asked_again(answers, too_long):
+    longest = "x" * 512
+    answers(too_long, too_long, longest, longest)
+    assert luks.ask_new_passphrase("for a test") == longest

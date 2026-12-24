@@ -1,17 +1,16 @@
-import contextlib
 import io
 import pwd
 import re
 import secrets
 import shlex
 import subprocess
-import sys
 import tarfile
 from pathlib import Path
 
 from lim import config
-from lim.core import system, ui
+from lim.core import runner, system, ui
 from lim.core.errors import LimError
+from lim.core.runner import SSH_FAILED
 from lim.image.initramfs.update import files, register, remote_target, run
 from lim.image.initramfs.update.options import (
     CHECK_OUTDATED,
@@ -21,9 +20,7 @@ from lim.image.initramfs.update.options import (
 )
 from lim.image.initramfs.update.remote_target import Connection, ssh_argv
 
-SSH_FAILED = 255
 COMMAND_NOT_FOUND = 127
-CHUNK_SIZE = 4096
 LOST_UPDATE = (
     "If the connection broke during the update, lim on that system restores its backup unless "
     f"the update was already complete. {register.RUN_AGAIN}"
@@ -38,20 +35,6 @@ def capture(argv: list[str], data: bytes) -> subprocess.CompletedProcess:
         return subprocess.run(argv, input=data, capture_output=True, check=False)
     except FileNotFoundError:
         raise LimError(f"Command {argv[0]} is missing; please install it.") from None
-
-
-def stream(argv: list[str]) -> tuple[int, str]:
-    try:
-        process = subprocess.Popen(argv, stdout=subprocess.PIPE)
-    except FileNotFoundError:
-        raise LimError(f"Command {argv[0]} is missing; please install it.") from None
-    chunks = []
-    for chunk in iter(lambda: process.stdout.read1(CHUNK_SIZE), b""):
-        chunks.append(chunk)
-        with contextlib.suppress(OSError):
-            sys.stdout.buffer.write(chunk)
-            sys.stdout.buffer.flush()
-    return process.wait(), b"".join(chunks).decode(errors="replace")
 
 
 def _ssh_failure(connection: Connection, detail: str) -> LimError:
@@ -124,8 +107,7 @@ def _check_outcome(connection: Connection, code: int, answer: object) -> None:
             f"The boot file check on {connection.address} failed: exit {code} contradicts "
             f"its completion result {register.CHECK_STATES[current]!r}."
         )
-    if not current:
-        raise SystemExit(CHECK_OUTDATED)
+    files.end_check(connection.name, current=current)
 
 
 def _update_outcome(
@@ -169,7 +151,7 @@ def _run_update(
         *("--type", "boot-update", "--running-system", "--auto-confirm"),
         *forward_flags(options, directory),
     ]
-    code, output = stream(ssh_argv(connection, command, tty=True))
+    code, output = runner.stream(ssh_argv(connection, command, tty=True), with_errors=False)
     answer = register.answered(output, answer_key)
     if options.check:
         _check_outcome(connection, code, answer)
@@ -213,10 +195,10 @@ def offer_reboot(connection: Connection, record: dict) -> None:
         f"Unlock the next boot with: lim --type remote-unlock (record {connection.name}, "
         f"{record.get('target')})"
     )
-    if not ui.confirm(f"Reboot {connection.address} now? "):
+    if not ui.confirm(f"Reboot {connection.address} now?"):
         ui.info("Not rebooting; the new initramfs takes effect at the next boot.")
         return
-    code, _ = stream(ssh_argv(connection, ["sudo", "reboot"], tty=True))
+    code, _ = runner.stream(ssh_argv(connection, ["sudo", "reboot"], tty=True), with_errors=False)
     if code == SSH_FAILED:
         ui.warning(
             f"SSH to {connection.address} ended with exit {SSH_FAILED}: the reboot closed the "
@@ -238,7 +220,5 @@ def update_remote(options: BootUpdateOptions, mode: BootUpdateMode) -> None:
     answer_key = secrets.token_hex(32)
     archive = package_archive(options.authorized_keys, answer_key)
     _session(connection, record, options, archive, answer_key)
-    if options.check:
-        ui.success(f"The boot side of {connection.name} is current.")
-        return
-    offer_reboot(connection, record)
+    if not options.check:
+        offer_reboot(connection, record)

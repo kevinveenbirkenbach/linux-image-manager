@@ -1,12 +1,14 @@
 import hashlib
 import io
 import sys
+from dataclasses import replace
+from unittest import mock
 
 import pytest
 
 from lim import catalog, cli
 from lim.cli import Command
-from lim.core import profiles, system
+from lim.core import profiles, system, ui
 from lim.core.errors import LimError
 from lim.image.initramfs.update import running
 from lim.image.initramfs.update.options import CHECK_FAILED
@@ -180,6 +182,15 @@ def test_unknown_type_is_rejected_by_argparse():
     assert excinfo.value.code == 2
 
 
+def test_remote_unlock_starts_without_root(monkeypatch):
+    started = []
+    monkeypatch.setattr(system, "ensure_root", lambda: pytest.fail("remote-unlock asked for root"))
+    command = replace(cli.COMMANDS["remote-unlock"], func=lambda: started.append(True))
+    monkeypatch.setitem(cli.COMMANDS, "remote-unlock", command)
+    cli.main(["--type", "remote-unlock", "--auto-confirm"])
+    assert started == [True]
+
+
 def test_type_defaults_to_guided():
     assert cli.build_parser().parse_args([]).type == "guided"
 
@@ -226,3 +237,10 @@ def test_boot_update_flags_need_the_boot_update_type(monkeypatch, name):
     with pytest.raises(SystemExit) as excinfo:
         cli.main(["--type", name, "--auto-confirm", "--rotate-onion"])
     assert excinfo.value.code == 2
+
+
+def test_a_secret_lim_cannot_read_is_asked_again(monkeypatch):
+    entries = [UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid"), "half \udcff", "whole"]
+    monkeypatch.setattr(sys, "stdin", mock.Mock(isatty=lambda: True))
+    monkeypatch.setattr(ui.getpass, "getpass", mock.Mock(side_effect=entries))
+    assert ui.ask_secret("Secret:") == "whole"

@@ -21,6 +21,7 @@ MKINITCPIO_HOOKS_PREFIX = (
 )
 MKINITCPIO_HOOKS_SUFFIX = "filesystems fsck"
 DROPBEAR_KEY_TYPES = ("ecdsa", "rsa")
+LIBGCC = "/usr/lib/libgcc_s.so.1"
 
 
 class MkinitcpioBackend(InitramfsBackend):
@@ -91,7 +92,7 @@ class MkinitcpioBackend(InitramfsBackend):
             remove_hook(root, name)
 
     def rebuild_initramfs(self, root: Path) -> None:
-        ui.info("Rebuilding mkinitcpio...")
+        ui.info("Rebuilding the initramfs (mkinitcpio)...")
         image_session.chroot_run(root, ["mkinitcpio", "-vP"])
 
     def rotate_host_keys(self, root: Path) -> None:
@@ -141,32 +142,39 @@ class MkinitcpioBackend(InitramfsBackend):
         ui.info(f"Configuring {fstab_path}...")
         fsutil.drop_fstab_mount("/", fstab_path)
         fsutil.ensure_line_in_file(fstab_line, fstab_path)
-        ui.info(f"Content of {fstab_path}:{fstab_path.read_text()}")
+        ui.info(f"Content of {fstab_path}:\n{fstab_path.read_text()}")
 
         crypttab_line = f"{session.root_mapper_name} UUID={session.root_partition_uuid} none luks"
         ui.info(f"Configuring {crypttab_path}...")
         fsutil.ensure_line_in_file(crypttab_line, crypttab_path)
-        ui.info(f"Content of {crypttab_path}:{crypttab_path.read_text()}")
+        ui.info(f"Content of {crypttab_path}:\n{crypttab_path.read_text()}")
 
     def configure_initramfs(self, plan: ImagePlan, root: Path) -> None:
-        mkinitcpio_path = effective_hooks(root)[0][0]
-        if not mkinitcpio_path.is_file():
-            raise LimError(f"mkinitcpio builds from {mkinitcpio_path}, but that file is missing.")
-        ui.info(f"Configuring {mkinitcpio_path}...")
+        sources, found = effective_hooks(root)
+        if not sources[0].is_file():
+            raise LimError(f"mkinitcpio builds from {sources[0]}, but that file is missing.")
+        if found is not None and "dropbear" in hook_names(found[1], found[0]):
+            raise LimError(
+                f"{found[0]} already has the dropbear hook, so this system was set up for remote "
+                "unlocking before. Change it with lim --type boot-update, or let lim write the "
+                "image again."
+            )
+        last_read = [path for path in sources if path.is_file()][-1]
+        tor_hook = "tor " if plan.tor_unlock else ""
+        with_hooks = replace_hooks(
+            root,
+            f"{MKINITCPIO_HOOKS_PREFIX} sleep netconf {tor_hook}dropbear "
+            f"encryptssh {MKINITCPIO_HOOKS_SUFFIX}",
+        )
         additional_modules = catalog.mkinitcpio_modules_by_rpi().get(plan.raspberry_pi_version)
         if additional_modules is None:
             ui.warning(f"Version {plan.raspberry_pi_version} isn't supported.")
             additional_modules = ""
         modules = f"g_cdc usb_f_acm usb_f_ecm {additional_modules} g_ether".replace("  ", " ")
-        fsutil.replace_in_file("MODULES=()", f"MODULES=({modules})", mkinitcpio_path)
-        fsutil.replace_in_file("BINARIES=()", "BINARIES=(/usr/lib/libgcc_s.so.1)", mkinitcpio_path)
-        tor_hook = "tor " if plan.tor_unlock else ""
-        replace_hooks(
-            root,
-            f"{MKINITCPIO_HOOKS_PREFIX} sleep netconf {tor_hook}dropbear "
-            f"encryptssh {MKINITCPIO_HOOKS_SUFFIX}",
-        )
-        ui.info(f"Content of {mkinitcpio_path}:{mkinitcpio_path.read_text()}")
+        for path in dict.fromkeys((with_hooks, last_read)):
+            fsutil.ensure_line_in_file(f"MODULES=(${{MODULES[@]}} {modules})", path)
+            fsutil.ensure_line_in_file(f"BINARIES=(${{BINARIES[@]}} {LIBGCC})", path)
+            ui.info(f"Content of {path}:\n{path.read_text()}")
         hostkeys.generate_system_keys(root)
 
     def create_initramfs(self, root: Path) -> None:
@@ -202,8 +210,8 @@ class MkinitcpioBackend(InitramfsBackend):
                 'smsc95xx.macaddr="${usbethaddr}" net.ifnames=0 biosdevname=0',
                 boot_txt_path,
             )
-            ui.info(f"Content of {boot_txt_path}:{boot_txt_path.read_text()}")
-            ui.info("Generating...")
+            ui.info(f"Content of {boot_txt_path}:\n{boot_txt_path.read_text()}")
+            ui.info("Generating the boot script...")
             image_session.chroot_run(root, ["env", "-C", "/boot", "./mkscr"])
         else:
             ui.info(f"Configuring {cmdline_txt_path}...")
@@ -214,4 +222,4 @@ class MkinitcpioBackend(InitramfsBackend):
                 f"ip=::::{hostname}:eth0:dhcp net.ifnames=0 biosdevname=0",
                 cmdline_txt_path,
             )
-            ui.info(f"Content of {cmdline_txt_path}:{cmdline_txt_path.read_text()}")
+            ui.info(f"Content of {cmdline_txt_path}:\n{cmdline_txt_path.read_text()}")

@@ -91,7 +91,7 @@ class TestStopSignal:
         signal_before(monkeypatch, boot_update.ImageSession, "destructor", signal.SIGTERM)
         options = make_options(check=check)
         assert ended_by(lambda: boot_update.run_boot_update(options, NO_TANG)) is None
-        assert fake_runner.find("umount")
+        assert fake_runner.find("rmdir")
 
 
 class TestRunBootUpdate:
@@ -132,13 +132,13 @@ class TestRunBootUpdate:
         _plugged_device(monkeypatch, lambda _self: None)
         fake_runner.outputs["TYPE"] = "crypto_LUKS"
         answers("sdb")
-        with pytest.raises(LimError, match="Typed name did not match sda"):
+        with pytest.raises(LimError, match="typed name is not sda"):
             boot_update.run_boot_update(make_options(), NO_TANG)
         assert write_plan.REWRITES_BOOT in capsys.readouterr().out
         assert fake_runner.find("cryptsetup") == []
 
     @pytest.mark.usefixtures("no_plan")
-    def test_check_reports_and_writes_nothing(self, monkeypatch, fake_runner, tmp_path):
+    def test_check_reports_and_writes_nothing(self, monkeypatch, fake_runner, tmp_path, capsys):
         backend = InitramfsToolsBackend()
         image = build_image(tmp_path, backend)
         (image.root_mount_path / "usr/bin").mkdir(parents=True)
@@ -162,9 +162,10 @@ class TestRunBootUpdate:
         with pytest.raises(SystemExit) as excinfo:
             boot_update.run_boot_update(make_options(check=True), NO_TANG)
         assert excinfo.value.code == 1
+        assert "/dev/sda needs" in capsys.readouterr().out
         assert architectures == []
         assert len(fake_runner.find("cryptsetup", "--readonly", "luksOpen")) == 1
-        mounts = [command[2:4] for command in fake_runner.commands() if command[0] == "mount"]
+        mounts = [command[1:3] for command in fake_runner.commands() if command[0] == "mount"]
         assert mounts == [
             ["-o", READ_ONLY_MOUNT_OPTIONS["vfat"]],
             ["-o", READ_ONLY_MOUNT_OPTIONS["ext4"]],

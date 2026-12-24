@@ -1,11 +1,11 @@
 import argparse
+import os
 import sys
 from collections.abc import Callable
 from dataclasses import astuple, dataclass
-from pathlib import Path
 
 from lim import catalog
-from lim.core import profiles, system, ui
+from lim.core import device, profiles, system, ui
 from lim.core.errors import LimError
 from lim.data import crypt, sync
 from lim.image import backup, chroot
@@ -13,7 +13,7 @@ from lim.image import setup as image_setup
 from lim.image import wizard as image_wizard
 from lim.image.initramfs.update import entry as boot_update
 from lim.image.initramfs.update import options as boot_update_options
-from lim.image.security import unlock as image_unlock
+from lim.image.security import remote_unlock
 from lim.image.security.tang import options as tang_options
 from lim.image.security.tang import validate as tang_validate
 from lim.image.security.tang.help import TANG_NOTES
@@ -30,152 +30,135 @@ class Command:
 COMMANDS: dict[str, Command] = {
     "image": Command(
         image_setup.run_setup,
-        "Linux Image Setup:\n"
-        "  - Creates partitions and formats them.\n"
-        "  - Transfers the Linux image file to the device.\n"
-        "  - Configures boot and root partitions.",
+        "Write an image to a disk and configure it; erases the disk.",
         needs_root=True,
     ),
     "guided": Command(
         image_wizard.run_guided,
-        "Guided Encrypted Linux Image Setup (default command):\n"
-        "  - Walks through flashing a Linux image (Arch, Raspberry Pi OS, ...) onto a device.\n"
-        "  - Encrypts the root with LUKS and enables remote unlock over Tor.",
+        "Set up an encrypted device (the default command); erases its disk.",
         needs_root=True,
     ),
     "profiles": Command(
         profiles.print_profiles,
-        "Hardware Profiles:\n  - Lists the bundled hardware profiles; needs no root.",
+        "List the prepared hardware profiles for --profile.",
         needs_root=False,
     ),
     "remote-unlock": Command(
-        image_unlock.remote_unlock,
-        "Remote LUKS Boot Unlock:\n"
-        "  - Reaches a waiting initramfs over Tor (onion) or plain SSH.\n"
-        "  - Runs cryptroot-unlock or presents the passphrase prompt.",
+        remote_unlock.remote_unlock,
+        "Unlock a waiting device from afar, over Tor or SSH.",
         needs_root=False,
     ),
     "boot-update": Command(
         boot_update.boot_update,
-        "Boot Update of an Encrypted Image:\n"
-        "  - Opens the LUKS root of a plugged-in lim image and refreshes its initramfs,\n"
-        "    or with --remote updates a running system over SSH or Tor.\n"
-        "  - Adds or refreshes Tor unlock, unlock keys; rotates onion or host keys on request.",
+        "Update the boot files of an encrypted disk; --remote: over SSH.",
         needs_root=True,
     ),
     "single": Command(
         single_drive.setup,
-        "Single Drive Encryption Setup:\n"
-        "  - Sets up disk encryption using LUKS on one drive.\n"
-        "  - Configures a Btrfs file system for secure storage.",
+        "Encrypt one disk with LUKS and Btrfs; erases it.",
         needs_root=True,
     ),
     "raid1": Command(
         raid1.setup,
-        "RAID1 Encryption Setup:\n"
-        "  - Configures a virtual RAID1 with two drives.\n"
-        "  - Uses LUKS encryption and a Btrfs RAID1 file system for redundancy.",
+        "Encrypt two disks as one Btrfs RAID1; erases both.",
         needs_root=True,
     ),
     "backup": Command(
         backup.run_backup,
-        "Backup Image Setup:\n  - Copies an unmounted memory device with dd to a new image file.",
+        "Copy a whole disk to a new image file.",
         needs_root=True,
     ),
     "restore": Command(
         backup.run_restore,
-        "Restore Image:\n  - Writes a backup image back to a memory device and overwrites it.",
+        "Write an image file back to a disk; erases it.",
         needs_root=True,
     ),
     "chroot": Command(
         chroot.run_chroot,
-        "Chroot Environment Setup:\n"
-        "  - Mounts partitions and configures the chroot environment for a Linux image.\n"
-        "  - Provides a shell within the Linux image for system maintenance.",
+        "Open a shell inside the image on a disk, to repair it.",
         needs_root=True,
     ),
     "mount": Command(
         single_drive.mount,
-        "Mount Encrypted Storage:\n  - Unlocks a LUKS partition and mounts it.",
+        "Unlock and mount a disk made with --type single or raid1.",
         needs_root=True,
     ),
     "umount": Command(
         single_drive.umount,
-        "Unmount Encrypted Storage:\n  - Unmounts a LUKS partition and closes the mapper.",
+        "Unmount and lock a disk made with --type single or raid1.",
         needs_root=True,
     ),
     "single-boot": Command(
         single_drive.mount_on_boot,
-        "Single Drive Automount Setup:\n"
-        "  - Creates a LUKS keyfile and registers it in crypttab and fstab.",
+        "Open a --type single disk at every start of this machine.",
         needs_root=True,
     ),
     "raid1-boot": Command(
         raid1.mount_on_boot,
-        "RAID1 Automount Setup:\n"
-        "  - Creates LUKS keyfiles for both drives and registers them in crypttab/fstab.",
+        "Open a --type raid1 pair at every start of this machine.",
         needs_root=True,
     ),
     "unlock": Command(
         crypt.unlock,
-        "Unlock Data:\n  - Decrypts the encfs data store into the decrypted folder.",
+        "Open the encrypted data folder (encfs).",
         needs_root=False,
     ),
     "lock": Command(
         crypt.lock,
-        "Lock Data:\n  - Unmounts the decrypted encfs folder.",
+        "Close the encrypted data folder (encfs).",
         needs_root=False,
     ),
     "import": Command(
         sync.import_from_system,
-        "Import Data:\n  - Copies personal data from the system into the encrypted store.",
+        "Copy personal data from this machine into the data folder.",
         needs_root=False,
     ),
     "export": Command(
         sync.export_to_system,
-        "Export Data:\n  - Copies personal data from the encrypted store back to the system.",
+        "Copy personal data from the data folder back to this machine.",
         needs_root=False,
     ),
 }
 
 LISTINGS = ("profiles",)
+ASKS_BEFORE_IT_STARTS = ("guided",)
+ERASES_DISKS = ("guided", "image", "single", "raid1", "restore")
+HOW_TO_START = """\
+Linux Image Manager (lim): writes Linux images to disks and encrypts storage.
+
+Start here:
+  lim                   set up an encrypted Raspberry Pi, step by step
+  lim --type COMMAND    run one of the commands below
+  lim --type profiles   list the devices that --profile knows
+
+Commands:
+"""
 
 
 def build_parser() -> argparse.ArgumentParser:
-    epilog_lines = ["Available script types:"]
-    epilog_lines += [
-        f"  {name:<12} - {command.description.splitlines()[0].rstrip(':')}"
-        for name, command in COMMANDS.items()
-    ]
+    table = "\n".join(f"  {name:<14}{command.description}" for name, command in COMMANDS.items())
     parser = argparse.ArgumentParser(
         prog="lim",
-        description="Linux Image Manager: manages Linux images and encrypted storage.",
-        epilog="\n".join(epilog_lines) + "\n\n" + TANG_NOTES,
+        usage="lim [--type COMMAND] [options]",
+        description=HOW_TO_START + table,
+        epilog=TANG_NOTES,
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument(
         "--type",
         default="guided",  # nocheck: clean.default-value -- optional CLI flag, documented default
         choices=list(COMMANDS.keys()),
-        help="Command to execute (default: guided).",
+        metavar="COMMAND",
+        help="Command to run, see above (default: guided).",
     )
     parser.add_argument(
         "--auto-confirm",
         action="store_true",
-        help="Automatically confirm execution without prompting the user.",
-    )
-    parser.add_argument(
-        "--catalog",
-        type=Path,
-        help="Image catalog to use instead of the bundled lim/distributions.yml "
-        "(same schema; may also set arch_download_url and keyserver). "
-        "Requires --catalog-sha256.",
-    )
-    parser.add_argument(
-        "--catalog-sha256",
-        help="sha256 hex digest the --catalog file must match; lim refuses the file otherwise.",
+        help="Start without waiting for Enter. Every other question stays, and guided stops "
+        "when the hostname has an unlock record already.",
     )
     profiles.add_arguments(parser)
+    catalog.add_arguments(parser)
     boot_update_options.add_arguments(parser)
     tang_options.add_arguments(parser)
     return parser
@@ -200,16 +183,6 @@ def _command_arguments(
     return (), {}
 
 
-def _use_pinned_catalog(path: Path | None, sha256: str | None) -> None:
-    if path is None:
-        if sha256 is not None:
-            raise LimError("--catalog-sha256 needs --catalog with the catalog file it pins.")
-        return
-    if sha256 is None:
-        raise LimError("--catalog needs --catalog-sha256 with the file's sha256 digest.")
-    catalog.use_catalog(path.resolve(), sha256)
-
-
 def _failure_code(args: argparse.Namespace) -> int:
     checking = args.type == "boot-update" and args.check
     return boot_update_options.CHECK_FAILED if checking else 1
@@ -218,33 +191,54 @@ def _failure_code(args: argparse.Namespace) -> int:
 def _announce(name: str, command: Command, *, confirm: bool) -> None:
     ui.header()
     ui.info(f"Selected command: {name}")
-    ui.info("Description:")
-    print(command.description)
+    ui.info(command.description)
     if confirm:
-        input("Press Enter to execute or Ctrl+C to cancel...")
+        ui.ask("Press Enter to start, or Ctrl+C to stop.")
+
+
+def _report(problem: BaseException, name: str) -> None:
+    if not ui.failure(problem):
+        return
+    states = device.unfinished()
+    for path, state in states.items():
+        ui.warning(f"{path} {state}")
+    if any(state != backup.RESTORED for state in states.values()):
+        ui.info(
+            "To finish the disk, start the same command again. If an error stopped lim, solve it "
+            "first."
+        )
+    elif not states and name in ERASES_DISKS:
+        ui.info("No disk was changed.")
+
+
+def _run(args: argparse.Namespace, arguments: tuple, keywords: dict) -> None:
+    command = COMMANDS[args.type]
+    if command.needs_root and not boot_update_options.mode_from_args(args).remote_requested():
+        system.ensure_root()
+    tang_validate.validate(tang_options.from_args(args), args.type)
+    catalog.use_pinned_catalog(args.catalog, args.catalog_sha256)
+    if args.type not in LISTINGS:
+        asks_itself = args.type in ASKS_BEFORE_IT_STARTS
+        _announce(args.type, command, confirm=not (args.auto_confirm or asks_itself))
+    command.func(*arguments, **keywords)
+
+
+def _run_and_report(args: argparse.Namespace, arguments: tuple, keywords: dict) -> None:
+    try:
+        _run(args, arguments, keywords)
+    except BrokenPipeError:
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        sys.exit(_failure_code(args))
+    except (LimError, KeyboardInterrupt, EOFError, OSError, ValueError) as problem:
+        _report(problem, args.type)
+        sys.exit(_failure_code(args))
 
 
 def main(argv: list[str] | None = None) -> None:
+    ui.share_the_streams()
     sys.stdout.reconfigure(line_buffering=True, errors="backslashreplace")
     parser = build_parser()
     args = parser.parse_args(argv)
-    command = COMMANDS[args.type]
     arguments, keywords = _command_arguments(parser, args)
-
-    if command.needs_root and not boot_update_options.mode_from_args(args).remote_requested():
-        system.ensure_root()
-
-    try:
-        tang_validate.validate(tang_options.from_args(args), args.type)
-        _use_pinned_catalog(args.catalog, args.catalog_sha256)
-        if args.type not in LISTINGS:
-            _announce(args.type, command, confirm=not args.auto_confirm)
-        with system.on_stop(system.interrupt):
-            command.func(*arguments, **keywords)
-    except LimError as exc:
-        ui.error(f"{exc} -> Leaving program.")
-        sys.exit(_failure_code(args))
-    except KeyboardInterrupt:
-        print()
-        ui.error("Execution aborted by user.")
-        sys.exit(_failure_code(args))
+    with system.on_stop(system.interrupt):
+        _run_and_report(args, arguments, keywords)

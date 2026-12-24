@@ -8,7 +8,13 @@ from lim.core.errors import LimError
 from lim.storage import single_drive
 from tests.e2e.dialog import Step
 from tests.e2e.storage import blockdev
-from tests.e2e.storage.blockdev import OPEN, confirm, passphrase_after, select
+from tests.e2e.storage.blockdev import (
+    OPEN,
+    confirm,
+    new_passphrase,
+    passphrase_after,
+    select,
+)
 
 pytestmark = blockdev.ROOT_STORAGE
 
@@ -17,7 +23,8 @@ SWAP_MIB = 8
 PAYLOAD = "written through lim mount\n"
 
 
-def test_single_drive_keeps_data_across_mount_cycles(drives, lim, tmp_path):
+@pytest.mark.parametrize("zeros", ["", "2", "y"])
+def test_single_drive_keeps_data_across_mount_cycles(drives, lim, tmp_path, zeros):
     target = drives(blockdev.sparse(tmp_path / "drive.img", DRIVE_MIB), partscan=True)
 
     lim(
@@ -25,9 +32,8 @@ def test_single_drive_keeps_data_across_mount_cycles(drives, lim, tmp_path):
         [
             select(target),
             confirm(target),
-            Step("overwritten with zeros", ""),
-            passphrase_after("Running: cryptsetup -v -y luksFormat"),
-            passphrase_after(OPEN),
+            Step("overwritten with zeros", zeros),
+            *new_passphrase(),
         ],
     )
     assert blockdev.attempt(["cryptsetup", "isLuks", target.partition_path]).returncode == 0

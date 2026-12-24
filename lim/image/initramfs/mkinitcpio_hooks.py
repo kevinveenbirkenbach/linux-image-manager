@@ -58,7 +58,7 @@ def _active_array(root: Path) -> HooksMatch:
     return found
 
 
-def replace_hooks(root: Path, hooks: str) -> None:
+def replace_hooks(root: Path, hooks: str) -> Path:
     path, array = _active_array(root)
     names = _COMMENT.sub("", _CONTINUATION.sub(r"\1", array.group(1))).split()
     behind = _COMMENT.sub("", array.string[array.end() :].partition("\n")[0]).split()
@@ -69,6 +69,7 @@ def replace_hooks(root: Path, hooks: str) -> None:
             "of plain hook names."
         )
     path.write_text(f"{array.string[: array.start(1)]}{hooks}{array.string[array.end(1) :]}")
+    return path
 
 
 def insert_hook(root: Path, name: str, anchors: tuple[str, ...]) -> None:

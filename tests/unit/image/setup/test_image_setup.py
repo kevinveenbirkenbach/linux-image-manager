@@ -38,13 +38,17 @@ class TestDistributionChoosers:
         assert plan.image_name == "ArchLinuxARM-rpi-armv7-latest.tar.gz"
         assert plan.luks_memory_cost == "64000"
 
-    def test_arch_unknown_version_raises(self, plan, answers):
-        answers("99")
+    def test_no_place_in_the_list_is_taken_for_a_version(self, plan, answers):
+        answers("5", "2")
+        choosers.choose_arch(plan)
+        assert plan.raspberry_pi_version == "2"
+
+    def test_arch_unknown_version_raises(self, plan):
         with pytest.raises(LimError):
-            choosers.choose_arch(plan)
+            choosers.apply_arch(plan, "99")
 
     def test_manjaro_gnome_25(self, plan, answers):
-        answers("gnome", "25")
+        answers("25")
         choosers.choose_manjaro(plan)
         entry = catalog.manjaro_gnome_releases()["25"]
         assert plan.image_name == entry["image"]
@@ -52,18 +56,13 @@ class TestDistributionChoosers:
         assert plan.image_checksum == entry["checksum"]
 
     def test_manjaro_raspberrypi_release_sets_rpi_version(self, plan, answers):
-        answers("gnome", "raspberrypi")
+        answers("raspberrypi")
         choosers.choose_manjaro(plan)
         entry = catalog.manjaro_gnome_releases()["raspberrypi"]
         assert plan.raspberry_pi_version == "4"
         assert plan.luks_memory_cost == "256000"
         assert plan.image_name == entry["image"]
         assert plan.image_checksum == entry["checksum"]
-
-    def test_manjaro_unknown_flavour_raises(self, plan, answers):
-        answers("kde")
-        with pytest.raises(LimError):
-            choosers.choose_manjaro(plan)
 
     def test_retropie_rpi3_shares_rpi2_image(self, plan, answers):
         answers("3")
@@ -82,10 +81,11 @@ class TestDistributionChoosers:
         choosers.choose_raspios(plan)
         assert plan.luks_memory_cost is None
 
-    def test_unknown_distribution_raises(self, plan, answers):
-        answers("gentoo")
-        with pytest.raises(LimError):
-            choosers.choose_linux_image(plan)
+    @pytest.mark.parametrize("unknown", ["gentoo", "0", "99", ""])
+    def test_an_answer_outside_the_list_is_asked_again(self, plan, answers, unknown):
+        answers(unknown, "raspios", "lite64")
+        choosers.choose_linux_image(plan)
+        assert plan.distribution == "raspios"
 
     def test_numeric_selection_maps_to_distribution(self, plan, answers):
         number = str(list(choosers.DISTRIBUTION_CHOOSERS).index("raspios") + 1)
@@ -102,15 +102,43 @@ class TestDistributionChoosers:
 class TestImageFlowVerification:
     def test_unverifiable_image_aborts_by_default(self, tmp_path, plan, answers, fake_runner):
         plan.image_folder = tmp_path
+        (tmp_path / "local.iso").touch()
         answers("windows", "local.iso", "")
         with pytest.raises(LimError, match="cannot be verified"):
-            setup._choose_and_verify_image(plan)
+            setup._choose_image(plan)
+
+    @pytest.mark.usefixtures("fake_runner")
+    @pytest.mark.parametrize("linux", ["linux", "Linux", "LINUX"])
+    def test_linux_in_any_case_leads_to_the_encryption_question(self, plan, answers, linux):
+        answers("", linux, "torbox", "y", lambda: pytest.fail("a question after the refusal"))
+        with pytest.raises(LimError, match="cannot encrypt torbox"):
+            setup._choose_image(plan)
+
+    def test_a_local_image_may_lie_in_the_home_of_the_user(self, home, plan, answers):
+        plan.image_folder = home / "Software"
+        plan.image_folder.mkdir()
+        (home / "local.iso").touch()
+        answers("~/local.iso")
+        choosers.choose_local_image(plan)
+        assert plan.image_path == home / "local.iso"
 
     def test_confirmed_unverifiable_image_continues(self, tmp_path, plan, answers, fake_runner):
         plan.image_folder = tmp_path
-        answers("windows", "local.iso", "y")
-        setup._choose_and_verify_image(plan)
+        (tmp_path / "local.iso").touch()
+        answers("windows", "", "locale.iso", "local.iso", "y")
+        setup._choose_image(plan)
         assert plan.verification_waived is True
+        assert plan.image_name == "local.iso"
+
+    @pytest.mark.usefixtures("fake_runner")
+    def test_a_local_image_lim_cannot_unpack_is_refused_at_its_question(
+        self, tmp_path, plan, answers
+    ):
+        plan.image_folder = tmp_path
+        (tmp_path / "local.rar").touch()
+        answers("windows", "local.rar")
+        with pytest.raises(LimError, match=r"cannot unpack local\.rar"):
+            setup._choose_image(plan)
 
 
 class TestPartitionInput:

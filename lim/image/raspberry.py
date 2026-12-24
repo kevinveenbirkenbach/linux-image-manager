@@ -1,10 +1,9 @@
 from pathlib import Path
 
 from lim.core import device as device_module
-from lim.core import fsutil, ui
-from lim.core.errors import LimError
-from lim.image.acquire import retroflag
-from lim.image.plan import ImagePlan
+from lim.core import fsutil, system, ui
+from lim.image.acquire import questions, retroflag
+from lim.image.plan import ImagePlan, SystemAnswers
 from lim.image.security import accounts
 from lim.image.security.encryption import configure_encryption
 from lim.image.security.tang.options import TangOptions
@@ -18,11 +17,10 @@ from lim.packages import (
 
 
 def _ensure_image_mounted(session: ImageSession) -> None:
-    ui.info("Start regular mounting procedure...")
     if device_module.is_mounted(session.boot_partition_path):
-        ui.info(f"{session.boot_partition_path} is allready mounted...")
+        ui.info(f"{session.boot_partition_path} is mounted already.")
     elif device_module.is_mounted(session.root_mapper_path):
-        ui.info(f"{session.root_mapper_path} is allready mounted...")
+        ui.info(f"{session.root_mapper_path} is mounted already.")
     else:
         session.decrypt_root()
         session.mount_partitions()
@@ -34,30 +32,21 @@ def _seed_boot_uuid(session: ImageSession) -> None:
     fstab_path = session.root_mount_path / "etc/fstab"
     fsutil.refuse_symlinks(session.root_mount_path, fstab_path)
     if "/dev/mmcblk0p1" not in fstab_path.read_text():
-        ui.info(f"{fstab_path} does not reference /dev/mmcblk0p1. Skipping UUID seeding.")
         return
-    ui.info(f"Seeding UUID to {fstab_path} to avoid path conflicts...")
     source = fsutil.by_uuid(session.boot_partition_uuid, session.boot_partition_path)
     fsutil.replace_in_file("/dev/mmcblk0p1", source, fstab_path)
-    ui.info(f"Content of {fstab_path}:{fstab_path.read_text()}")
 
 
-def _configure_hostname(root: Path) -> None:
+def _configure_hostname(root: Path, hostname: str) -> None:
     hostname_path = root / "etc/hostname"
     fsutil.refuse_symlinks(root, hostname_path)
-    hostname = ui.ask("Type in the hostname (leave empty to skip): ")
     if hostname:
-        hostname_path.write_text(hostname + "\n")
-    else:
-        hostname = hostname_path.read_text().strip()
-        ui.info("No hostname change requested, skipped hostname change...")
-    ui.info(f"Used hostname is: {hostname}")
+        hostname_path.write_text(f"{hostname}\n")
+    ui.info(f"The hostname is {hostname or hostname_path.read_text().strip()}.")
 
 
 def _update_system(plan: ImagePlan, root: Path) -> None:
-    if not ui.confirm("Should the system be updated?"):
-        return
-    ui.info("Updating system...")
+    ui.info("Updating the system...")
     if plan.distribution in ("arch", "manjaro"):
         chroot_run(root, [*pacman_argv(root), "-Syyu"])
     elif plan.distribution in ("moode", "retropie", "raspios"):
@@ -77,101 +66,118 @@ def _update_system(plan: ImagePlan, root: Path) -> None:
         )
     else:
         ui.warning(
-            f'System update for operation system "{plan.distribution}" '
-            "is not supported yet. Skipped."
+            f"lim cannot update {plan.distribution}, so the system stays as the image has it."
         )
 
 
-def _run_retropie_procedures(session: ImageSession, public_key_path: str) -> None:
-    if public_key_path:
+def _run_retropie_procedures(session: ImageSession, answers: SystemAnswers) -> None:
+    if answers.public_key_path:
         (session.boot_mount_path / "ssh").write_text("\n")
-    if not ui.confirm("Should the RetroFlag specific procedures be executed?"):
-        return
-    ui.info("Executing RetroFlag specific procedures...")
-    retroflag.install_shutdown_script(session)
+    if answers.retroflag:
+        ui.info("Installing the RetroFlag shutdown script...")
+        retroflag.install_shutdown_script(session)
 
 
-def ask_public_key(*, required: bool) -> str:
-    public_key_path = ui.ask(
-        "Enter the path to the SSH key to be added to the image (default: none):"
+def _ask_public_key(*, required: bool) -> str:
+    why = "it unlocks the disk at start" if required else "Enter for none"
+    path = questions.ask_public_key(
+        f"Path to your SSH public key, such as ~/.ssh/id_ed25519.pub ({why}):",
+        required=required,
     )
-    if required and not public_key_path:
-        raise LimError(
-            "The encrypted system is unlocked over SSH, so it needs your public key; "
-            "run again and enter its path."
-        )
-    return public_key_path
+    return "" if path is None else str(path)
 
 
-def _configure_users_and_keys(session: ImageSession, public_key_path: str) -> Path:
+def _ask_about_the_case() -> bool:
+    has_button = ui.confirm("Is it in a RetroFlag GPi Case with a safe shutdown button?")
+    if has_button:
+        system.require_tools("wget")
+    return has_button
+
+
+def ask_about_the_system(plan: ImagePlan) -> SystemAnswers:
+    return SystemAnswers(
+        public_key_path=_ask_public_key(required=plan.encrypt_system),
+        rename_user=ui.confirm(
+            f"Should the login user of the image be renamed to {accounts.ADMINISTRATOR_USERNAME}?"
+        ),
+        sudo_rights=ui.confirm("Should the login user have sudo rights?"),
+        password=ui.ask_new_secret(
+            "New password for root and the login user (Enter to keep those of the image):",
+            "Repeat the new password:",
+            required=False,
+        ),
+        hostname=questions.ask_hostname(
+            "Hostname for the system (Enter to keep the one of the image):", required=False
+        ),
+        update=ui.confirm("Should the system on the disk be updated too?"),
+        retroflag=plan.distribution == "retropie" and _ask_about_the_case(),
+    )
+
+
+def _configure_users_and_keys(session: ImageSession, answers: SystemAnswers) -> Path:
     root = session.root_mount_path
-    ui.info("Define target paths...")
-    default_username, target_username = accounts.select_target_user(root)
+    default_username, target_username = accounts.select_target_user(
+        root, rename=answers.rename_user
+    )
     renamed = default_username != target_username
     target_user_ssh_folder = root / "home" / target_username / ".ssh"
     target_authorized_keys = target_user_ssh_folder / "authorized_keys"
 
-    if ui.confirm(f"Should the {target_username} have sudo rights? "):
+    if answers.sudo_rights:
         accounts.configure_sudoers(root, target_username)
 
-    if public_key_path:
+    if answers.public_key_path:
         accounts.configure_ssh_key(
-            public_key_path, root, target_user_ssh_folder, target_authorized_keys
+            answers.public_key_path, root, target_user_ssh_folder, target_authorized_keys
         )
-    else:
-        ui.info("Skipped SSH-key copying..")
 
-    ui.info("Start chroot procedures...")
     session.mount_chroot_binds()
     session.copy_qemu()
     session.copy_resolv_conf()
 
     chroot_user_home = f"/home/{target_username}/"
     if renamed:
-        ui.info("Delete old user and create new user")
+        ui.info(f"Replacing the user {default_username} by {target_username}...")
         owner = f"{target_username}:{target_username}"
         for argv in (
             ["userdel", "-r", default_username],
             ["useradd", "-m", "-d", chroot_user_home, "-s", "/bin/bash", target_username],
             ["chown", "-R", owner, chroot_user_home],
         ):
-            chroot_run(root, argv, error_msg="Failed to delete old user and create new user")
+            chroot_run(root, argv, error_msg=f"Replacing {default_username} failed.")
 
-    if public_key_path:
-        ui.info("Chroot to set ownership...")
+    if answers.public_key_path:
         chroot_run(
             root,
-            ["chown", "-vR", f"{target_username}:{target_username}", f"{chroot_user_home}.ssh"],
+            ["chown", "-R", f"{target_username}:{target_username}", f"{chroot_user_home}.ssh"],
         )
 
-    accounts.change_passwords(root, target_username)
+    accounts.change_passwords(root, target_username, answers.password)
     return target_authorized_keys
 
 
 def configure_raspberry_image(
-    plan: ImagePlan, session: ImageSession, public_key_path: str, tang: TangOptions
+    plan: ImagePlan, session: ImageSession, answers: SystemAnswers, tang: TangOptions
 ) -> None:
     _ensure_image_mounted(session)
+    device_module.mark_changed(session.device)
     root = session.root_mount_path
     _seed_boot_uuid(session)
 
-    target_authorized_keys = _configure_users_and_keys(session, public_key_path)
+    target_authorized_keys = _configure_users_and_keys(session, answers)
 
-    _configure_hostname(root)
+    _configure_hostname(root, answers.hostname)
 
     populate_pacman_keys(plan.distribution, root)
 
-    _update_system(plan, root)
+    if answers.update:
+        _update_system(plan, root)
 
-    ui.info(f"Installing software for filesystem {plan.root_filesystem}...")
     if plan.root_filesystem == "btrfs":
         install_packages(plan.distribution, root, "btrfs-progs")
-    else:
-        ui.info("Skipped.")
 
-    ui.info("Running system specific procedures...")
     if plan.distribution == "retropie":
-        _run_retropie_procedures(session, public_key_path)
+        _run_retropie_procedures(session, answers)
 
     if plan.encrypt_system:
         configure_encryption(plan, session, target_authorized_keys, tang)

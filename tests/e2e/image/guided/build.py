@@ -24,7 +24,7 @@ def run_guided(order: Order, public_key: Path) -> str:
         outcome = account.run_lim_as(
             order.operator,
             order.arguments,
-            steps=answers.guided_arch_build(order.target, str(public_key)),
+            steps=answers.guided_arch(order.target, str(public_key)),
             env=order.env,
             timeout=order.timeout,
         )

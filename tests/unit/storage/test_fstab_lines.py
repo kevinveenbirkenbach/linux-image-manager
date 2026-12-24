@@ -5,7 +5,13 @@ import pytest
 from lim.core import luks
 from lim.core.errors import LimError
 from lim.storage import single_drive, tables
-from tests.unit.storage.conftest import FIRST_UUID, NO_SUID, SECOND_UUID, SINGLE_UUID
+from tests.unit.storage.conftest import (
+    FIRST_UUID,
+    NO_SUID,
+    SECOND_UUID,
+    SINGLE_UUID,
+    btrfs_says,
+)
 from tests.unit.storage.test_names import FIRST, ONE_LEFT
 from tests.unit.storage.test_setup import RAID1_REPORT
 
@@ -178,12 +184,12 @@ def test_a_disk_with_a_line_of_its_own_is_registered_beside_a_line_by_label(answ
 @pytest.fixture
 def raid1(fake_runner, answers):
     fake_runner.success_by_fragment["isLuks /dev/sdb"] = True
-    fake_runner.outputs["filesystem show"] = RAID1_REPORT
+    btrfs_says(fake_runner, RAID1_REPORT)
     fake_runner.outputs[f"-nrpso NAME,TYPE {SECOND}"] = f"{SECOND} crypt\n/dev/sdc disk"
     answers("sdb")
 
 
-@pytest.mark.usefixtures("raid1")
+@pytest.mark.usefixtures("block_devices", "raid1")
 @pytest.mark.parametrize("known", [SINGLE_UUID, FIRST_UUID, SECOND_UUID])
 @pytest.mark.parametrize("source", ["UUID=fs-uuid", SECOND])
 def test_a_raid1_with_an_unknown_disk_never_gets_the_folder_of_a_line(
@@ -196,7 +202,7 @@ def test_a_raid1_with_an_unknown_disk_never_gets_the_folder_of_a_line(
     assert fake_runner.find("mount -o") == [own]
 
 
-@pytest.mark.usefixtures("raid1")
+@pytest.mark.usefixtures("block_devices", "raid1")
 def test_a_raid1_with_an_unknown_disk_is_not_mounted_on_the_folder_of_the_known_one(
     fake_runner, media
 ):
@@ -207,11 +213,11 @@ def test_a_raid1_with_an_unknown_disk_is_not_mounted_on_the_folder_of_the_known_
     assert fake_runner.find("mount -o") == []
 
 
-@pytest.mark.usefixtures("raid1")
+@pytest.mark.usefixtures("block_devices", "raid1")
 def test_an_older_raid1_keeps_its_line_when_a_disk_is_open_under_another_name(fake_runner):
     by_hand = "/dev/mapper/by-hand"
     report = RAID1_REPORT.replace(FIRST, "/dev/mapper/old-a").replace(SECOND, by_hand)
-    fake_runner.outputs["filesystem show"] = report
+    btrfs_says(fake_runner, report)
     fake_runner.outputs[f"-nrpso TYPE {by_hand}"] = "crypt\ndisk"
     fake_runner.outputs[f"-nrpso NAME,TYPE {by_hand}"] = f"{by_hand} crypt\n/dev/sdc disk"
     luks.CRYPTTAB_PATH.write_text(f"old-a UUID={FIRST_UUID} /a\nold-b UUID={SECOND_UUID} /b\n")
@@ -220,7 +226,7 @@ def test_an_older_raid1_keeps_its_line_when_a_disk_is_open_under_another_name(fa
     assert fake_runner.find("mount -o") == [["mount", "-o", "ro", "/dev/mapper/old-a", "/data"]]
 
 
-@pytest.mark.usefixtures("raid1")
+@pytest.mark.usefixtures("block_devices", "raid1")
 def test_a_raid1_with_two_registered_disks_uses_its_line(fake_runner):
     lines = [f"encrypteddrive-{uuid} UUID={uuid} /{uuid}\n" for uuid in (FIRST_UUID, SECOND_UUID)]
     luks.CRYPTTAB_PATH.write_text("".join(lines))
@@ -233,7 +239,7 @@ def test_the_degraded_command_keeps_the_options_of_the_registered_line(fake_runn
     luks.CRYPTTAB_PATH.write_text(f"encrypteddrive-{FIRST_UUID} UUID={FIRST_UUID} /key luks\n")
     luks.FSTAB_PATH.write_text("UUID=fs-uuid /data btrfs subvol=@data 0 2\n")
     fake_runner.success_by_fragment["isLuks /dev/sdb"] = True
-    fake_runner.outputs["filesystem show"] = ONE_LEFT
+    btrfs_says(fake_runner, ONE_LEFT)
     answers("sdb")
     with pytest.raises(LimError, match="mount -o degraded,subvol=@data "):
         single_drive.mount()

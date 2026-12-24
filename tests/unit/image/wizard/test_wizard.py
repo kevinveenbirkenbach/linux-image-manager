@@ -1,17 +1,17 @@
-from types import SimpleNamespace
-
 import pytest
 
 from lim import cli
 from lim.core import profiles
-from lim.core.device import Device, PluggedDisk
+from lim.core.device import ERASED, Device, PluggedDisk, unfinished
 from lim.core.errors import LimError
 from lim.image import wizard
 from lim.image.acquire import choosers, transfer
 from lim.image.initramfs.initramfs_tools import InitramfsToolsBackend
 from lim.image.plan import ImagePlan
+from lim.image.security import unlock
 from lim.image.session import ImageSession
-from tests.unit.image.wizard.wizard_stubs import stub_image_steps
+
+PHRASE = "correct horse"
 
 
 def _session(tmp_path):
@@ -42,9 +42,13 @@ class TestTransferDiskImage:
             boot_size="+512M",
         )
         plan.image_folder = tmp_path
+        session.luks_passphrase = PHRASE
 
         transfer.transfer_disk_image(plan, session)
 
+        unlocking = [(cmd, text) for _, cmd, text in fake_runner.calls if cmd[0] == "cryptsetup"]
+        assert [text for _, text in unlocking] == [f"{PHRASE}\n"] * 2
+        assert not any(PHRASE in " ".join(cmd) for cmd, _ in unlocking)
         assert fake_runner.find("losetup", "-Pf", "--show")
         assert fake_runner.find("mount", "-o", "ro", "/dev/loop9p1")
         assert fake_runner.find("mount", "-o", "ro", "/dev/loop9p2")
@@ -56,6 +60,12 @@ class TestTransferDiskImage:
         assert fake_runner.find("cp", "-a", "source-root")
         assert fake_runner.find("cp", "-a", "source-boot")
         assert fake_runner.find("losetup", "-d", "/dev/loop9")
+        assert unfinished() == {"/dev/sda": ERASED}
+
+    def test_a_forgotten_passphrase_encrypts_nothing(self, tmp_path, fake_runner):
+        with pytest.raises(LimError, match="No passphrase"):
+            transfer._create_encrypted_layout(ImagePlan(), _session(tmp_path))
+        assert fake_runner.find("cryptsetup") == []
 
     def test_copy_tree_uses_rsync_with_progress(self, fake_runner, monkeypatch):
         monkeypatch.setattr(transfer.shutil, "which", lambda _name: "/usr/bin/rsync")
@@ -67,40 +77,34 @@ class TestTransferDiskImage:
         transfer._copy_tree("/src", "/dst", ["-a"])
         assert fake_runner.find("cp", "-a", "/src/.", "/dst")
 
-    def test_encrypted_non_arch_dispatches_to_disk_image(
-        self, tmp_path, fake_runner, answers, monkeypatch
-    ):
+    def test_encrypted_non_arch_dispatches_to_disk_image(self, tmp_path, monkeypatch):
         calls = []
         monkeypatch.setattr(
             transfer, "transfer_disk_image", lambda plan, session: calls.append(plan.distribution)
         )
-        answers("N", "N")
         plan = ImagePlan(distribution="moode", encrypt_system=True)
         transfer.transfer_image(plan, _session(tmp_path))
         assert calls == ["moode"]
 
-    def test_arch_uses_tarball_path_not_disk_image(
-        self, tmp_path, fake_runner, answers, monkeypatch
-    ):
+    def test_arch_uses_tarball_path_not_disk_image(self, tmp_path, monkeypatch):
         disk, arch = [], []
         monkeypatch.setattr(transfer, "transfer_disk_image", lambda p, s: disk.append(p))
         monkeypatch.setattr(transfer, "transfer_arch_image", lambda p, s: arch.append(p))
-        answers("N", "N")
         plan = ImagePlan(distribution="arch", encrypt_system=True)
         transfer.transfer_image(plan, _session(tmp_path))
         assert len(arch) == 1
         assert disk == []
 
-    def test_non_interactive_transfer_skips_erase_prompts(self, tmp_path, fake_runner, monkeypatch):
+    def test_a_transfer_asks_and_wipes_nothing_by_itself(self, tmp_path, fake_runner, monkeypatch):
         monkeypatch.setattr(transfer, "transfer_disk_image", lambda p, s: None)
         plan = ImagePlan(distribution="raspios", encrypt_system=True)
-        transfer.transfer_image(plan, _session(tmp_path), interactive=False)
+        transfer.transfer_image(plan, _session(tmp_path))
         assert not fake_runner.find("wipefs")
 
-    def test_download_without_force_prompt_does_not_ask(self, tmp_path, fake_runner):
+    def test_a_download_does_not_ask(self, tmp_path, fake_runner):
         plan = ImagePlan(distribution="raspios", image_name="x.img.xz", source_url="http://h/x")
         plan.image_folder = tmp_path
-        transfer.download_image(plan, force_prompt=False)
+        transfer.download_image(plan, again=False)
         assert fake_runner.find("wget", "http://h/x")
 
 
@@ -155,16 +159,6 @@ class TestWizardSteps:
         result = wizard._build_authorized_keys(_session(tmp_path), pubkey)
         assert result.read_text() == "ssh-ed25519 AAAA user@host\n"
 
-    def test_ask_pubkey_rejects_missing(self, tmp_path, answers):
-        answers(str(tmp_path / "nope.pub"))
-        with pytest.raises(LimError, match="not found"):
-            wizard._ask_pubkey()
-
-    def test_ask_pubkey_rejects_empty(self, answers):
-        answers("")
-        with pytest.raises(LimError, match="No SSH public key"):
-            wizard._ask_pubkey()
-
     def test_apply_system_config_sets_hostname_and_enables_ssh(self, tmp_path):
         session = _session(tmp_path)
         (session.root_mount_path / "etc").mkdir()
@@ -190,35 +184,33 @@ class TestWizardSteps:
 
     @pytest.mark.usefixtures("fake_runner")
     def test_select_target_aborts_on_mismatch(self, answers, monkeypatch):
-        monkeypatch.setattr(wizard.device_module, "select_device", lambda: Device("sda"))
+        monkeypatch.setattr(wizard.device_module, "select_whole_disk", lambda: Device("sda"))
         answers("typo")
-        with pytest.raises(LimError, match="did not match"):
+        with pytest.raises(LimError, match="typed name is not"):
             wizard._select_target()
 
     def test_select_target_plans_the_erase(self, planned, monkeypatch):
-        monkeypatch.setattr(wizard.device_module, "select_device", lambda: Device("sda"))
+        monkeypatch.setattr(wizard.device_module, "select_whole_disk", lambda: Device("sda"))
         assert wizard._select_target() == PluggedDisk("sda", "plugged")
         assert planned == [(Device("sda"), wizard.write_plan.ERASES_DEVICE)]
 
 
-def test_path_like_hostname_is_refused_at_its_prompt(tmp_path, answers, monkeypatch):
-    monkeypatch.setattr(wizard.ui, "confirm", lambda _question: True)
-    stub_image_steps(monkeypatch, lambda _plan: None, SimpleNamespace(pw_dir=str(tmp_path)))
-    answers("../x")
-    with pytest.raises(LimError, match="no valid hostname"):
-        wizard._collect(ImagePlan(distribution="raspios"), None, auto_confirm=False)
+@pytest.mark.parametrize("refused", ["../x", "my pi", "-pi"])
+def test_a_hostname_that_is_none_is_asked_again(tmp_path, answers, monkeypatch, refused):
+    monkeypatch.setattr(unlock, "records_dir", lambda _home: tmp_path)
+    answers(refused, "pi")
+    assert wizard._ask_hostname("root", auto_confirm=False) == ("pi", False)
 
 
 GUIDED_PROFILES = [name for name in profiles.names() if profiles.load(name).command == "guided"]
 IMAGE_PROFILES = [name for name in profiles.names() if profiles.load(name).source is not None]
-PROMPTS_BEFORE_THE_KEY = {"arch": (), "raspios": (), "manjaro": ("gnome",)}
 
 
 @pytest.mark.parametrize("name", IMAGE_PROFILES)
 def test_a_profile_preselects_the_plan_its_prompts_would_build(name, answers):
     source = profiles.load(name).source
     prompted = ImagePlan(distribution=source.distribution)
-    answers(*PROMPTS_BEFORE_THE_KEY[source.distribution], source.key)
+    answers(source.key)
     choosers.DISTRIBUTION_CHOOSERS[source.distribution](prompted)
     preselected = ImagePlan()
     choosers.preselect(preselected, source)

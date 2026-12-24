@@ -19,6 +19,8 @@ from lim.storage.common import (
 from lim.storage.filesystem import Filesystem
 from lim.storage.undo import Undo, undone_on_failure
 
+NOT_BY_ITSELF, WHEN_IT_IS_USED = "noauto", "x-systemd.automount"
+
 
 def _in_crypttab(key: Path) -> bool:
     rows = tables.rows(tables.read(luks.CRYPTTAB_PATH))
@@ -115,7 +117,30 @@ def _name_another_folder(volume: Filesystem) -> None:
         ui.warning(f"Mounted on {mounted[0]} now, on {volume.mount_path()} after the restart.")
 
 
-def register(targets: list[StorageTarget]) -> None:
+def _mounts_by_itself(row: list[str]) -> bool:
+    options = tables.options(row)
+    return NOT_BY_ITSELF not in options or WHEN_IT_IS_USED in options
+
+
+def _tell_what_the_next_start_does(name: str, keys: dict, volume: Filesystem) -> None:
+    crypttab, fstab = tables.read(luks.CRYPTTAB_PATH), tables.read(luks.FSTAB_PATH)
+    opened = [tables.registered_row(crypttab, target.luks_path, target.uuid) for target in keys]
+    waits = any(NOT_BY_ITSELF in tables.options(row) for row in opened if row)
+    mounts = [
+        row
+        for row in tables.fstab_rows(fstab, volume.sources())
+        if _mounts_by_itself(row) and (not waits or row[0].startswith(MAPPER_FOLDER))
+    ]
+    if mounts:
+        ui.success(f"This machine opens and mounts {name} by itself from its next start on.")
+    else:
+        ui.success(
+            f"Registered {name}. A line of it says {NOT_BY_ITSELF}, so this machine does not mount "
+            "it by itself."
+        )
+
+
+def register(targets: list[StorageTarget], name: str) -> None:
     with undone_on_failure() as undo:
         keys = {target: _ensure_key(target, undo) for target in targets}
         volume = _volume_of(keys, undo)
@@ -126,3 +151,4 @@ def register(targets: list[StorageTarget]) -> None:
         tables.change(luks.CRYPTTAB_PATH, lambda text: _crypttab(text, keys), undo)
         tables.change(luks.FSTAB_PATH, lambda text: _fstab(text, volume, mount_path), undo)
     _name_lines_that_stop_the_boot()
+    _tell_what_the_next_start_does(name, keys, volume)

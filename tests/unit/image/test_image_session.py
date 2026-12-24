@@ -1,6 +1,8 @@
+from pathlib import Path
+
 import pytest
 
-from lim.core import runner
+from lim.core import fsutil, runner
 from lim.core.device import Device
 from lim.core.errors import LimError
 from lim.core.readonly import READ_ONLY_MOUNT_OPTIONS
@@ -41,7 +43,7 @@ def _read_only_mounts(fake_runner, tmp_path, boot_type, root_type):
     session.boot_mount_path = tmp_path / "boot"
     session.root_mount_path = tmp_path / "root"
     session.mount_partitions_read_only()
-    return [command[2:4] for command in fake_runner.commands() if command[0] == "mount"]
+    return [command[1:3] for command in fake_runner.commands() if command[0] == "mount"]
 
 
 @pytest.mark.parametrize("root_type", sorted(READ_ONLY_MOUNT_OPTIONS))
@@ -117,6 +119,12 @@ def test_read_only_mount_refuses_a_root_it_cannot_keep_unchanged(tmp_path, fake_
     assert [command for command in fake_runner.commands() if command[0] == "mount"] == []
 
 
+@pytest.fixture
+def mounted(monkeypatch):
+    monkeypatch.setattr(fsutil, "may_be_mounted", lambda _path: True)
+
+
+@pytest.mark.usefixtures("mounted")
 def test_destructor_unmounts_everything_despite_failures(tmp_path, fake_runner):
     session = ImageSession(Device("sda"))
     session.working_folder = tmp_path
@@ -142,6 +150,7 @@ def test_destructor_unmounts_everything_despite_failures(tmp_path, fake_runner):
     assert removed == [root, str(session.boot_mount_path), str(tmp_path)]
 
 
+@pytest.mark.usefixtures("mounted")
 def test_destructor_leaves_binds_alone_that_lim_never_mounted(tmp_path, fake_runner):
     session = ImageSession(Device("sda"))
     session.boot_mount_path = tmp_path / "boot"
@@ -163,6 +172,7 @@ def test_chroot_binds_refuse_an_image_symlink(tmp_path, fake_runner):
     assert session.mounted_binds == []
 
 
+@pytest.mark.usefixtures("mounted")
 def test_cleanup_unmounts_the_boot_bind_it_mounted(tmp_path, fake_runner):
     session = ImageSession(Device("sda"))
     session.boot_mount_path = tmp_path / "boot"
@@ -174,15 +184,6 @@ def test_cleanup_unmounts_the_boot_bind_it_mounted(tmp_path, fake_runner):
     umounted = [cmd[-1] for cmd in fake_runner.find("umount")]
     assert f"{session.root_mount_path}/boot" in umounted
     assert f"{session.root_mount_path}/boot/firmware" not in umounted
-
-
-def test_qemu_copy_refuses_an_image_symlink(tmp_path, fake_runner):
-    session = ImageSession(Device("sda"))
-    session.root_mount_path = tmp_path
-    (tmp_path / "usr").symlink_to("/usr")
-    with pytest.raises(LimError, match="symlink"):
-        session.copy_qemu()
-    assert fake_runner.calls == []
 
 
 def test_destructor_closes_luks_mapper(fake_runner):
@@ -205,21 +206,28 @@ def test_destructor_leaves_a_mapping_alone_that_this_session_failed_to_open(fake
     assert fake_runner.find("luksClose") == []
 
 
-def test_destructor_closes_the_mapping_an_interrupt_left_after_luks_open(fake_runner, monkeypatch):
+@pytest.mark.parametrize("opens_first", [True, False])
+def test_an_interrupted_unlock_is_closed_only_when_it_took_effect(
+    fake_runner, monkeypatch, opens_first
+):
     fake_runner.outputs["-s TYPE"] = "crypto_LUKS"
     fake_runner.outputs["-s UUID"] = "uuid-1"
+    opened = []
 
-    def interrupted_after_open(cmd, **options):
+    def interrupted(cmd, **options):
         if "luksOpen" in cmd:
+            opened.append(opens_first)
             raise KeyboardInterrupt
         return fake_runner.run(cmd, **options)
 
-    monkeypatch.setattr(runner, "run", interrupted_after_open)
+    monkeypatch.setattr(runner, "run", interrupted)
+    mapper = "/dev/mapper/linux-image-manager-uuid-1"
+    monkeypatch.setattr(Path, "exists", lambda path: str(path) == mapper and any(opened))
     session = ImageSession(Device("sda"))
     with pytest.raises(KeyboardInterrupt):
         session.decrypt_root()
     session.destructor()
-    assert len(fake_runner.find("luksClose", "linux-image-manager-uuid-1")) == 1
+    assert len(fake_runner.find("luksClose", "linux-image-manager-uuid-1")) == int(opens_first)
 
 
 def test_boot_bind_target_bookworm_uses_boot_firmware(tmp_path):

@@ -14,6 +14,16 @@ def refuse_symlinks(root: Path, path: Path) -> None:
             raise LimError(f"Refusing to write through the special file {current} inside {root}.")
 
 
+def may_be_mounted(path: Path) -> bool:
+    try:
+        path.lstat()
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True
+    return path.is_mount()
+
+
 def written_at(path: Path) -> int | None:
     # Exception: no st_ino, vfat numbers a file anew whenever its inode leaves the cache.
     try:
@@ -77,7 +87,7 @@ def ensure_line_in_file(line: str, path: str | Path) -> bool:
     content = path.read_text() if path.exists() else ""
     if line in content.splitlines():
         ui.warning(f"File {path} already contains the following entry:")
-        print(line)
+        ui.say(line)
         ui.info("Skipped.")
         return False
     with path.open("a") as handle:

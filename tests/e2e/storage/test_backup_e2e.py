@@ -14,11 +14,15 @@ DRIVE_MIB = 320
 
 
 def _back_up(target: blockdev.Drive, image_stem: Path) -> list[Step]:
-    return [select(target), Step("backup image path", image_stem), Step("Please confirm", "")]
+    return [
+        select(target),
+        Step("Name of the new image file", image_stem),
+        Step("Press Enter to start the copy", ""),
+    ]
 
 
 def _restore(target: blockdev.Drive, image_stem: Path) -> list[Step]:
-    return [select(target), Step("the image to restore, path", image_stem), confirm(target)]
+    return [select(target), Step("Name of the image file", image_stem), confirm(target)]
 
 
 @pytest.fixture
@@ -72,7 +76,7 @@ def _encrypted_drive(drives, tmp_path: Path) -> tuple[blockdev.Drive, Path]:
 def test_backup_of_a_mounted_drive_is_refused(drives, lim, tmp_path):
     drive, _ = _encrypted_drive(drives, tmp_path)
     lim("mount", [select(drive), passphrase_after(OPEN)])
-    with pytest.raises(AssertionError, match="is allready mounted"):
+    with pytest.raises(AssertionError, match="is already mounted"):
         lim("backup", [select(drive)])
     assert list(tmp_path.glob("backup*")) == []
 
@@ -116,10 +120,10 @@ def test_a_refused_restore_writes_nothing(source, lim, tmp_path):
 
     with pytest.raises(AssertionError, match="has room for"):
         lim("restore", _restore(target, tmp_path / "big")[:2])
-    with pytest.raises(AssertionError, match="is no backup image"):
+    with pytest.raises(AssertionError, match="There is no file"):
         lim("restore", _restore(target, tmp_path / "missing")[:2])
     wrong_name = [*_restore(target, tmp_path / "fits")[:2], Step("Type the device name", "sda")]
-    with pytest.raises(AssertionError, match="Typed name did not match"):
+    with pytest.raises(AssertionError, match="typed name is not"):
         lim("restore", wrong_name)
 
     assert blockdev.sha256(backing) == before

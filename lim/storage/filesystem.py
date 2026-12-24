@@ -5,7 +5,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from lim.core import luks, runner
+from lim.core import luks, runner, system
 from lim.core.errors import LimError
 from lim.storage import tables
 from lim.storage.common import MAPPER_FOLDER, NAME_PREFIX, mount_path_of
@@ -131,16 +131,17 @@ def _volume_on(mapper_path: str) -> Filesystem:
     if mounted_total:
         mount_points = _mount_points(BTRFS, paths)
         return replace(alone, total=mounted_total, paths=paths, mount_points=mount_points)
+    kind = _tag(mapper_path, "TYPE")
+    if kind != BTRFS:
+        return replace(alone, kind=kind, mount_points=_mount_points(kind, alone.paths))
+    system.require_tools(BTRFS)
     report = runner.output(["btrfs", "filesystem", "show", mapper_path], sudo=True, check=False)
     _, named, disks = report.rpartition(f"uuid: {uuid}")
     total = re.search(r"Total devices (\d+)", disks)
     listed = DEVICE_LINE.findall(disks)
     if named and total and listed:
         return _unmounted(alone, int(total[1]), listed)
-    kind = _tag(mapper_path, "TYPE")
-    if kind == BTRFS:
-        raise LimError(f"btrfs does not say which disks belong to {mapper_path}.")
-    return replace(alone, kind=kind, mount_points=_mount_points(kind, alone.paths))
+    raise LimError(f"btrfs does not say which disks belong to {mapper_path}.")
 
 
 def inspect(mapper_path: str) -> Filesystem:

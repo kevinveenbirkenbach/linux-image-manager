@@ -117,9 +117,9 @@ def add(root: Path, device: str, wanted: BindRequest, staged: list[Pending]) -> 
         ui.info(f"Clevis keyslot {found[0].slot} already carries this Tang binding.")
         return found[0].slot
     staged.append(Pending(root, device, before, found))
-    image_session.chroot_run(
-        root,
-        clevis.bind_argv(device, wanted.config()),
+    runner.run(
+        image_session.in_chroot(root, clevis.bind_argv(device, wanted.config())),
+        sudo=True,
         error_msg=f"clevis luks bind failed on {device}; the old binding stays in place.",
     )
     new = _added(device, before)

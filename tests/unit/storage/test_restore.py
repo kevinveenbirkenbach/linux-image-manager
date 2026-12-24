@@ -4,6 +4,7 @@ from pathlib import Path
 import pytest
 
 from lim.core import device as device_module
+from lim.core import write_plan
 from lim.core.device import Device
 from lim.core.errors import LimError
 from lim.image import backup
@@ -47,11 +48,11 @@ def test_restore_holds_the_disk_only_while_it_writes(fake_runner):
 
 
 def test_a_disk_taken_at_the_last_moment_is_not_free(monkeypatch):
-    monkeypatch.setattr(device_module, "refuse_changed", lambda _disk: None)
+    monkeypatch.setattr(write_plan, "refuse_changed", lambda _disk: None)
     missing = device_module.PluggedDisk("no-such-disk", "plugged")
     with (
         pytest.raises(LimError, match="/dev/no-such-disk is not free"),
-        device_module.reserved(missing),
+        write_plan.reserved(missing),
     ):
         pytest.fail("held")
 
@@ -81,6 +82,7 @@ def test_an_image_changed_while_lim_asks_is_not_written(fake_runner, image, monk
     with pytest.raises(LimError, match="was changed after lim had looked at it"):
         backup.run_restore()
     assert fake_runner.find("dd") == []
+    assert device_module.unfinished() == {}
 
 
 @pytest.mark.usefixtures("planned")
@@ -95,6 +97,7 @@ def test_an_image_that_shrinks_during_the_copy_is_no_success(image, monkeypatch,
     with pytest.raises(LimError, match="was changed after lim had looked at it"):
         backup.run_restore()
     assert "/dev/sdz, which may hold only a part of the backup" in capsys.readouterr().out
+    assert device_module.unfinished() == {"/dev/sdz": backup.PARTLY_RESTORED}
 
 
 @pytest.mark.usefixtures("planned")
@@ -119,3 +122,15 @@ def test_restore_says_when_linux_keeps_the_old_partitions(fake_runner, capsys, r
     fake_runner.success_by_fragment["blockdev --rereadpt /dev/sdz"] = read_again
     backup.run_restore()
     assert (OLD_PARTITIONS in capsys.readouterr().out) != read_again
+
+
+@pytest.mark.usefixtures("planned", "image", "fake_runner")
+def test_a_stop_after_the_copy_calls_the_backup_complete(monkeypatch, capsys):
+    def stopped() -> None:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(backup.runner, "sync_disks", stopped)
+    with pytest.raises(KeyboardInterrupt):
+        backup.run_restore()
+    assert device_module.unfinished() == {"/dev/sdz": backup.RESTORED}
+    assert "Left behind: the complete backup" in capsys.readouterr().out

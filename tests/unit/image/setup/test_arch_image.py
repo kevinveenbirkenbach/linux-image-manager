@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from lim import catalog
-from lim.core import system
+from lim.core import fsutil, system
 from lim.core.device import PluggedDisk
 from lim.core.errors import LimError
 from lim.image import session as image_session
@@ -34,7 +34,8 @@ HANG_SECONDS = 20
 
 
 @pytest.fixture
-def session(tmp_path):
+def session(tmp_path, monkeypatch):
+    monkeypatch.setattr(fsutil, "may_be_mounted", lambda _path: True)
     session = ImageSession(PluggedDisk("sda", "plugged"))
     session.working_folder = tmp_path
     session.boot_mount_path = tmp_path / "boot"
@@ -160,7 +161,7 @@ def test_remote_unlock_hooks_replace_whatever_the_image_ships(tmp_path, stock):
     MkinitcpioBackend().configure_initramfs(plan, tmp_path)
     content = path.read_text()
     assert "# HOOKS=(base)\n" in content
-    assert content.rsplit("HOOKS=(", 1)[1].rstrip(")\n").split() == UNLOCK_HOOKS
+    assert content.rsplit("HOOKS=(", 1)[1].split(")", 1)[0].split() == UNLOCK_HOOKS
 
 
 @pytest.mark.usefixtures("fake_runner")
@@ -171,9 +172,26 @@ def test_every_driver_listed_for_the_board_is_named_in_the_initramfs(tmp_path, m
     path = _conf(tmp_path, SYSTEMD_DEFAULT)
     plan = ImagePlan(distribution="arch", raspberry_pi_version="4", tor_unlock=True)
     MkinitcpioBackend().configure_initramfs(plan, tmp_path)
-    modules = path.read_text().split("MODULES=(", 1)[1].split(")", 1)[0].split()
+    modules = path.read_text().rsplit("MODULES=(", 1)[1].split(")", 1)[0].split()
     assert {"made-up-mac?", "made-up-phy"} <= set(modules)
     assert "of-another-board" not in modules
+
+
+@pytest.mark.parametrize(
+    ("hooks", "reason"),
+    [
+        ("HOOKS=(base netconf tor dropbear encryptssh)\n", "already has the dropbear hook"),
+        ("", "No active HOOKS array"),
+        ('HOOKS=(base "$EXTRA")\n', "plain hook names"),
+    ],
+)
+def test_a_config_lim_cannot_use_stays_as_it_is(tmp_path, hooks, reason):
+    (tmp_path / "etc").mkdir()
+    path = _conf(tmp_path, hooks)
+    before = path.read_text()
+    with pytest.raises(LimError, match=reason):
+        MkinitcpioBackend().configure_initramfs(ImagePlan(raspberry_pi_version="4"), tmp_path)
+    assert path.read_text() == before
 
 
 def test_hooks_of_a_drop_in_are_the_ones_replaced(tmp_path):

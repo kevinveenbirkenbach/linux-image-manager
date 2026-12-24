@@ -6,7 +6,13 @@ from lim.core.errors import LimError
 from lim.image import backup
 from lim.storage import common, filesystem, lock, raid1, single_drive
 from lim.storage.undo import Undo
-from tests.unit.storage.conftest import FIRST_UUID, NO_SUID, SECOND_UUID, SINGLE_UUID
+from tests.unit.storage.conftest import (
+    FIRST_UUID,
+    NO_SUID,
+    SECOND_UUID,
+    SINGLE_UUID,
+    btrfs_says,
+)
 from tests.unit.storage.test_setup import RAID1_REPORT
 
 pytestmark = pytest.mark.usefixtures("block_devices")
@@ -107,7 +113,7 @@ def test_mount_uses_the_registered_folder_of_a_disk_open_under_another_name(
 
 def test_mount_names_the_command_for_a_raid1_with_one_disk(fake_runner, answers, media):
     fake_runner.success_by_fragment["isLuks /dev/sdb"] = True
-    fake_runner.outputs["filesystem show"] = ONE_LEFT
+    btrfs_says(fake_runner, ONE_LEFT)
     answers("sdb")
     folder = media / "encrypteddrive-fs-uuid"
     command = f"mount -o degraded,nosuid,nodev {FIRST} {folder}"
@@ -136,7 +142,7 @@ def test_umount_closes_the_chosen_disk_last_so_that_it_can_be_taken_up_again(fak
     fake_runner.success_by_fragment["isLuks /dev/sdb"] = True
     fake_runner.success_by_fragment["status encrypteddrive"] = True
     fake_runner.outputs["NAME,TYPE /dev/sdb"] = f"/dev/sdb disk\n{FIRST} crypt"
-    fake_runner.outputs["filesystem show"] = RAID1_REPORT
+    btrfs_says(fake_runner, RAID1_REPORT)
     answers("sdb")
     single_drive.umount()
     closed = [cmd[-1] for cmd in fake_runner.find("luksClose")]
@@ -151,7 +157,7 @@ def test_umount_of_a_closed_disk_changes_nothing(fake_runner, answers):
 
 
 def test_a_raid1_is_named_after_its_file_system_and_found_by_older_lines(fake_runner, media):
-    fake_runner.outputs["filesystem show"] = RAID1_REPORT
+    btrfs_says(fake_runner, RAID1_REPORT)
     volume = filesystem.inspect(FIRST)
     assert volume.complete
     assert volume.sources()[0] == "UUID=fs-uuid"
@@ -162,9 +168,7 @@ def test_a_raid1_is_named_after_its_file_system_and_found_by_older_lines(fake_ru
 
 def test_a_label_on_a_foreign_disk_names_no_other_disk(fake_runner):
     label = "x'  uuid: fs-uuid\n\tTotal devices 1\n\tdevid 1 size 1 used 1 path /dev/mapper/home\n"
-    fake_runner.outputs["filesystem show"] = RAID1_REPORT.replace(
-        "Label: none", f"Label: '{label}'"
-    )
+    btrfs_says(fake_runner, RAID1_REPORT.replace("Label: none", f"Label: '{label}'"))
     assert "/dev/mapper/home" in fake_runner.outputs["filesystem show"]
     volume = filesystem.inspect(FIRST)
     assert volume.paths == (FIRST, FIRST.replace(FIRST_UUID, SECOND_UUID))

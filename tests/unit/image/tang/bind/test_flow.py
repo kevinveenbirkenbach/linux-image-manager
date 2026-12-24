@@ -209,17 +209,18 @@ class TestBootUpdateFlow:
         assert not (tmp_path / "home").exists()
         assert tang.wireguard.transport_config.exists()
 
-    @pytest.mark.parametrize(("duplicates", "exits"), [(True, True), (False, False)])
+    @pytest.mark.parametrize("duplicates", [True, False])
     def test_check_reports_duplicates_without_a_change(
-        self, monkeypatch, tmp_path, duplicates, exits
+        self, monkeypatch, tmp_path, capsys, duplicates
     ):
         session = build_image(tmp_path, InitramfsToolsBackend())
         for name in ("decrypt_root_read_only", "mount_partitions_read_only"):
             monkeypatch.setattr(session, name, lambda: None)
         monkeypatch.setattr(boot_update.files, "report", lambda *_args: True)
         monkeypatch.setattr(binding, "report_duplicates", lambda _device: duplicates)
-        if exits:
+        if duplicates:
             with pytest.raises(SystemExit):
                 boot_update._check(make_options(check=True), session)
+            assert "without --check" not in capsys.readouterr().out
         else:
             boot_update._check(make_options(check=True), session)

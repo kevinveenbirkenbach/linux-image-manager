@@ -184,7 +184,7 @@ class InitramfsToolsBackend(InitramfsBackend):
         if plan.tor_unlock and "tor_ntp=" not in text:
             text = f"{text} tor_ntp={_NTP_SERVER_IP}"
         cmdline_txt.write_text(text + "\n")
-        ui.info(f"Content of {cmdline_txt}:{cmdline_txt.read_text()}")
+        ui.info(f"Content of {cmdline_txt}:\n{cmdline_txt.read_text()}")
 
     def host_public_keys(self, root: Path) -> list[str]:
         key_paths = [

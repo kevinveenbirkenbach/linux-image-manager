@@ -1,11 +1,10 @@
 from pathlib import Path
 
-from lim.core import runner, ui
+from lim.core import runner
 from lim.core.errors import LimError
 
 
 def attach(image_path: Path) -> str:
-    ui.info(f"Attaching {image_path} as a loop device...")
     loop = runner.output(
         ["losetup", "-Pf", "--show", str(image_path)],
         sudo=True,

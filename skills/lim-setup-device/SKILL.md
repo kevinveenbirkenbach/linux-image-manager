@@ -28,7 +28,7 @@ terminal.
 - x86 mini-PC: lim encrypts Raspberry Pi images only today, so this device
   stays unencrypted. lim asks for the image again; the profile's is an
   installer, so it belongs on a USB stick that the mini-PC then boots.
-- RAID1 server: lim turns two disks into one encrypted data store. It
+- RAID1 server: lim turns two disks into one encrypted volume. It
   installs no operating system.
 
 ## 3. Device
@@ -47,32 +47,37 @@ lim --type guided --profile <profile>
 Tell them what lim asks, in this order:
 
 1. Their sudo password, because lim starts itself again as root.
-2. Enter to start, then `y` to continue.
-3. The device name from step 3, twice: once to select the disk, once under
+2. `y` to continue.
+3. On a machine that cannot run ARM programs yet: `y` to install
+   qemu-user-static.
+4. The device name from step 3, twice: once to select the disk, once under
    the plan.
-4. The hostname from step 1. When an unlock record for it exists, lim asks
+5. The hostname from step 1. When an unlock record for it exists, lim asks
    whether to replace it: `y` only when this same device is flashed again,
    otherwise another hostname. lim also asks for another one when it differs
    from a saved record's name only in case.
-5. The login user from step 1, its password twice, and the full path of the
-   SSH public key, such as `/home/<user>/.ssh/id_ed25519.pub`. lim runs as
-   root, so `~` would be root's home.
-6. On a machine that cannot run ARM programs yet: `y` to install
-   qemu-user-static.
-7. After the download, for cryptsetup: `YES` in capital letters, the LUKS
-   passphrase twice, and once more to open the new disk.
+6. The login user from step 1, its password twice, and the path of the SSH
+   public key, such as `~/.ssh/id_ed25519.pub`.
+7. The new passphrase of the disk, twice. It is the last question: from then
+   on lim works alone.
+
+An answer lim cannot use is asked again. A wrong name under the plan ends lim
+before it writes anything.
 
 The disk stays plugged in until lim has finished: lim checks it again before
 it writes and stops when it was unplugged, swapped or taken into use.
 
 ## 5. Unlock
 
-When the user reports that lim finished, ask for the lines around `Encrypted
-Linux image is ready`. lim finishes the image even when it could not save how
-to unlock it, so neither the end of the run nor a record of that name is a
-proof. Go on only when lim printed both `Saved unlock target` and `Pinned the
-initramfs host key` there: name the saved unlock record, which is the hostname
-they gave, and hand over to the `lim-unlock` skill for the first boot.
+When the user reports that lim finished, ask for everything lim printed after
+the last `Running:` line that ends in `chpasswd`; near its end stands
+`Encrypted Linux image is ready`. The lines before it hold the user's SSH
+public key with its comment, so do not ask for them. lim finishes the image
+even when it could not save how to unlock it, so neither the end of the run
+nor a record of that name is a proof. Go on only when lim printed both `Saved
+unlock target` and `Pinned the initramfs host key` there: name the saved
+unlock record, which is the hostname they gave, and hand over to the
+`lim-unlock` skill for the first boot.
 
 When one of the two is missing, show the warning lim printed instead and
 follow it. When it says that another run saved the record, the disk has to be

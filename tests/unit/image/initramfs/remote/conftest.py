@@ -28,7 +28,7 @@ def received_key(tmp_path, monkeypatch):
 def fake_ssh(monkeypatch):
     fake = FakeSsh()
     monkeypatch.setattr(remote, "capture", fake.capture)
-    monkeypatch.setattr(remote, "stream", fake.stream)
+    monkeypatch.setattr(remote.runner, "stream", fake.stream)
     return fake
 
 

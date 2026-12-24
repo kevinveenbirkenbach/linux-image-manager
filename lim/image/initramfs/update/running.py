@@ -131,7 +131,7 @@ def _package_lock(backend: InitramfsBackend, root: Path) -> Iterator[None]:
     adapter = transaction.ADAPTERS[package_hooks.package_manager(backend)]
     with system.finish_first() as stops, adapter.exclusive(root), system.on_stop(system.interrupt):
         if stops:
-            raise KeyboardInterrupt
+            raise KeyboardInterrupt(stops[0])
         yield
 
 

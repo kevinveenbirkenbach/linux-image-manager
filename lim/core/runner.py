@@ -7,6 +7,8 @@ from lim.core import system, ui
 from lim.core.errors import LimError
 
 COMMAND_NOT_FOUND = 127
+SSH_FAILED = 255
+CHUNK_BYTES = 4096
 
 
 def opened(descriptor: int) -> str:
@@ -21,7 +23,7 @@ def _with_sudo(cmd: list[str], *, sudo: bool) -> list[str]:
 
 
 def _not_found_message(cmd: list[str]) -> str:
-    return f"Command not found: {cmd[0]}; please install it."
+    return f"Command not found: {cmd[0]}. Install it on this machine, then start again."
 
 
 def _failed_message(cmd: list[str], returncode: int) -> str:
@@ -37,14 +39,14 @@ def run(
     error_msg: str | None = None,
 ) -> subprocess.CompletedProcess:
     cmd = _with_sudo(cmd, sudo=sudo)
-    ui.info(f"Running: {shlex.join(cmd)}")
+    ui.command(shlex.join(cmd))
     try:
         # Exception: an interrupted subprocess.run kills the command but not its children.
         with system.finish_first():
             result = subprocess.run(cmd, input=input_text, text=True, check=False)
     except FileNotFoundError:
         if check:
-            raise LimError(error_msg or _not_found_message(cmd)) from None
+            raise LimError(_not_found_message(cmd)) from None
         ui.warning(_not_found_message(cmd))
         return subprocess.CompletedProcess(cmd, COMMAND_NOT_FOUND)
     if check and result.returncode != 0:
@@ -73,7 +75,7 @@ def output(
         result = subprocess.run(cmd, text=True, capture_output=True, check=False)
     except FileNotFoundError:
         if check:
-            raise LimError(error_msg or _not_found_message(cmd)) from None
+            raise LimError(_not_found_message(cmd)) from None
         ui.warning(_not_found_message(cmd))
         return ""
     if check and result.returncode != 0:
@@ -92,6 +94,21 @@ def succeeds(cmd: list[str], *, sudo: bool = False) -> bool:
     except FileNotFoundError:
         ui.warning(_not_found_message(cmd))
         return False
+
+
+def stream(cmd: list[str], *, with_errors: bool) -> tuple[int, str]:
+    ui.command(shlex.join(cmd))
+    try:
+        process = subprocess.Popen(
+            cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT if with_errors else None
+        )
+    except FileNotFoundError:
+        raise LimError(_not_found_message(cmd)) from None
+    chunks = []
+    for chunk in iter(lambda: process.stdout.read1(CHUNK_BYTES), b""):
+        chunks.append(chunk)
+        ui.pass_on(chunk)
+    return process.wait(), b"".join(chunks).decode(errors="replace")
 
 
 def _close(stream: IO[bytes] | None) -> None:
@@ -135,7 +152,7 @@ def pipeline(
         _with_sudo(cmd, sudo=sudo_last and index == len(cmds) - 1) for index, cmd in enumerate(cmds)
     ]
     pretty = " | ".join(shlex.join(cmd) for cmd in prepared)
-    ui.info(f"Running: {pretty}")
+    ui.command(pretty)
     with system.finish_first():
         processes = _spawn(prepared)
         for process in processes:

@@ -6,6 +6,7 @@ import signal
 import subprocess
 import sys
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 
 import pytest
@@ -55,6 +56,7 @@ class FakeRunner:
         self.busy: set[str] = set()
         self.swapped: set[str] = set()
         self.held: list[str] = []
+        self.required: list[str] = []
 
     def busy_reason(self, path: str) -> str:
         return os.strerror(errno.EBUSY) if path in self.busy else ""
@@ -129,6 +131,12 @@ class FakeRunner:
         return result
 
 
+@pytest.fixture(autouse=True)
+def no_disk_written_yet(monkeypatch):
+    monkeypatch.setattr(device, "_unfinished", {})
+    monkeypatch.setattr(device, "overwritten", set())
+
+
 @pytest.fixture
 def fake_runner(monkeypatch):
     fake = FakeRunner()
@@ -140,26 +148,39 @@ def fake_runner(monkeypatch):
     monkeypatch.setattr(runner, "sync_disks", fake.sync_disks)
     monkeypatch.setattr(device, "busy_reason", fake.busy_reason)
     monkeypatch.setattr(device, "disk_sequence", fake.disk_sequence)
-    monkeypatch.setattr(device, "reserved", fake.reserved)
+    monkeypatch.setattr(write_plan, "reserved", fake.reserved)
     monkeypatch.setattr(write_plan, "hold_name", fake.held.append)
+    monkeypatch.setattr(system, "require_tools", lambda *names: fake.required.extend(names))
     return fake
+
+
+def _end_the_questions(ended: list[str], tell: Callable, *told: object) -> None:
+    ended.append(tell.__name__)
+    tell(*told)
 
 
 @pytest.fixture
 def answers(monkeypatch):
     queue: list[str | Callable[[], str]] = []
+    ended: list[str] = []
 
     def fake_ask(question: str) -> str:
+        assert not ended, f"asked after the last question: {question}"
         assert queue, f"No scripted answer left for question: {question}"
         reply = queue.pop(0)
         return reply() if callable(reply) else reply
 
+    monkeypatch.setattr(ui, "at_a_terminal", lambda: True)
     monkeypatch.setattr(ui, "ask", fake_ask)
     monkeypatch.setattr(ui, "ask_secret", fake_ask)
+    for name in ("last_question", "last_question_but_the_passphrase"):
+        monkeypatch.setattr(ui, name, partial(_end_the_questions, ended, getattr(ui, name)))
 
     def feed(*items: str | Callable[[], str]) -> None:
+        ended.clear()
         queue.extend(items)
 
+    feed.ended = ended
     return feed
 
 
@@ -170,7 +191,7 @@ def home(tmp_path, monkeypatch):
     owner = pwd.struct_passwd(("op", "x", os.getuid(), os.getgid(), "", str(home), "/bin/sh"))
     monkeypatch.setattr(system, "real_home", lambda: home)
     monkeypatch.setattr(system, "real_user", lambda: "op")
-    monkeypatch.setattr(register.pwd, "getpwnam", lambda _name: owner)
+    monkeypatch.setattr(register.pwd, "getpwnam", {"op": owner}.__getitem__)
     return home
 
 

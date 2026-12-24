@@ -1,4 +1,5 @@
 import getpass
+import shlex
 import shutil
 import socket
 import subprocess
@@ -9,7 +10,8 @@ SSHD = shutil.which("sshd")
 SSH = shutil.which("ssh")
 SSH_KEYGEN = shutil.which("ssh-keygen")
 UNLOCK_PHRASE = "correct horse battery staple"
-UNLOCK_SCRIPT = Path(__file__).parent / "fixtures" / "unlock.sh"
+FIXTURES = Path(__file__).parent / "fixtures"
+UNLOCK_SCRIPTS = {"arch": FIXTURES / "unlock.sh", "debian": FIXTURES / "unlock-debian.sh"}
 _START_TIMEOUT = 10
 
 
@@ -25,13 +27,14 @@ def keygen(path: Path, kind: str) -> str:
 
 
 class FakeInitramfs:
-    def __init__(self, work_dir: Path, client_public_key: str) -> None:
+    def __init__(self, work_dir: Path, client_public_key: str, system: str) -> None:
         self.work_dir = work_dir
         self.work_dir.mkdir(parents=True, exist_ok=True)
         self.port = free_port()
         self.received = work_dir / "received"
         self.host_public_key = keygen(work_dir / "host_key", "ecdsa")
         (work_dir / "authorized_keys").write_text(client_public_key + "\n")
+        unlock = ["/bin/sh", str(UNLOCK_SCRIPTS[system]), str(self.received), UNLOCK_PHRASE]
         self.config = work_dir / "sshd_config"
         self.config.write_text(
             f"Port {self.port}\n"
@@ -43,7 +46,7 @@ class FakeInitramfs:
             f"AuthorizedKeysFile {work_dir / 'authorized_keys'}\n"
             "PasswordAuthentication no\n"
             "KbdInteractiveAuthentication no\n"
-            f"ForceCommand /bin/sh {UNLOCK_SCRIPT} {self.received}\n"
+            f"ForceCommand {shlex.join(unlock)}\n"
         )
         self.log = work_dir / "sshd.log"
         self.process: subprocess.Popen | None = None
@@ -96,10 +99,10 @@ def hermetic(argv: list[str], port: int, identity: Path, config: str) -> list[st
     ]
 
 
-def deliver(argv: list[str], env: dict[str, str]) -> subprocess.CompletedProcess:
+def deliver(argv: list[str], env: dict[str, str], typed: str) -> subprocess.CompletedProcess:
     return subprocess.run(
         argv,
-        input=UNLOCK_PHRASE + "\n",
+        input=typed,
         capture_output=True,
         text=True,
         env=env,

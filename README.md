@@ -39,28 +39,46 @@ Commands that erase a disk (`guided`, `image`, `single`, `raid1`, `restore`), `b
 
 | `--type`      | Description                                                                 |
 |---------------|-----------------------------------------------------------------------------|
-| `image`       | Download, verify and transfer a Linux image to a device, incl. optional LUKS encryption and Raspberry Pi configuration. |
-| `single`      | Set up LUKS encryption with Btrfs on a single drive.                        |
-| `raid1`       | Set up an encrypted virtual Btrfs RAID1 across two drives.                  |
+| `guided`      | Turn a Raspberry Pi card into an encrypted device you can unlock from afar. Runs when you type `lim` alone. |
+| `image`       | Download, verify and write a Linux image to a disk, incl. optional LUKS encryption and Raspberry Pi configuration. |
+| `single`      | Encrypt one disk with LUKS and Btrfs; erases it.                            |
+| `raid1`       | Encrypt two disks as one Btrfs RAID1; erases both.                          |
 | `profiles`    | List the bundled hardware profiles (no root); `--type guided --profile NAME` starts from one. |
-| `backup`      | Copy an unmounted memory device to a new image file with dd; never overwrites an image. |
-| `restore`     | Write a backup image back to a memory device and overwrite it.              |
+| `remote-unlock` | Unlock a saved device over SSH, directly or through Tor (no root).        |
+| `boot-update` | Update the boot files of an encrypted disk; with `--remote` over SSH.       |
+| `backup`      | Copy an unmounted disk to a new image file; never overwrites an image.      |
+| `restore`     | Write an image file back to a disk; erases it.                              |
 | `chroot`      | Mount an image and open a shell inside it.                                  |
-| `mount`       | Unlock and mount an encrypted drive; run it for both disks of a RAID1.      |
-| `umount`      | Unmount an encrypted drive and close its mapper, for a RAID1 both.          |
-| `single-boot` | Register a single encrypted drive for automount on boot (keyfile, crypttab, fstab). |
-| `raid1-boot`  | Register an encrypted RAID1 for automount on boot.                          |
-| `unlock`      | Decrypt the encfs data store.                                               |
-| `lock`        | Lock the encfs data store.                                                  |
-| `import`      | Import personal data from the system into the encrypted store.              |
-| `export`      | Export personal data from the encrypted store back to the system.           |
+| `mount`       | Unlock and mount an encrypted disk; run it for both disks of a RAID1.       |
+| `umount`      | Unmount and lock an encrypted disk, for a RAID1 both.                       |
+| `single-boot` | Open an encrypted disk at every start of this machine.                      |
+| `raid1-boot`  | Open an encrypted RAID1 at every start of this machine.                     |
+| `unlock`      | Open the encrypted data folder (encfs).                                     |
+| `lock`        | Close the encrypted data folder (encfs).                                    |
+| `import`      | Copy personal data from this machine into the data folder.                  |
+| `export`      | Copy personal data from the data folder back to this machine.               |
 
 ### Command-Line Options
 
-- **`--type`** *(required)*: Choose the command to execute (see table above).
-- **`--auto-confirm`** *(optional)*: Bypass the confirmation prompt before execution.
+- **`--type`** *(optional)*: Choose the command to execute (see table above). Without it, `lim` starts `guided`.
+- **`--auto-confirm`** *(optional)*: Start without the first question ("Press Enter to start"). Every later question stays, also the one that asks for the name of the disk. `guided` stops when the hostname has an unlock record already.
+- **`--profile NAME`** *(optional, `guided`)*: Start from a hardware profile; `lim --type profiles` lists them.
 - **`--catalog PATH`** *(optional)*: Use another image catalog instead of the bundled `lim/distributions.yml` (same schema; it may also set `arch_download_url` and `keyserver`). Because that file decides download URLs, checksums and signing keys, it needs **`--catalog-sha256 DIGEST`**: `lim` refuses the file unless its sha256 equals the pinned digest (`sha256sum PATH`). The image flow tests use it to point `lim` at a local mirror and a throwaway signing key.
-- **`--help`** *(optional)*: Display detailed help information.
+- **`--help`** *(optional)*: Display every flag, grouped by the command it belongs to.
+
+### Answers From a Script
+
+`lim` also takes its answers from a pipe, one line for each question. What `lim` does not ask for itself, such as the passphrase that `cryptsetup` or `ssh` asks for, comes after its answers in the same pipe. `chroot` and `boot-update` can ask one question after that passphrase: whether to install `qemu-user-static`. New versions can ask in another order, so read the dialogue once more after an update. Against scripts for older versions, this has changed:
+
+- **`guided`** starts with "Continue? (y/N)"; there is no Enter before it. The empty line of an old script now means no, and `lim` ends without a change.
+- **Yes and no**: `Y` and `yes` now mean yes too; before, only `y` did.
+- **Where `lim` asks a terminal again**, such as after an unknown disk or `maybe` to a yes/no question, it ends with a failure when the answers come from a pipe. It does not show that answer, because it can be a password in the wrong line.
+- **`remote-unlock`** takes the address of a saved device from a pipe only when it is an IP address, a name with a dot or the name of the device; an empty line means the saved address. Anything else can be the passphrase in the wrong line.
+- **`image`** asks only what fits the image: whether to download it again only when it is on this machine already, and for a file system only when `lim` configures the system, after the question about writing.
+- **`guided`, `image`, `single` and `raid1`** ask for the new passphrase twice, before the work. The `YES` for `cryptsetup` is gone.
+- **Passwords and new passphrases** come from the pipe like every other answer. Before, `lim` asked for the login password at the terminal when there was one.
+
+`lim` ends with 0 when it did what you answered, also when you answered no and nothing was written. It ends with 1 after a failure, after a stop by Ctrl+C, `SIGTERM` or `SIGHUP`, when you do not type the name of the disk under the plan, and after a no to something it cannot go on without, such as an image without verification. `boot-update --check` ends with 1 when the boot side needs an update and with 2 after a failure or a stop. `remote-unlock` ends with 0 only when the device took the passphrase. `chroot` ends with 0 whatever the last command in its shell returned.
 
 ### Example Commands
 
@@ -68,19 +86,22 @@ Commands that erase a disk (`guided`, `image`, `single`, `raid1`, `restore`), `b
 # Display help
 lim --help
 
+# Set up an encrypted Raspberry Pi step by step
+lim
+
 # Execute the Linux image setup
 lim --type image
 
-# Run the single drive encryption setup without a confirmation prompt
+# Encrypt one disk, without the start question
 lim --type single --auto-confirm
 
 # Set up an encrypted RAID1
 lim --type raid1
 
-# Back up a memory device to an image file
+# Back up a disk to an image file
 lim --type backup
 
-# Write that image back to a memory device
+# Write that image back to a disk
 lim --type restore
 
 # Enter a chroot environment for a Linux image
@@ -234,8 +255,8 @@ onion service?"* during an encrypted `lim --type image` setup, the image gets:
 - `tor` and `busybox` installed, plus a custom `tor` mkinitcpio hook ordered
   between `netconf` and `dropbear`.
 - A v3 onion service key generated **offline** inside the image chroot; the
-  resulting `.onion` address is printed at the end of the setup and stays
-  stable across reboots and IP changes.
+  resulting `.onion` address is printed during the setup and stays stable
+  across reboots and IP changes.
 - An NTP clock sync in early userspace (boards like the Raspberry Pi have no
   RTC and would otherwise boot with a clock Tor rejects). Override the server
   with the kernel parameter `tor_ntp=<host>`.
@@ -244,13 +265,15 @@ After booting the device, unlock it from any machine with a running Tor
 client:
 
 ```bash
-torsocks ssh root@<onion-address>
+torsocks ssh root@<onion-address>                          # Arch Linux ARM
+torsocks ssh -t root@<onion-address> cryptroot-unlock      # Raspberry Pi OS
 ```
 
-Typing the LUKS passphrase into that shell resumes the boot. Tor is an
+Type the LUKS passphrase when the device asks for it; the boot then goes on. Tor is an
 additional path, useful behind NAT/CGNAT where no port forwarding is possible.
 For a direct unlock, run `lim --type remote-unlock`, pick the saved device and type its
 IP: ssh then checks the host key pinned at build time and refuses any other.
+Only `guided` and `boot-update` save a device for `remote-unlock`, `image` does not.
 The image's sshd host keys are generated at build time and kept at first boot,
 so one image file flashed to two cards shares those keys; build one image per device.
 
@@ -260,17 +283,17 @@ read it and impersonate the onion service, so treat the address as
 non-secret. Access control remains the SSH public key
 (`/etc/dropbear/root_key`), exactly as with the direct unlock.
 
-**Boot update trusts the image:** `lim boot-update` rebuilds the initramfs
+**Boot update trusts the image:** `lim --type boot-update` rebuilds the initramfs
 inside the image, so it runs the image's own `update-initramfs` or
 `mkinitcpio`, `dropbearkey` and package manager as root in a chroot on your
 machine, with `/dev`, `/sys` and `/proc` bound in. Only update images you
 built and control: a tampered image gets root on the machine that updates it.
 
-**Boot update keeps a backup:** before its first write, `lim boot-update`
-copies the old boot side with its private keys (onion key, SSH host keys and
-Tang transport) to `~/.local/share/lim/boot-backups/` on your machine or, with
-`--remote`, to `/var/backups/lim/boot/` on the device. Only root can read it.
-Delete the backup once the device has booted.
+**Boot update keeps a backup:** before its first write, `lim --type
+boot-update` copies the old boot side with its private keys (onion key, SSH
+host keys and Tang transport) to `~/.local/share/lim/boot-backups/` on your
+machine or, with `--remote`, to `/var/backups/lim/boot/` on the device. Only
+root can read it. Delete the backup once the device has booted.
 
 ## Tang Unlock and Tamper Check 🔐
 
@@ -299,7 +322,7 @@ The unit suite mocks every tool that reads or changes the system, so it runs saf
 | `make test` | `e2e` | unit tests plus rootless, offline end-to-end tests (onion keygen, SSH host keys, their pinning and the SSH settings) |
 | `make test-e2e-root` | `e2e_root` | storage, boot registration, backup and the image flow against loop devices; uses `sudo` and changes `/etc/crypttab`, `/etc/fstab` (backed up and restored) |
 | `make test-guided-arch` | `e2e_root` and `e2e_net` | `lim --type guided` with today's Arch Linux ARM image on a loop device of 16 GB, up to the finished disk; uses `sudo`, needs the internet and can take hours without an aarch64 machine |
-| `make test-fuse` | `e2e_fuse` | the encfs data store (`import`, `lock`, `unlock`, `export`) |
+| `make test-fuse` | `e2e_fuse` | the encrypted data folder (`import`, `lock`, `unlock`, `export`) |
 | `make test-qemu`, `test-qemu-debian`, `test-qemu-tor`, `test-qemu-aarch64` | `e2e_vm` | build, boot and unlock an encrypted VM (see [tests/e2e/qemu/README.md](tests/e2e/qemu/README.md)) |
 | `make test-tor` | `e2e_net` | a passphrase over a live onion service |
 | `make test-docker` | `e2e_docker` | pinned host keys against the keys dropbear serves on Arch and Debian |

@@ -28,34 +28,31 @@ def configure_ssh_key(
             f'The ssh key "{public_key_path}" can\'t be copied to '
             f'"{authorized_keys}" because it doesn\'t exist.'
         )
-    ui.info("Copy ssh key to target...")
+    ui.info(f"Copying {source} to {authorized_keys}...")
     fsutil.refuse_symlinks(root, authorized_keys)
     target_ssh_folder.mkdir(parents=True, exist_ok=True)
     authorized_keys.write_text(source.read_text())
-    ui.info(f"{authorized_keys} contains the following: {authorized_keys.read_text()}")
-    ui.info("Set permissions with chmod...")
     target_ssh_folder.chmod(0o700)
     authorized_keys.chmod(0o600)
 
 
-def select_target_user(root: Path) -> tuple[str, str]:
+def select_target_user(root: Path, *, rename: bool) -> tuple[str, str]:
     target_home_path = root / "home"
     fsutil.refuse_symlinks(root, target_home_path)
     home_entries = sorted(path.name for path in target_home_path.iterdir())
     if not home_entries:
         raise LimError(f"No home directory found under {target_home_path}.")
-    default_username = home_entries[0]
-    rename = default_username != ADMINISTRATOR_USERNAME and ui.confirm(
-        f"Should the {default_username} be renamed to {ADMINISTRATOR_USERNAME}? "
-    )
-    if not rename:
+    if len(home_entries) > 1:
+        raise LimError(
+            f"The system has several login users ({', '.join(home_entries)}), and lim cannot tell "
+            "which one you mean. No user was changed."
+        )
+    [default_username] = home_entries
+    if not rename or default_username == ADMINISTRATOR_USERNAME:
         return default_username, default_username
     fsutil.refuse_symlinks(root, target_home_path / default_username)
     fsutil.refuse_symlinks(root, target_home_path / ADMINISTRATOR_USERNAME)
-    ui.info(
-        f"Rename home directory from {target_home_path / default_username} "
-        f"to {target_home_path / ADMINISTRATOR_USERNAME}..."
-    )
+    ui.info(f"Renaming the login user {default_username} to {ADMINISTRATOR_USERNAME}...")
     runner.run(
         [
             "mv",
@@ -64,25 +61,19 @@ def select_target_user(root: Path) -> tuple[str, str]:
             str(target_home_path / ADMINISTRATOR_USERNAME),
         ],
         sudo=True,
-        error_msg="Failed to rename home directory",
+        error_msg=f"Renaming the home folder of {default_username} failed.",
     )
     return default_username, ADMINISTRATOR_USERNAME
 
 
-def change_passwords(root: Path, target_username: str) -> None:
-    password = ui.ask_secret(
-        f"Type in new password for user root and {target_username} (leave empty to skip): "
-    )
+def change_passwords(root: Path, target_username: str, password: str) -> None:
     if not password:
-        ui.info("No password change requested, skipped password change...")
+        ui.info("The passwords of the image stay as they are.")
         return
-    repeated = ui.ask_secret(f'Repeat new password for "{target_username}": ')
-    if password != repeated:
-        raise LimError("Passwords didn't match.")
-    ui.info("Changing passwords on target system...")
+    ui.info(f"Setting the password of root and {target_username}...")
     chroot_run(
         root,
         ["chpasswd"],
         input_text="".join(f"{user}:{password}\n" for user in (target_username, "root")),
-        error_msg="Failed to change password.",
+        error_msg="Setting the passwords failed.",
     )

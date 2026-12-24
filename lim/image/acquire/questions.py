@@ -1,0 +1,96 @@
+import re
+from pathlib import Path
+
+from lim.core import luks, system, ui
+from lim.image.acquire.transfer import MKFS_FORCE_FLAG_BY_FILESYSTEM
+from lim.image.plan import ImagePlan
+from lim.image.security.unlock import HOSTNAME
+
+FILE_SYSTEMS = tuple(MKFS_FORCE_FLAG_BY_FILESYSTEM)
+PUBLIC_KEY = re.compile(r"(^|\s)(ssh|ecdsa|sk)-\S+\s+AAAA", re.MULTILINE)
+LOGIN_NAME = re.compile(r"[a-z_][a-z0-9_-]{0,31}")
+
+
+def _public_key_problem(path: Path) -> str | None:
+    if not path.is_file():
+        return f"There is no file {path}."
+    text = path.read_text(errors="replace")
+    if "PRIVATE KEY" in text:
+        return f"{path} is the private key. lim needs the public one; its name ends in .pub."
+    if not PUBLIC_KEY.search(text):
+        return f"{path} holds no SSH public key."
+    return None
+
+
+def ask_public_key(prompt: str, *, required: bool) -> Path | None:
+    while True:
+        typed = ui.ask(prompt)
+        if not typed and not required:
+            return None
+        path = system.user_path(typed)
+        problem = _public_key_problem(path) if typed else "The SSH public key is needed."
+        if problem is None:
+            return path
+        ui.ask_again(problem)
+
+
+def ask_hostname(prompt: str, *, required: bool) -> str:
+    while True:
+        hostname = ui.ask(prompt)
+        if HOSTNAME.fullmatch(hostname) or not (hostname or required):
+            return hostname
+        ui.ask_again(
+            f"{hostname!r} is no valid hostname: take letters, digits, - and dots, and start with "
+            "a letter or a digit."
+        )
+
+
+def ask_login_user() -> str:
+    while True:
+        user = (
+            ui.ask("Login name to create on the system (Enter for pi):")
+            or "pi"  # nocheck: clean.default-value -- prompt advertises pi
+        )
+        if LOGIN_NAME.fullmatch(user) and user != "root":
+            return user
+        ui.ask_again(
+            f"{user!r} cannot be used: take small letters, digits, - or _, start with a letter, "
+            "and not root."
+        )
+
+
+def ask_login_password() -> str:
+    return ui.ask_new_secret(
+        "Password of the login user (for sudo; SSH login works only with your key):",
+        "Repeat the password of the login user:",
+        required=True,
+    )
+
+
+def ask_luks_passphrase() -> str:
+    return luks.ask_new_passphrase("you need it at every start of the device")
+
+
+def ask_download_again(plan: ImagePlan) -> bool:
+    if plan.download_url is None or not plan.image_path.is_file():
+        return False
+    ui.info(f"The image is on this machine already: {plan.image_path}")
+    again = ui.confirm("Should it be downloaded again?")
+    if again:
+        system.require_tools("wget")
+    return again
+
+
+def ask_file_system(plan: ImagePlan, *, written: bool) -> str:
+    names = " or ".join(FILE_SYSTEMS)
+    if not plan.formatted_by_lim:
+        question = f"File system the image uses, {names} (Enter if you do not know):"
+    elif written:
+        question = f"File system for the new system, {names} (ext4 if you are not sure):"
+    else:
+        question = f"File system of the system on the disk, {names}:"
+    while True:
+        answer = ui.ask(question)
+        if answer in FILE_SYSTEMS or not (answer or plan.formatted_by_lim):
+            return answer
+        ui.ask_again(f"lim supports {' and '.join(FILE_SYSTEMS)} here.")
