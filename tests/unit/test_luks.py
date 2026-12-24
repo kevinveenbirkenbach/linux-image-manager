@@ -1,4 +1,5 @@
 import stat
+from pathlib import Path
 
 import pytest
 
@@ -41,13 +42,28 @@ def test_a_key_file_is_random_root_only_and_on_disk_before_the_drive_knows_it(fa
 
     commands = fake_runner.commands()
     create_dir = ["install", "-d", "-m", "0700", str(key.parent)]
-    add_key = ["cryptsetup", "luksAddKey", "/dev/sda1", str(key)]
+    (add_key,) = fake_runner.find("cryptsetup luksAddKey /dev/sda1 /proc/")
     assert commands.index(create_dir) < commands.index(["sync"]) < commands.index(add_key)
     assert (create_dir, True) in fake_runner.sudo_log
     assert (add_key, True) in fake_runner.sudo_log
     assert stat.S_IMODE(key.stat().st_mode) == 0o600
     assert key.read_text() == secret != luks.new_secret()
     assert len(key.read_bytes()) == luks.KEY_BYTES
+
+
+def test_the_drive_gets_the_new_key_although_an_old_file_is_put_back(fake_runner, key, monkeypatch):
+    added = []
+
+    def put_back(cmd, **options):
+        if "luksAddKey" in cmd:
+            key.write_text("old")
+            added.append(Path(cmd[-1]).read_text())
+        return fake_runner.run(cmd, **options)
+
+    monkeypatch.setattr(luks.runner, "run", put_back)
+    with pytest.raises(LimError, match="Another program replaced the new key file"):
+        luks.add_key("/dev/sda1", key, "new")
+    assert added == ["new"]
 
 
 def test_a_key_file_that_exists_is_not_written(fake_runner, key):

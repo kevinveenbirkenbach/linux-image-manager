@@ -95,13 +95,15 @@ and `raid1-boot` mount it at every start. The mapper, the folder below
 `encrypteddrive-<UUID>` after the disk itself, so it does not matter which
 port it is in or whether Linux calls it `sda` or `sdb` today.
 
-- **Every command can run twice.** The second run changes nothing. `single`
-  and `raid1` refuse a disk that is already encrypted.
+- **A second run changes nothing**, with `mount`, `umount`, `single-boot` and
+  `raid1-boot`. `single` and `raid1` refuse a disk that is already encrypted,
+  `backup` refuses an image that exists. Only `restore` writes everything again.
 - **A cancelled run is undone**, by `single`, `raid1`, `mount`, `single-boot`,
   `raid1-boot`, `backup` and `restore`. `lim` says "Everything this run changed
   is undone" or names what is left and the command that removes it. Only a
-  power cut, `kill -9` or `Ctrl + \` gets past that. A cancelled `umount` is
-  finished by the next one.
+  power cut, `kill -9` or `Ctrl + \` gets past that. What `single`, `raid1` or
+  `restore` has already erased stays lost. A cancelled `umount` is finished by
+  the next one.
 - **Registered with an older lim?** Run `single-boot` or `raid1-boot` once
   more. Names, folder and key file stay as they are; the lines in
   `/etc/crypttab` and `/etc/fstab` get the options that let the machine start

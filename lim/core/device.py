@@ -1,5 +1,7 @@
+import contextlib
 import os
 import stat as stat_module
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -201,6 +203,19 @@ def refuse_changed(disk: PluggedDisk) -> None:
             f"{disk.path} is no longer the disk you confirmed: it was unplugged or swapped. "
             "Start again."
         )
+
+
+@contextlib.contextmanager
+def reserved(disk: PluggedDisk) -> Iterator[None]:
+    refuse_changed(disk)
+    try:
+        descriptor = os.open(disk.path, os.O_RDONLY | os.O_EXCL)
+    except OSError as exc:
+        raise LimError(f"{disk.path} is not free ({exc.strerror}).") from exc
+    try:
+        yield
+    finally:
+        os.close(descriptor)
 
 
 def hold_name(path: str) -> None:

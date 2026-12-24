@@ -54,9 +54,16 @@ def _create_key_file(key: Path, secret: str) -> None:
 
 def add_key(partition_path: str, key: Path, secret: str) -> None:
     _create_key_file(key, secret)
-    runner.run(["cryptsetup", "luksAddKey", partition_path, str(key)], sudo=True)
+    descriptor = os.memfd_create(key.name)
+    with os.fdopen(descriptor, "w") as memory:
+        memory.write(secret)
+        memory.flush()
+        add = ["cryptsetup", "luksAddKey", partition_path, runner.opened(descriptor)]
+        runner.run(add, sudo=True)
     if not opens_with(partition_path, key):
         raise LimError(f"The new key file {key} does not open {partition_path}.")
+    if key.read_bytes() != secret.encode():
+        raise LimError(f"Another program replaced the new key file {key}.")
 
 
 def drop_key(partition_path: str, uuid: str, key: Path, secret: str) -> None:

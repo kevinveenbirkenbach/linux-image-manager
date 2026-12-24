@@ -119,7 +119,8 @@ wrong names afterwards.
    is ignored, and the undo starts only when the stopped command has ended,
    because the kernel may still finish its mount. The undo touches only what
    this run made: a key slot only with the key lim made, whatever the key file
-   holds by then, and only on the disk with the LUKS UUID it was added to, a
+   holds by then (`cryptsetup` gets that key from memory, not from the file),
+   and only on the disk with the LUKS UUID it was added to, a
    file only while it is still the one lim wrote, and never a key file
    that a crypttab line written in the meantime names. Only one command for
    data disks runs at a time, or the undo of one would remove what the other
@@ -160,8 +161,9 @@ wrong names afterwards.
     larger than the device, names how many bytes behind a smaller image keep
     their old content, prints the plan of requirement 005 with "the device is
     overwritten with" and the name of the image, and asks for the typed device
-    name. The image stays open from its check to the end of the copy; when its
-    size or time changed, lim reports no success. When Linux keeps the old
+    name. While it writes, lim holds the device exclusively, so no other program
+    can mount a part of it. The image stays open from its check to the end of the
+    copy; when its size or time changed, lim reports no success. When Linux keeps the old
     partitions of the disk, lim says so. Rejected: a mode of `image`, because that asks for a distribution, users and a
     hostname; a `dd` line in the README, because it has no plan and no check of
     the plugged-in disk.
@@ -307,8 +309,9 @@ flowchart TD
 - [ ] A key file that a new crypttab line names is still there after the undo,
   and lim names it.
 - [ ] An older key file that somebody puts back while `cryptsetup` asks keeps its
-  slot when the run is stopped there. When the new key file is removed after
-  its slot was added, the undo still removes the slot.
+  slot and gets no second one; the registration fails and leaves the slots as
+  they were. When the new key file is removed after its slot was added, the undo
+  still removes the slot.
 - [ ] A dangling link at `/etc/crypttab` or `/etc/fstab` is still there after
   the undo, and the file lim made behind it is gone.
 - [ ] A second `single-boot`, a second `raid1-boot` (also with the disks named
@@ -352,6 +355,8 @@ flowchart TD
 - [ ] An image changed between its check and the first write leaves the device
   unchanged; when another file takes its name there, lim writes the image it
   checked.
+- [ ] While `lim --type restore` writes, mounting a partition of the device
+  fails; after the command it works again.
 - [ ] A restore after which Linux keeps the old partitions says so.
 
 ### Tests

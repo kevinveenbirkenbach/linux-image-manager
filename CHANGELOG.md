@@ -1,5 +1,51 @@
 # Changelog
 
+## [3.3.0] - 2026-12-24
+
+Added:
+
+- Tang unlock: an encrypted device opens by itself while its server allows it
+- Tang unlock: the way to the server is WireGuard or Tor
+- Tamper check: a device with Tang unlock checks its boot files at each start
+- Boot update: *--remote* updates a running device over SSH or Tor
+- Restore: *--type restore* writes a backup image back to a device
+- Profiles: *--type profiles* lists settings for Pi 4, Pi 5, mini PC and RAID1
+- Skills: *make install-skills* lets an agent guide setup, unlock and rescue
+
+Changed:
+
+- Disks: names, folders and key files follow the disk, not its port
+- Disks: a second *mount*, *umount* or boot registration changes nothing
+- Disks: a cancelled run is undone, but contents it erased stay lost
+- Disks: a missing disk no longer stops the start of the machine
+- Disks: a disk that is not registered is mounted with *nosuid,nodev*
+- Disks: lim needs Linux 5.15 and stops when the chosen disk was swapped
+- Backup: needs the disk unmounted and never overwrites an image
+- Images: every image has a SHA-256, a SHA-512 or a pinned signing key
+- Images: *--catalog* works only with *--catalog-sha256*
+- Images: TorBox is 0.5.5; Manjaro Architect and Manjaro GNOME 20 are gone
+- Images: encrypted Raspberry Pi OS images are built faster
+
+Fixed:
+
+- Images: dead addresses of Android-x86, TorBox and Manjaro GNOME
+- Images: a build stops when its boot files could not unlock the device
+- Raspberry Pi OS: a board with 1 GB of memory can open its encrypted disk
+- Boot update: a closed terminal, too, restores the old boot files
+- Boot update: reads the *HOOKS* that mkinitcpio really uses
+- Remote unlock: saved devices survive two lim runs at the same time
+- Guided: asks before a build replaces the saved unlock of a hostname
+
+Upgrade notes:
+
+- Disks: run *single-boot* or *raid1-boot* once more for registered disks
+- Images: pass the first word of *sha256sum PATH* to *--catalog-sha256*
+- Boot update: delete the backup with its private keys after the next boot
+
+Contributors:
+
+- [Kevin Veen-Birkenbach](https://veen.world): Tang unlock, disks, images, CI
+
 ## [3.2.0] - 2026-12-15
 
 Added:

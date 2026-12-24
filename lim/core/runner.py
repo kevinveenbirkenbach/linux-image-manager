@@ -9,6 +9,10 @@ from lim.core.errors import LimError
 COMMAND_NOT_FOUND = 127
 
 
+def opened(descriptor: int) -> str:
+    return f"/proc/{os.getpid()}/fd/{descriptor}"
+
+
 def _with_sudo(cmd: list[str], *, sudo: bool) -> list[str]:
     parts = [str(part) for part in cmd]
     if sudo and os.geteuid() != 0:

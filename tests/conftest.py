@@ -1,3 +1,4 @@
+import contextlib
 import errno
 import os
 import pwd
@@ -60,6 +61,13 @@ class FakeRunner:
 
     def disk_sequence(self, path: str) -> str:
         return "swapped" if path in self.swapped else "plugged"
+
+    @contextlib.contextmanager
+    def reserved(self, disk: device.PluggedDisk):
+        device.refuse_changed(disk)
+        self.calls.append(("hold", ["hold", disk.path], None))
+        yield
+        self.calls.append(("release", ["release", disk.path], None))
 
     def _fails(self, cmd: list[str]) -> bool:
         joined = " ".join(cmd)
@@ -128,6 +136,7 @@ def fake_runner(monkeypatch):
     monkeypatch.setattr(runner, "sync_disks", fake.sync_disks)
     monkeypatch.setattr(device, "busy_reason", fake.busy_reason)
     monkeypatch.setattr(device, "disk_sequence", fake.disk_sequence)
+    monkeypatch.setattr(device, "reserved", fake.reserved)
     monkeypatch.setattr(write_plan, "hold_name", fake.held.append)
     return fake
 

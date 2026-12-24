@@ -16,7 +16,7 @@ def _keyfile(luks_path: str) -> Path:
 
 
 def _add_key_step(luks_path: str):
-    return passphrase_after(f"{ADD_KEY} {luks_path} {_keyfile(luks_path)}\n")
+    return passphrase_after(f"{ADD_KEY} {luks_path} ")
 
 
 def _assert_registered_keyfile(luks_path: str) -> None:
