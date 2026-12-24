@@ -36,7 +36,7 @@ jobs:
         with:
           python-version: "3.x"
       - run: >-
-          sudo apt-get update && sudo apt-get install -y tor openssh-client openssh-server
+          bash .github/scripts/apt-install.sh tor openssh-client openssh-server
           wget gnupg dirmngr mtools dosfstools xz-utils
       - &pytest
         run: pip install pytest pyyaml
@@ -48,7 +48,7 @@ jobs:
     steps:
       - *checkout
       - *python
-      - run: sudo apt-get update && sudo apt-get install -y tor
+      - run: bash .github/scripts/apt-install.sh tor
       - *pytest
       - run: make test-tor PYTHON=python
 
@@ -77,7 +77,7 @@ jobs:
       - *checkout
       - *python
       - run: >-
-          sudo apt-get update && sudo apt-get install -y cryptsetup btrfs-progs fdisk util-linux
+          bash .github/scripts/apt-install.sh cryptsetup btrfs-progs fdisk util-linux
           encfs fuse3 rsync dosfstools e2fsprogs mtools libarchive-tools wget gnupg dirmngr
           xz-utils busybox-static qemu-user-static
       - *pytest
@@ -90,7 +90,7 @@ jobs:
     steps:
       - *checkout
       - *python
-      - run: sudo apt-get update && sudo apt-get install -y qemu-system-x86 tor
+      - run: bash .github/scripts/apt-install.sh qemu-system-x86 tor
       - &kvm
         run: bash .github/scripts/enable-kvm.sh
       - *pytest
@@ -102,7 +102,7 @@ jobs:
     steps:
       - *checkout
       - *python
-      - run: sudo apt-get update && sudo apt-get install -y qemu-system-x86 debootstrap debian-archive-keyring cryptsetup tor
+      - run: bash .github/scripts/apt-install.sh qemu-system-x86 debootstrap debian-archive-keyring cryptsetup tor
       - *kvm
       - *pytest
       - run: make test-qemu-debian PYTHON=python
@@ -113,7 +113,7 @@ jobs:
     steps:
       - *checkout
       - *python
-      - run: sudo apt-get update && sudo apt-get install -y qemu-system-x86 debootstrap debian-archive-keyring cryptsetup tor ncat
+      - run: bash .github/scripts/apt-install.sh qemu-system-x86 debootstrap debian-archive-keyring cryptsetup tor ncat
       - *kvm
       - *pytest
       - run: make test-qemu-tor PYTHON=python
@@ -124,7 +124,7 @@ jobs:
     steps:
       - *checkout
       - *python
-      - run: sudo apt-get update && sudo apt-get install -y qemu-system-x86 debootstrap debian-archive-keyring cryptsetup tor ncat dosfstools fdisk
+      - run: bash .github/scripts/apt-install.sh qemu-system-x86 debootstrap debian-archive-keyring cryptsetup tor ncat dosfstools fdisk
       - *kvm
       - *pytest
       - run: make test-qemu-boot-update PYTHON=python
@@ -135,7 +135,7 @@ jobs:
     steps:
       - *checkout
       - *python
-      - run: sudo apt-get update && sudo apt-get install -y qemu-system-x86 debootstrap debian-archive-keyring cryptsetup tor dosfstools fdisk tang wireguard-tools openssl
+      - run: bash .github/scripts/apt-install.sh qemu-system-x86 debootstrap debian-archive-keyring cryptsetup tor dosfstools fdisk tang wireguard-tools openssl
       - *kvm
       - *pytest
       - run: make test-qemu-tang PYTHON=python
@@ -159,7 +159,7 @@ jobs:
     steps:
       - *checkout
       - *python
-      - run: sudo apt-get update && sudo apt-get install -y qemu-system-arm qemu-user-static binfmt-support debootstrap debian-archive-keyring cryptsetup tor
+      - run: bash .github/scripts/apt-install.sh qemu-system-arm qemu-user-static binfmt-support debootstrap debian-archive-keyring cryptsetup tor
       - run: test -e /proc/sys/fs/binfmt_misc/qemu-aarch64
       - *pytest
       - run: make test-qemu-aarch64 PYTHON=python

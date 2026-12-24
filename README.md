@@ -175,8 +175,8 @@ tests/unit/           # unit tests (the system's own tools mocked)
 tests/e2e/            # Tor onion unlock end-to-end tests (rootless + QEMU, opt-in)
 tests/e2e/qemu/       # full virtualized build+boot+unlock harness
 tests/lint/           # architecture guards (e.g. max file length)
-tests/bot/            # tests of the update bot
-.github/scripts/      # update bot (refresh_pins.py), weekly look at every image address (check_sources.py)
+tests/bot/            # tests of the scripts below .github/scripts
+.github/scripts/      # update bot (refresh_pins.py), weekly look at every image address (check_sources.py), installs of the CI jobs (apt-install.sh)
 ```
 
 ## Automatic Updates 🤖

@@ -204,8 +204,10 @@ def refuse_changed(disk: PluggedDisk) -> None:
 
 
 def hold_name(path: str) -> None:
-    # Exception: never closed, so only a card in the same reader can take this name until lim ends.
-    os.open(path, os.O_RDONLY)
+    try:
+        os.open(path, os.O_RDONLY)
+    except OSError as exc:
+        raise LimError(f"{path} is gone ({exc}). Plug the disk in and start again.") from exc
 
 
 def select_unmounted_device() -> Device:

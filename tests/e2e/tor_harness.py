@@ -1,3 +1,4 @@
+import contextlib
 import socket
 import struct
 import subprocess
@@ -7,7 +8,8 @@ from pathlib import Path
 
 KEYGEN_TIMEOUT = 30
 BOOTSTRAP_TIMEOUT = 180
-ONION_CONNECT_TIMEOUT = 90
+ONION_PUBLISH_TIMEOUT = 180
+ONION_CONNECT_TIMEOUT = 30
 
 
 def free_port() -> int:
@@ -58,7 +60,9 @@ def generate_onion_keys(onion_dir: Path, data_dir: Path) -> str:
     return hostname.read_text().strip()
 
 
-def start_onion_service(torrc_path: Path, socks_port: int, log_path: Path) -> subprocess.Popen:
+def start_onion_service(
+    torrc_path: Path, socks_port: int, control_socket: Path, log_path: Path
+) -> subprocess.Popen:
     return subprocess.Popen(
         [
             "tor",
@@ -66,8 +70,10 @@ def start_onion_service(torrc_path: Path, socks_port: int, log_path: Path) -> su
             str(torrc_path),
             "--SocksPort",
             str(socks_port),
+            "--ControlSocket",
+            str(control_socket),
             "--Log",
-            f"notice file {log_path}",
+            f"[rend]info [*]notice file {log_path}",
         ],
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
@@ -140,15 +146,14 @@ class FakeDropbear:
         self._thread.start()
 
     def _serve(self) -> None:
-        try:
-            self._server.settimeout(BOOTSTRAP_TIMEOUT + ONION_CONNECT_TIMEOUT)
-            conn, _ = self._server.accept()
-            with conn:
-                conn.settimeout(ONION_CONNECT_TIMEOUT)
-                self.received = conn.recv(4096).strip()
-                conn.sendall(b"UNLOCKED\n")
-        except OSError:
-            pass
+        self._server.settimeout(BOOTSTRAP_TIMEOUT + ONION_PUBLISH_TIMEOUT)
+        with contextlib.suppress(OSError):
+            while not self.received:
+                conn, _ = self._server.accept()
+                with conn, contextlib.suppress(OSError):
+                    conn.settimeout(ONION_CONNECT_TIMEOUT)
+                    self.received = conn.recv(4096).strip()
+                    conn.sendall(b"UNLOCKED\n")
 
     def stop(self) -> None:
         self._server.close()

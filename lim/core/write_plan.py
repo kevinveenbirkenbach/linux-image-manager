@@ -44,6 +44,6 @@ def confirm_plan(device: Device, effect: str) -> PluggedDisk:
     answer = ui.ask(f"Type the device name {disk.name} to continue:")
     if answer.removeprefix("/dev/") != disk.name:
         raise LimError(f"Typed name did not match {disk.name}; aborting.")
-    refuse_changed(disk)
     hold_name(disk.path)
+    refuse_changed(disk)
     return disk

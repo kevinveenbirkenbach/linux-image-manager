@@ -6,11 +6,11 @@ import pytest
 
 from lim.image.session import CHROOT_SCRIPTS_PATH
 from tests.e2e import tor_harness
+from tests.e2e.qemu.boot import endpoint
 
 pytestmark = pytest.mark.skipif(shutil.which("tor") is None, reason="needs the tor binary")
 
 PASSPHRASE = b"correct horse battery staple"
-ONION_PUBLISH_TIMEOUT = 180
 ONION_RETRY_INTERVAL = 5
 
 
@@ -51,25 +51,28 @@ def test_unlock_passphrase_travels_over_onion(workdir):
     backend_port = tor_harness.free_port()
     socks_port = tor_harness.free_port()
     torrc = workdir / "torrc"
+    control_socket = workdir / "control"
     log_path = workdir / "tor.log"
     tor_harness.write_test_torrc(torrc, data_dir, onion_dir, backend_port)
 
     dropbear = tor_harness.FakeDropbear(backend_port)
     dropbear.start()
-    service = tor_harness.start_onion_service(torrc, socks_port, log_path)
+    service = tor_harness.start_onion_service(torrc, socks_port, control_socket, log_path)
     try:
         tor_harness.wait_bootstrapped(log_path, service)
 
-        deadline = time.monotonic() + ONION_PUBLISH_TIMEOUT
+        deadline = time.monotonic() + tor_harness.ONION_PUBLISH_TIMEOUT
         while True:
             try:
+                endpoint.forget_failed_lookups(control_socket)
                 stream = tor_harness.socks5_connect(
                     socks_port, onion_address, 22, tor_harness.ONION_CONNECT_TIMEOUT
                 )
                 break
             except (OSError, RuntimeError) as exc:
                 if deadline - time.monotonic() <= ONION_RETRY_INTERVAL:
-                    pytest.fail(f"Could not reach {onion_address} via Tor: {exc}")
+                    log = log_path.read_text()
+                    pytest.fail(f"Could not reach {onion_address} via Tor: {exc}\n{log}")
                 time.sleep(ONION_RETRY_INTERVAL)
 
         with stream:
