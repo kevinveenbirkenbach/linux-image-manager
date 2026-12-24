@@ -1,5 +1,6 @@
 import pytest
 
+from lim.core import ui
 from lim.image.initramfs.update import register, remote
 from tests.unit.image.initramfs.remote.fakes import (
     FULL_LISTING,
@@ -29,6 +30,7 @@ def fake_ssh(monkeypatch):
     fake = FakeSsh()
     monkeypatch.setattr(remote, "capture", fake.capture)
     monkeypatch.setattr(remote.runner, "stream", fake.stream)
+    monkeypatch.setattr(ui, "at_a_terminal", lambda: True)
     return fake
 
 

@@ -30,19 +30,43 @@ lim_tang_unlocked() {
     [ -e "$LIM_MAPPER_DIR/$(lim_tang_target_field 3)" ]
 }
 
+lim_tang_uptime() {
+    cut -d . -f 1 /proc/uptime
+}
+
 lim_tang_retry() {
     lim_attempt=$1
     lim_done=$2
     lim_interval=$3
     until "$lim_done"; do
+        lim_next=$(($(lim_tang_uptime) + lim_interval))
         "$lim_attempt" && return 0
-        sleep "$lim_interval"
+        lim_pause=$((lim_next - $(lim_tang_uptime)))
+        [ "$lim_pause" -ge 1 ] || lim_pause=1
+        sleep "$lim_pause"
     done
     return 0
 }
 
+lim_tang_limited() {
+    if command -v setsid > /dev/null; then
+        setsid timeout "$@" &
+    else
+        timeout "$@" &
+    fi
+    lim_try=$!
+    lim_code=0
+    wait "$lim_try" || lim_code=$?
+    if kill -0 "-$lim_try" 2> /dev/null; then
+        kill -KILL "-$lim_try"
+    fi
+    return "$lim_code"
+}
+
 lim_tang_pass() {
-    timeout "$(lim_tang_retry_seconds "$LIM_DIR/transport-config")" \
+    lim_limit=$(($(lim_tang_retry_seconds "$LIM_DIR/transport-config") - 1))
+    [ "$lim_limit" -ge 1 ] || lim_limit=1
+    lim_tang_limited "$lim_limit" \
         clevis luks pass -d "$(lim_tang_device)" -s "$(lim_tang_target_field 2)"
 }
 

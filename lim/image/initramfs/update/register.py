@@ -13,6 +13,7 @@ from lim.image.initramfs import keygen
 from lim.image.initramfs.base import InitramfsBackend
 from lim.image.initramfs.update import records
 from lim.image.initramfs.update.options import BootUpdateOptions
+from lim.image.initramfs.update.remote_target import offline_pin_run
 from lim.image.security import hostkeys, unlock
 from lim.image.session import ImageSession
 
@@ -142,11 +143,30 @@ def pin_only(unlock_target: str, session: ImageSession) -> None:
         unlock.pin_system(entry, name, system_keys)
 
 
+def _possible_records(home: Path, luks_uuid: str) -> list[str]:
+    paths = sorted(unlock.records_dir(home).glob("*.json"))
+    saved = {path.stem: unlock.read_record(path) for path in paths}
+    return [
+        name
+        for name, record in saved.items()
+        if record is not None and record.get("luks_uuid") in (None, "", luks_uuid)
+    ]
+
+
 def pin_bound_system(luks_uuid: str, root: Path) -> None:
     name = records.bound(luks_uuid)
+    entry = pwd.getpwnam(system.real_user())
     if name is not None:
-        entry = pwd.getpwnam(system.real_user())
         unlock.pin_system(entry, name, hostkeys.system_public_keys(root))
+        return
+    possible = _possible_records(Path(entry.pw_dir), luks_uuid)
+    if possible:
+        ui.warning(
+            f"lim cannot tell which of the unlock records {', '.join(possible)}, if any, belongs "
+            "to this disk, so it pinned no host key of the running system: if one of them does, "
+            f"run {offline_pin_run('NAME')} with its name before the first --remote update, while "
+            "the disk is still plugged in here."
+        )
 
 
 def _identity(options: BootUpdateOptions, record: dict) -> str:

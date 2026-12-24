@@ -1,0 +1,6 @@
+#!/bin/sh
+msg() { echo "$*"; }
+log_begin_msg() { msg "$@"; }
+log_warning_msg() { msg "$@"; }
+log_end_msg() { :; }
+configure_networking() { :; }

@@ -2,12 +2,15 @@ import tempfile
 
 import pytest
 
-from lim.core.device import Device
+from lim.core.device import Device, PluggedDisk
 from lim.core.errors import LimError
 from lim.image import setup
-from lim.image.plan import SystemAnswers
+from lim.image.acquire import transfer
+from lim.image.plan import ImagePlan, SystemAnswers
 from lim.image.security.tang.options import NO_TANG
+from lim.image.session import ImageSession
 
+PHRASE = "horse"
 SYSTEM = SystemAnswers(
     public_key_path="id.pub",
     rename_user=False,
@@ -188,3 +191,28 @@ class TestEncryptionPath:
         answers("linux", "N", "y", "ext4", "N", "N")
         setup.run_setup(NO_TANG)
         assert planned == [(Device("sda"), setup.write_plan.ERASES_DEVICE)]
+
+
+@pytest.mark.parametrize("image", ["arch.tar.gz", "raspios.img.xz"])
+@pytest.mark.parametrize("cost", ["64000", None])
+def test_cryptsetup_gets_the_memory_cost_of_the_image(tmp_path, fake_runner, image, cost):
+    fake_runner.outputs = {"losetup -Pf": "/dev/loop9", "-s TYPE": "crypto_LUKS", "-s UUID": "U"}
+    session = ImageSession(PluggedDisk("sda", "plugged"))
+    session.luks_passphrase = PHRASE
+    session.working_folder = tmp_path
+    session.boot_mount_path = tmp_path / "boot"
+    session.root_mount_path = tmp_path / "root"
+    session.boot_mount_path.mkdir()
+    (session.root_mount_path / "boot").mkdir(parents=True)
+    plan = ImagePlan(
+        distribution=image.split(".")[0],
+        image_name=image,
+        image_folder=tmp_path,
+        root_filesystem="ext4",
+        encrypt_system=True,
+        luks_memory_cost=cost,
+    )
+    transfer.transfer_image(plan, session)
+    (luks_format,) = [command for command in fake_runner.commands() if "luksFormat" in command]
+    asked = [] if cost is None else ["--pbkdf-memory", cost]
+    assert luks_format[luks_format.index("-i") + 2 :] == [*asked, "/dev/sda2"]

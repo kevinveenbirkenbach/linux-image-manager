@@ -2,7 +2,6 @@
 LIM_DIR=/etc/lim
 LIM_RUN=/run/lim
 LIM_WG_INTERFACE=wg-lim
-LIM_TOR_WAIT_SECONDS=120
 
 lim_wg_values() {
     sed -n -E "s/#.*//; /^[[:space:]]*$1[[:space:]]*=/!d; s/^[^=]*=//; s/,/ /g; p" \
@@ -45,23 +44,12 @@ lim_tor_raise_clock() {
     fi
 }
 
-lim_tor_wait_bootstrap() {
-    waited=0
-    while [ "$waited" -lt "$LIM_TOR_WAIT_SECONDS" ]; do
-        grep -q 'Bootstrapped 100%' "$LIM_RUN/tor-tang.log" 2> /dev/null && return 0
-        sleep 1
-        waited=$((waited + 1))
-    done
-    return 1
-}
-
 lim_tor_up() {
     mkdir -p "$LIM_RUN" /var/lib/tor-tang
     chmod 0700 /var/lib/tor-tang "$LIM_DIR/tor-auth"
     ip link set lo up || return 1
     lim_tor_raise_clock
-    tor -f "$LIM_DIR/tor-client-torrc" --RunAsDaemon 1 || return 1
-    lim_tor_wait_bootstrap
+    tor -f "$LIM_DIR/tor-client-torrc" --RunAsDaemon 1
 }
 
 lim_tang_transport_up() {

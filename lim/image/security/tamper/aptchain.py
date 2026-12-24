@@ -1,3 +1,4 @@
+import shutil
 import sys
 import tempfile
 from pathlib import Path
@@ -11,14 +12,39 @@ LISTS_DIR = Path("/var/lib/apt/lists")
 STANZA_FIELDS = ("Package", "Version", "SHA256")
 
 
-def _signed_content(release: Path, trusted: tuple[Path, ...], home: Path) -> str | None:
+def _gpgv_text(release: Path, trusted: tuple[Path, ...], home: Path) -> str:
+    argv = ["gpgv", "--homedir", str(home), "--output", "-"]
+    argv += [part for keyring in trusted for part in ("--keyring", str(keyring))]
+    return command.output([*argv, str(release)], b"").decode()
+
+
+def _sqv_text(release: Path, trusted: tuple[Path, ...], home: Path) -> str:
+    failures: list[str] = []
+    for keyring in trusted:
+        covered = home / f"{len(failures)}_{release.name}"
+        argv = ["sqv", "--output", str(covered), "--keyring", str(keyring)]
+        try:
+            command.output([*argv, "--cleartext", str(release)], b"")
+        except LimError as exc:
+            failures.append(str(exc))
+        else:
+            return covered.read_bytes().decode()
+    raise LimError("; ".join(failures))
+
+
+VERIFIERS = {"gpgv": _gpgv_text, "sqv": _sqv_text}
+
+
+def _verifier() -> str | None:
+    return next((tool for tool in VERIFIERS if shutil.which(tool)), None)
+
+
+def _signed_content(tool: str, release: Path, trusted: tuple[Path, ...], home: Path) -> str | None:
     if not trusted:
         print(f"lim: {release.name} has no readable keyring to check it with.", file=sys.stderr)
         return None
-    argv = ["gpgv", "--homedir", str(home), "--output", "-"]
-    argv += [part for keyring in trusted for part in ("--keyring", str(keyring))]
     try:
-        return command.output([*argv, str(release)], b"").decode()
+        return VERIFIERS[tool](release, trusted, home)
     except LimError as exc:
         print(f"lim: {release.name} fails its signature check: {exc}", file=sys.stderr)
         return None
@@ -60,14 +86,22 @@ def _verified_indexes(lists: Path, release: Path, content: str) -> tuple[Path, .
 
 
 def signed_packages(root: Path) -> set[tuple[str, str, str]]:
-    lists = under(root, LISTS_DIR)
+    lists, tool = under(root, LISTS_DIR), _verifier()
     found: set[tuple[str, str, str]] = set()
+    if tool is None:
+        print(
+            f"lim: neither {' nor '.join(VERIFIERS)} is installed, so lim cannot check the signed "
+            "package lists and counts no package as verified. Install one of them; until then a "
+            "tamper report may only mean this missing program.",
+            file=sys.stderr,
+        )
+        return found
     with tempfile.TemporaryDirectory() as scratch:
         releases = sorted(lists.glob("*_InRelease"))
         trusted = aptkeys.trusted(root, Path(scratch))
         keys = {release.name: trusted for release in releases} | aptkeys.pinned(root, Path(scratch))
         for release in releases:
-            content = _signed_content(release, keys[release.name], Path(scratch))
+            content = _signed_content(tool, release, keys[release.name], Path(scratch))
             for index in () if content is None else _verified_indexes(lists, release, content):
                 found |= stanzas(index.read_text(encoding="utf-8"))
     return found

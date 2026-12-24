@@ -129,7 +129,7 @@ def _update_outcome(
         raise LimError(
             f"The boot update on {connection.address} failed (exit {code}). The messages above "
             "say why and, once the update had written, whether its backup is restored there. No "
-            "reboot is offered."
+            f"reboot is offered. After a Ctrl+C: {register.RUN_AGAIN}"
         ) from None
     register.register_or_fail(options, (connection.name, record), result, connection.pins)
     if code != 0:
@@ -146,8 +146,9 @@ def _run_update(
     options: BootUpdateOptions,
     answer_key: str,
 ) -> None:
+    plain = [] if ui.at_a_terminal() else ["env", "NO_COLOR=1"]
     command = [
-        *("sudo", "python3", "-I", "-B", f"{directory}/main.py"),
+        *("sudo", *plain, "python3", "-I", "-B", f"{directory}/main.py"),
         *("--type", "boot-update", "--running-system", "--auto-confirm"),
         *forward_flags(options, directory),
     ]

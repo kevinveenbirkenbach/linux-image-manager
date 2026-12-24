@@ -13,6 +13,8 @@ from lim import config
 FIXTURES = Path(__file__).parents[3] / "fixtures"
 INITCPIO = config.CONFIGURATION_PATH / "initcpio"
 INITRAMFS_TOOLS = config.CONFIGURATION_PATH / "initramfs-tools"
+TANG = config.CONFIGURATION_PATH / "tang"
+TANG_PATHS = r"/(?:etc/lim|run/lim|var/lib/tor-tang|scripts/functions)"
 INITCPIO_HOOK_PATHS = (
     r"/(?:tmp/net-|etc/resolv\.conf|usr/local/bin/busybox|var/lib/tor|etc/tor/onion)"
 )
@@ -82,6 +84,37 @@ def test_a_stopped_onion_key_generation_leaves_no_tor_and_no_work_folder(tmp_pat
     assert list(work.iterdir()) == []
     with pytest.raises(ProcessLookupError):
         os.kill(int(pid_file.read_text()), 0)
+
+
+def _tang_over_tor(root, script):
+    (root / "etc/lim/tor-auth").mkdir(parents=True)
+    _staged(TANG / "transport.sh", root, TANG_PATHS).rename(root / "etc/lim/tang-transport.sh")
+    (root / "etc/lim/tor-client-torrc").touch()
+    (root / "etc/lim/tor-clock-floor").write_text("0\n")
+    functions = _install_fixture("tang-tor/functions", root / "scripts/functions")
+    return [str(functions), str(_staged(TANG / script, root, TANG_PATHS))]
+
+
+@pytest.mark.parametrize("script", ["initcpio/hook", "initramfs-tools/premount"])
+@pytest.mark.parametrize("shell", [["sh"], ["busybox", "sh"]], ids=" ".join)
+def test_a_tor_without_a_network_does_not_hold_up_the_boot(tmp_path, shell, script):
+    if shutil.which(shell[0]) is None:
+        pytest.skip(f"needs {shell[0]}")
+    tools, tor_log = FIXTURES / "tang-tor", tmp_path / "tor.log"
+    booted = subprocess.run(
+        [*shell, str(tools / "boot.sh"), *_tang_over_tor(tmp_path / "root", script)],
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=10,
+        env={
+            "PATH": f"{tools}:{os.environ['PATH']}",
+            "TOR_LOG": str(tor_log),
+            "IP_LOG": str(tmp_path / "ip.log"),
+        },
+    )
+    assert "tor-client-torrc --RunAsDaemon 1" in tor_log.read_text()
+    assert "transport is down" not in booted.stdout
 
 
 class TestInitcpioHookHardening:

@@ -1,12 +1,14 @@
 import base64
+import shutil
 from pathlib import Path
 
 import pytest
 
 from lim.core.errors import LimError
-from lim.image.security.tamper import aptchain, command
-from tests.unit.image.tang.tamper.conftest import sha
+from lim.image.security.tamper import apt, aptchain, command
+from tests.unit.image.tang.tamper.conftest import cached_package, sha
 
+VERIFIERS = Path(__file__).parents[1] / "fixtures" / "verifiers"
 PREFIX = "deb.debian.org_debian_dists_bookworm_"
 STANZA = "Package: raspi-firmware\nVersion: 1:1.2024\nSHA256: {digest}\nDescription: fw\n x\n"
 
@@ -47,6 +49,7 @@ def gpgv(monkeypatch):
             return content.encode()
 
         monkeypatch.setattr(command, "output", output)
+        monkeypatch.setattr(shutil, "which", lambda _tool: "/usr/bin/gpgv")
 
     run.seen = seen
     return run
@@ -91,3 +94,50 @@ def test_a_signed_by_keyring_that_is_missing_yields_nothing(tmp_path, lists, gpg
 def test_a_bad_signature_or_an_unlisted_index_yields_nothing(tmp_path, lists, gpgv, content):
     gpgv(content)
     assert aptchain.signed_packages(tmp_path) == set()
+
+
+@pytest.fixture
+def installed(tmp_path, monkeypatch):
+    def install(tools):
+        directory = tmp_path / "bin"
+        directory.mkdir()
+        for tool in tools:
+            (directory / tool).symlink_to(VERIFIERS / tool)
+        monkeypatch.setenv("PATH", str(directory))
+
+    return install
+
+
+@pytest.mark.parametrize("tools", [("gpgv",), ("sqv",), ("gpgv", "sqv")])
+def test_the_tool_the_system_has_checks_the_signature(tmp_path, lists, installed, tools):
+    installed(tools)
+    release = lists.with_name(f"{PREFIX}InRelease")
+    release.write_text(_signed(sha(lists.read_bytes())))
+    assert aptchain.signed_packages(tmp_path) == {("raspi-firmware", "1:1.2024", "d" * 64)}
+
+
+@pytest.mark.parametrize("name", ["a.gpg", "z.gpg"])
+def test_a_keyring_that_sqv_cannot_read_does_not_hide_the_others(tmp_path, lists, installed, name):
+    installed(("sqv",))
+    (tmp_path / "etc/apt/trusted.gpg.d" / name).write_text("unreadable")
+    lists.with_name(f"{PREFIX}InRelease").write_text(_signed(sha(lists.read_bytes())))
+    assert aptchain.signed_packages(tmp_path) == {("raspi-firmware", "1:1.2024", "d" * 64)}
+
+
+@pytest.mark.parametrize("tool", ["gpgv", "sqv"])
+def test_the_text_a_failed_check_leaves_behind_is_not_read(tmp_path, lists, installed, capfd, tool):
+    installed((tool,))
+    release = lists.with_name(f"{PREFIX}InRelease")
+    release.write_text("forged\n" + _signed(sha(lists.read_bytes())))
+    assert aptchain.signed_packages(tmp_path) == set()
+    assert f"{release.name} fails its signature check: {tool} " in capfd.readouterr().err
+
+
+def test_without_any_tool_the_check_says_so_and_does_not_pass(tmp_path, lists, installed, capfd):
+    package = cached_package(tmp_path, "/var/cache/apt/archives/fw.deb", b"archive")
+    lists.write_text(STANZA.format(digest=package.sha256))
+    installed(())
+    assert not apt.verifier(tmp_path)(package)
+    error = capfd.readouterr().err
+    assert "neither gpgv nor sqv is installed" in error
+    assert "fails its signature check" not in error
