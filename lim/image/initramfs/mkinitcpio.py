@@ -2,15 +2,16 @@ from pathlib import Path
 
 from lim import catalog, config
 from lim.core import fsutil, runner, ui
+from lim.core.errors import LimError
 from lim.image import session as image_session
 from lim.image.initramfs import keygen, transport
 from lim.image.initramfs.base import InitramfsBackend
 from lim.image.initramfs.mkinitcpio_hooks import (
-    MKINITCPIO_CONF_PATH,
     effective_hooks,
     hook_names,
     insert_hook,
     remove_hook,
+    replace_hooks,
 )
 from lim.image.plan import ImagePlan
 from lim.image.security import hostkeys
@@ -134,10 +135,11 @@ class MkinitcpioBackend(InitramfsBackend):
         for path in (fstab_path, crypttab_path):
             fsutil.refuse_symlinks(root, path)
         fstab_line = (
-            f"UUID={session.root_partition_uuid}  / {plan.root_filesystem}"
+            f"/dev/mapper/{session.root_mapper_name}  / {plan.root_filesystem}"
             "    defaults,noatime  0  1"
         )
         ui.info(f"Configuring {fstab_path}...")
+        fsutil.drop_fstab_mount("/", fstab_path)
         fsutil.ensure_line_in_file(fstab_line, fstab_path)
         ui.info(f"Content of {fstab_path}:{fstab_path.read_text()}")
 
@@ -147,8 +149,9 @@ class MkinitcpioBackend(InitramfsBackend):
         ui.info(f"Content of {crypttab_path}:{crypttab_path.read_text()}")
 
     def configure_initramfs(self, plan: ImagePlan, root: Path) -> None:
-        mkinitcpio_path = root / MKINITCPIO_CONF_PATH
-        fsutil.refuse_symlinks(root, mkinitcpio_path)
+        mkinitcpio_path = effective_hooks(root)[0][0]
+        if not mkinitcpio_path.is_file():
+            raise LimError(f"mkinitcpio builds from {mkinitcpio_path}, but that file is missing.")
         ui.info(f"Configuring {mkinitcpio_path}...")
         additional_modules = catalog.mkinitcpio_modules_by_rpi().get(plan.raspberry_pi_version)
         if additional_modules is None:
@@ -158,11 +161,10 @@ class MkinitcpioBackend(InitramfsBackend):
         fsutil.replace_in_file("MODULES=()", f"MODULES=({modules})", mkinitcpio_path)
         fsutil.replace_in_file("BINARIES=()", "BINARIES=(/usr/lib/libgcc_s.so.1)", mkinitcpio_path)
         tor_hook = "tor " if plan.tor_unlock else ""
-        fsutil.replace_in_file(
-            f"HOOKS=({MKINITCPIO_HOOKS_PREFIX} {MKINITCPIO_HOOKS_SUFFIX})",
-            f"HOOKS=({MKINITCPIO_HOOKS_PREFIX} sleep netconf {tor_hook}dropbear "
-            f"encryptssh {MKINITCPIO_HOOKS_SUFFIX})",
-            mkinitcpio_path,
+        replace_hooks(
+            root,
+            f"{MKINITCPIO_HOOKS_PREFIX} sleep netconf {tor_hook}dropbear "
+            f"encryptssh {MKINITCPIO_HOOKS_SUFFIX}",
         )
         ui.info(f"Content of {mkinitcpio_path}:{mkinitcpio_path.read_text()}")
         hostkeys.generate_system_keys(root)

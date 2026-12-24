@@ -1,0 +1,34 @@
+import contextlib
+import os
+import signal
+from collections.abc import Iterator
+from pathlib import Path
+
+from tests.e2e.image import blockdev
+
+
+def mounts(device: str) -> list[str]:
+    return blockdev.value(["lsblk", "-nro", "MOUNTPOINT", device]).split()
+
+
+def mappings(device: str) -> list[str]:
+    listing = blockdev.value(["lsblk", "-nro", "NAME,TYPE", device]).splitlines()
+    return [line for line in listing if line.endswith(" crypt")]
+
+
+def _processes(root: str) -> Iterator[int]:
+    for entry in Path("/proc").iterdir():
+        if entry.name.isdigit():
+            with contextlib.suppress(OSError):
+                if str((entry / "root").readlink()) == root:
+                    yield int(entry.name)
+
+
+@contextlib.contextmanager
+def ended(device: str) -> Iterator[None]:
+    try:
+        yield
+    finally:
+        for pid in [pid for root in mounts(device) for pid in _processes(root)]:
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(pid, signal.SIGKILL)

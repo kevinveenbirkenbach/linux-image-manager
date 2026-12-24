@@ -119,6 +119,7 @@ def transfer_arch_image(plan: ImagePlan, session: ImageSession) -> None:
     fsutil.refuse_symlinks(session.root_mount_path, boot_source)
     for entry in sorted(boot_source.iterdir()):
         runner.run(["mv", "-v", str(entry), str(session.boot_mount_path)], sudo=True)
+    _fix_boot_fstab(session)
 
 
 def drop_stock_host_keys(root: Path) -> None:
@@ -162,7 +163,7 @@ def _fix_boot_fstab(session: ImageSession) -> None:
     for line in fstab.read_text().splitlines():
         fields = line.split()
         if not line.lstrip().startswith("#") and fields[1:2] and fields[1].startswith("/boot"):
-            fields[0] = f"UUID={session.boot_partition_uuid}"
+            fields[0] = fsutil.by_uuid(session.boot_partition_uuid, session.boot_partition_path)
             lines.append("  ".join(fields))
         else:
             lines.append(line)

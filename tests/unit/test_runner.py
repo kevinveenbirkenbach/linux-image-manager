@@ -88,6 +88,13 @@ class TestStopSignal:
             self._sleep_through_a_termination()
         assert time.monotonic() - started >= 0.5
 
+    def test_a_running_pipeline_ends_before_lim_stops(self):
+        started = time.monotonic()
+        threading.Timer(0.1, os.kill, (os.getpid(), signal.SIGTERM)).start()
+        with system.on_stop(system.interrupt), pytest.raises(KeyboardInterrupt):
+            runner.pipeline(["sleep", "0.5"], ["cat"])
+        assert time.monotonic() - started >= 0.5
+
     def test_a_command_of_the_rollback_does_not_end_it(self):
         with system.on_stop(system.interrupt):
             try:
@@ -110,6 +117,14 @@ class TestStopSignal:
             with pytest.raises(KeyboardInterrupt), system.on_stop(system.interrupt):
                 pass
         assert stop_handlers() == before
+
+
+@pytest.mark.parametrize("command", [[MISSING], ["sleep", "20"]], ids=["missing", "hanging"])
+def test_run_at_most_warns_and_goes_on(monkeypatch, command):
+    warnings = []
+    monkeypatch.setattr(ui, "warning", warnings.append)
+    runner.run_at_most(0.2, command, sudo=False)
+    assert [command[0] in text for text in warnings] == [True]
 
 
 class TestHappyPath:

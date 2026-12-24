@@ -75,3 +75,11 @@ def guided_arch(device: str, public_key: str) -> list[Step]:
         Step("Repeat the password for pi", LUKS_PHRASE),
         Step("Path to the SSH PUBLIC key", public_key),
     ]
+
+
+def guided_arch_build(device: str, public_key: str) -> list[Step]:
+    return [
+        *guided_arch(device, public_key),
+        Step("luksFormat", LUKS_PHRASE),
+        Step("luksOpen", LUKS_PHRASE),
+    ]

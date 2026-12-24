@@ -204,7 +204,8 @@ flowchart TD
 - [ ] `lim/data/profiles/` holds one YAML file each for Raspberry Pi 4,
   Raspberry Pi 5, x86 mini-PC and RAID1 server, and the files ship as lim
   package data. Both Raspberry Pi profiles use Raspberry Pi OS, because
-  `guided` does not finish with Arch Linux ARM yet.
+  `guided` did not finish with Arch Linux ARM before
+  [006](006-guided-arch.md).
 - [ ] Unlocking an encrypted Raspberry Pi OS disk takes at most a quarter of
   the memory of a 512 MB board, because the kernel, the initramfs and Tor need
   room too; a unit test checks every Raspberry Pi OS image of the catalog.

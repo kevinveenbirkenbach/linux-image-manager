@@ -3,7 +3,8 @@ from pathlib import Path
 from lim.core.errors import LimError
 from lim.image.initramfs.base import InitramfsBackend
 from lim.image.initramfs.initramfs_tools import InitramfsToolsBackend
-from lim.image.initramfs.mkinitcpio import MKINITCPIO_CONF_PATH, MkinitcpioBackend
+from lim.image.initramfs.mkinitcpio import MkinitcpioBackend
+from lim.image.initramfs.mkinitcpio_hooks import MKINITCPIO_CONF_PATH
 from lim.image.plan import ImagePlan
 
 _BACKENDS: dict[str, type[InitramfsBackend]] = {

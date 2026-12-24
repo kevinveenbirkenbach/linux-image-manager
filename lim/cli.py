@@ -231,8 +231,7 @@ def main(argv: list[str] | None = None) -> None:
     command = COMMANDS[args.type]
     arguments, keywords = _command_arguments(parser, args)
 
-    remote = boot_update_options.mode_from_args(args).remote_requested()
-    if command.needs_root and not remote:
+    if command.needs_root and not boot_update_options.mode_from_args(args).remote_requested():
         system.ensure_root()
 
     try:
@@ -240,7 +239,8 @@ def main(argv: list[str] | None = None) -> None:
         _use_pinned_catalog(args.catalog, args.catalog_sha256)
         if args.type not in LISTINGS:
             _announce(args.type, command, confirm=not args.auto_confirm)
-        command.func(*arguments, **keywords)
+        with system.on_stop(system.interrupt):
+            command.func(*arguments, **keywords)
     except LimError as exc:
         ui.error(f"{exc} -> Leaving program.")
         sys.exit(_failure_code(args))

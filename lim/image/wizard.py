@@ -13,7 +13,7 @@ from lim.image.security import hostkeys, unlock
 from lim.image.security.encryption import configure_encryption
 from lim.image.security.tang.options import NO_TANG
 from lim.image.session import ImageSession, chroot_run, chroot_script
-from lim.packages import install_packages
+from lim.packages import install_packages, populate_pacman_keys
 
 SUDOERS_DROP_IN = "/etc/sudoers.d/lim-login-user"
 
@@ -218,6 +218,7 @@ def _execute(plan: ImagePlan, answers: _Answers) -> None:
         hostname = _apply_system_config(session, answers.hostname)
         session.mount_chroot_binds()
         session.copy_resolv_conf()
+        populate_pacman_keys(plan.distribution, session.root_mount_path)
         onion = configure_encryption(plan, session, authorized_keys, NO_TANG)
         install_packages(plan.distribution, session.root_mount_path, "sudo")
         _configure_login_user(session, answers.login_user, answers.login_password, answers.pubkey)

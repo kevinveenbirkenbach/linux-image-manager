@@ -10,8 +10,15 @@ from lim.core.errors import LimError
 MKINITCPIO_CONF_PATH = "etc/mkinitcpio.conf"
 MKINITCPIO_DROPIN_DIR = "etc/mkinitcpio.conf.d"
 MKINITCPIO_PRESET_DIR = "etc/mkinitcpio.d"
-_ACTIVE_HOOKS = re.compile(r"^[ \t]*HOOKS=\(([^)]*)\)", re.MULTILINE)
+_SPACE_OR_COMMENTS = r"(?:\s|#[^\n]*\n)*"
+_WORD = r"[^\s#)][^\s)]*"
+_ACTIVE_HOOKS = re.compile(
+    rf"^[ \t]*HOOKS=\(({_SPACE_OR_COMMENTS}(?:{_WORD}\s{_SPACE_OR_COMMENTS})*(?:{_WORD})?)\)",
+    re.MULTILINE,
+)
 _CONTINUATION = re.compile(r"^([^#\n]*)\\\n", re.MULTILINE)
+_COMMENT = re.compile(r"(?<!\S)#[^\n]*")
+_PLAIN_WORD = re.compile(r"([\"']?)[^\s\"'\\$`()]+\1")
 _PRESET_NAMES = re.compile(r"^[ \t]*PRESETS=\(([^)]*)\)", re.MULTILINE)
 _PRESET_CONFIG = re.compile(r"^[ \t]*(\w+)_config=(.*)$", re.MULTILINE)
 _HOOKS_MUTATION = re.compile(
@@ -44,11 +51,28 @@ def active_hooks(hooks: str, name: str) -> list[re.Match[str]]:
     ]
 
 
-def insert_hook(root: Path, name: str, anchors: tuple[str, ...]) -> None:
+def _active_array(root: Path) -> HooksMatch:
     sources, found = effective_hooks(root)
     if found is None:
         raise LimError(f"No active HOOKS array in {', '.join(map(str, sources))}.")
-    path, array = found
+    return found
+
+
+def replace_hooks(root: Path, hooks: str) -> None:
+    path, array = _active_array(root)
+    names = _COMMENT.sub("", _CONTINUATION.sub(r"\1", array.group(1))).split()
+    behind = _COMMENT.sub("", array.string[array.end() :].partition("\n")[0]).split()
+    strange = [name for name in names if not _PLAIN_WORD.fullmatch(name)] + behind
+    if strange:
+        raise LimError(
+            f"Cannot read {strange[0]} in the HOOKS array of {path}: lim replaces only an array "
+            "of plain hook names."
+        )
+    path.write_text(f"{array.string[: array.start(1)]}{hooks}{array.string[array.end(1) :]}")
+
+
+def insert_hook(root: Path, name: str, anchors: tuple[str, ...]) -> None:
+    path, array = _active_array(root)
     if name in hook_names(array, path):
         return
     matches = [active_hooks(array.group(1), anchor) for anchor in anchors]

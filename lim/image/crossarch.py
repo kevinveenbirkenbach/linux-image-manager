@@ -119,7 +119,7 @@ def aarch32_executes() -> bool:
 def runs_natively(architecture: str | None) -> bool:
     machine = platform.machine()
     if architecture in _AARCH32_ARCHITECTURES and machine in _NATIVE_HOSTS["aarch64"]:
-        return aarch32_executes()
+        return not qemu_binfmt_enabled(architecture) and aarch32_executes()
     return machine in _NATIVE_HOSTS[architecture]
 
 

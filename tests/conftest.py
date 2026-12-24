@@ -84,6 +84,9 @@ class FakeRunner:
             raise _failure(cmd, options.get("error_msg"))
         return subprocess.CompletedProcess(cmd, returncode)
 
+    def run_at_most(self, _seconds, cmd, *, sudo):
+        self.run(cmd, sudo=sudo, check=False)
+
     def output(self, cmd, **_options):
         cmd = [str(part) for part in cmd]
         self.calls.append(("output", cmd, None))
@@ -130,6 +133,7 @@ class FakeRunner:
 def fake_runner(monkeypatch):
     fake = FakeRunner()
     monkeypatch.setattr(runner, "run", fake.run)
+    monkeypatch.setattr(runner, "run_at_most", fake.run_at_most)
     monkeypatch.setattr(runner, "output", fake.output)
     monkeypatch.setattr(runner, "succeeds", fake.succeeds)
     monkeypatch.setattr(runner, "pipeline", fake.pipeline)

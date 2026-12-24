@@ -1,8 +1,11 @@
 import pytest
 
+from lim.core.device import Device
 from lim.core.errors import LimError
 from lim.image.initramfs.mkinitcpio import MkinitcpioBackend
 from lim.image.initramfs.transport import TRANSPORT_HOOK, UNLOCK_HOOK
+from lim.image.plan import ImagePlan
+from lim.image.session import ImageSession
 
 PLAIN = "HOOKS=(base netconf dropbear encryptssh filesystems)\n"
 TOR = "HOOKS=(base netconf tor dropbear encryptssh filesystems)\n"
@@ -27,6 +30,48 @@ def test_drop_in_that_adds_tor_is_detected(tmp_path):
     assert backend.tor_boot_enabled(tmp_path) is True
     backend.enable_tor_boot(tmp_path, tmp_path)
     assert _contents(main, dropin) == [PLAIN, TOR]
+
+
+@pytest.mark.usefixtures("fake_runner")
+def test_a_preset_with_a_file_of_its_own_gets_modules_and_hooks_there(tmp_path):
+    stock = f"MODULES=()\nBINARIES=()\n{PLAIN}"
+    main = _write(tmp_path, "etc/mkinitcpio.conf", stock)
+    board = _write(tmp_path, "etc/board.conf", stock)
+    preset = "PRESETS=('default')\ndefault_config=\"/etc/board.conf\"\n"
+    _write(tmp_path, "etc/mkinitcpio.d/linux.preset", preset)
+    plan = ImagePlan(distribution="arch", raspberry_pi_version="4", tor_unlock=True)
+    MkinitcpioBackend().configure_initramfs(plan, tmp_path)
+    assert main.read_text() == stock
+    assert not {"MODULES=()", "BINARIES=()"} & set(board.read_text().splitlines())
+    assert MkinitcpioBackend().tor_boot_enabled(tmp_path) is True
+
+
+def test_a_disk_that_is_finished_keeps_its_hooks_when_a_second_run_stops(tmp_path):
+    finished = f"MODULES=(genet)\nBINARIES=()\n{TOR}"
+    main = _write(tmp_path, "etc/mkinitcpio.conf", finished)
+    with pytest.raises(LimError):
+        MkinitcpioBackend().configure_initramfs(ImagePlan(distribution="arch"), tmp_path)
+    assert main.read_text() == finished
+
+
+def test_a_preset_that_names_a_missing_file_is_a_clear_failure(tmp_path):
+    _write(tmp_path, "etc/mkinitcpio.conf", PLAIN)
+    preset = "PRESETS=('default')\ndefault_config=\"/etc/missing.conf\"\n"
+    _write(tmp_path, "etc/mkinitcpio.d/linux.preset", preset)
+    with pytest.raises(LimError, match=r"missing\.conf"):
+        MkinitcpioBackend().configure_initramfs(ImagePlan(distribution="arch"), tmp_path)
+
+
+@pytest.mark.usefixtures("fake_runner")
+def test_fstab_names_the_file_system_and_crypttab_the_container(tmp_path):
+    fstab = _write(tmp_path, "etc/fstab", "UUID=LUKS-UUID  / ext4  defaults  0  1\n")
+    crypttab = _write(tmp_path, "etc/crypttab", "")
+    session = ImageSession(Device("sda"))
+    session.root_partition_uuid, session.root_mapper_name = "LUKS-UUID", "cryptroot"
+    plan = ImagePlan(distribution="arch", root_filesystem="ext4")
+    MkinitcpioBackend().register_encrypted_root(plan, session, tmp_path)
+    assert fstab.read_text().split()[:2] == ["/dev/mapper/cryptroot", "/"]
+    assert crypttab.read_text().split()[:2] == ["cryptroot", "UUID=LUKS-UUID"]
 
 
 def test_a_hook_that_stands_there_twice_is_removed_twice(tmp_path):

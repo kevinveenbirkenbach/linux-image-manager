@@ -1,4 +1,4 @@
-.PHONY: install install-skills install-hooks check quality test test-unit test-e2e-root test-fuse test-tor test-qemu test-qemu-debian test-qemu-tor test-qemu-aarch64 test-qemu-boot-update test-qemu-boot-update-remote test-qemu-tang test-docker test-remote-integration test-all
+.PHONY: install install-skills install-hooks check quality test test-unit test-e2e-root test-guided-arch test-fuse test-tor test-qemu test-qemu-debian test-qemu-tor test-qemu-aarch64 test-qemu-boot-update test-qemu-boot-update-remote test-qemu-tang test-docker test-remote-integration test-all
 
 PREFIX := $(HOME)/.local
 PYTHON := python3
@@ -36,10 +36,13 @@ test:
 	$(PYTEST)
 
 test-e2e-root:
-	sudo env "PATH=$$PATH" $(PYTEST) -m e2e_root -v
+	sudo env "PATH=$$PATH" $(PYTEST) -m "e2e_root and not e2e_net" -v
+
+test-guided-arch:
+	sudo env "PATH=$$PATH" $(PYTEST) -m "e2e_root and e2e_net" -v -s
 
 test-tor:
-	$(PYTEST) -m "e2e_net and not e2e_vm" -v
+	$(PYTEST) -m "e2e_net and not e2e_vm and not e2e_root" -v
 
 test-fuse:
 	$(PYTEST) -m e2e_fuse -v

@@ -93,4 +93,4 @@ mkinitcpio_modules_by_rpi:
   "2": ""
   "3b": smsc95xx
   "3b+": lan78xx
-  "4": lan78xx
+  "4": genet? broadcom? lan78xx

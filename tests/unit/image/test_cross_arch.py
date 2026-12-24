@@ -60,9 +60,16 @@ class TestCrossArch:
         monkeypatch.setattr(crossarch.runner, "succeeds", exec_format_error)
         assert crossarch.runs_natively("armv7") is False
 
+    def test_a_probe_that_qemu_runs_is_not_native(self, monkeypatch, fake_runner):
+        monkeypatch.setattr(crossarch.platform, "machine", lambda: "aarch64")
+        fake_runner.success_by_fragment[PROBE] = True
+        monkeypatch.setattr(crossarch, "_entry_enabled", lambda entry: entry.name == "qemu-arm")
+        assert crossarch.runs_natively("armv7") is False
+
     def test_aarch32_probe_runs_once_per_process(self, monkeypatch, fake_runner):
         monkeypatch.setattr(crossarch.platform, "machine", lambda: "aarch64")
         fake_runner.success_by_fragment[PROBE] = True
+        monkeypatch.setattr(crossarch, "qemu_binfmt_enabled", _no_handler)
         assert crossarch.runs_natively("armv7") is True
         assert crossarch.runs_natively("armv6") is True
         assert len(fake_runner.find(PROBE)) == 1

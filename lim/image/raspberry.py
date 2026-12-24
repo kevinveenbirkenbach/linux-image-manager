@@ -9,7 +9,12 @@ from lim.image.security import accounts
 from lim.image.security.encryption import configure_encryption
 from lim.image.security.tang.options import TangOptions
 from lim.image.session import ImageSession, chroot_run
-from lim.packages import install_packages, refresh_apt_lists
+from lim.packages import (
+    install_packages,
+    pacman_argv,
+    populate_pacman_keys,
+    refresh_apt_lists,
+)
 
 
 def _ensure_image_mounted(session: ImageSession) -> None:
@@ -32,7 +37,8 @@ def _seed_boot_uuid(session: ImageSession) -> None:
         ui.info(f"{fstab_path} does not reference /dev/mmcblk0p1. Skipping UUID seeding.")
         return
     ui.info(f"Seeding UUID to {fstab_path} to avoid path conflicts...")
-    fsutil.replace_in_file("/dev/mmcblk0p1", f"UUID={session.boot_partition_uuid}", fstab_path)
+    source = fsutil.by_uuid(session.boot_partition_uuid, session.boot_partition_path)
+    fsutil.replace_in_file("/dev/mmcblk0p1", source, fstab_path)
     ui.info(f"Content of {fstab_path}:{fstab_path.read_text()}")
 
 
@@ -53,7 +59,7 @@ def _update_system(plan: ImagePlan, root: Path) -> None:
         return
     ui.info("Updating system...")
     if plan.distribution in ("arch", "manjaro"):
-        chroot_run(root, ["pacman", "--noconfirm", "-Syyu"])
+        chroot_run(root, [*pacman_argv(root), "-Syyu"])
     elif plan.distribution in ("moode", "retropie", "raspios"):
         refresh_apt_lists(root)
         chroot_run(
@@ -153,10 +159,7 @@ def configure_raspberry_image(
 
     _configure_hostname(root)
 
-    if plan.distribution in ("arch", "manjaro"):
-        ui.info("Populating keys...")
-        chroot_run(root, ["pacman-key", "--init"])
-        chroot_run(root, ["pacman-key", "--populate", "archlinuxarm"])
+    populate_pacman_keys(plan.distribution, root)
 
     _update_system(plan, root)
 

@@ -18,6 +18,7 @@ ROOT_TOOLS = (
     "losetup",
     "lsblk",
     "rsync",
+    "udevadm",
     "unxz",
     "wipefs",
 )

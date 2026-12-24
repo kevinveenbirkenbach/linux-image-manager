@@ -1,5 +1,6 @@
 import contextlib
 import getpass
+import os
 import sys
 
 _USE_COLOR = sys.stdout.isatty()
@@ -50,9 +51,17 @@ def ask(prompt: str) -> str:
     return input().strip()
 
 
+def _has_terminal() -> bool:
+    try:
+        os.close(os.open("/dev/tty", os.O_RDWR | os.O_NOCTTY))
+    except OSError:
+        return sys.stdin.isatty()
+    return True
+
+
 def ask_secret(prompt: str) -> str:
     question(prompt)
-    return getpass.getpass("")
+    return getpass.getpass("") if _has_terminal() else input()
 
 
 def confirm(prompt: str) -> bool:

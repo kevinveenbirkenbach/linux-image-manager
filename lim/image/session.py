@@ -1,4 +1,5 @@
 import tempfile
+import time
 from pathlib import Path
 
 from lim import config
@@ -9,6 +10,9 @@ from lim.core.errors import LimError
 
 CHROOT_BINDS = ("dev", "sys", "proc", "dev/pts")
 QEMU_TARGET = "usr/bin/qemu-arm-static"
+PACMAN_KEYRING = "/etc/pacman.d/gnupg"
+AGENT_EXIT_SECONDS = 10
+AGENT_POLL_SECONDS = 0.05
 
 
 class ImageSession:
@@ -147,6 +151,17 @@ class ImageSession:
         if copied.returncode != 0:
             ui.warning("Failed. Probably there is no internet connection available.")
 
+    def _end_pacman_agent(self) -> None:
+        root = self.root_mount_path
+        if not system.processes_rooted_in(root):
+            return
+        ui.info("Ending pacman's gpg-agent and waiting for what still runs in the image...")
+        gpgconf = ["gpgconf", "--homedir", PACMAN_KEYRING, "--kill", "all"]
+        runner.run_at_most(AGENT_EXIT_SECONDS, ["chroot", str(root), *gpgconf], sudo=True)
+        deadline = time.monotonic() + AGENT_EXIT_SECONDS
+        while system.processes_rooted_in(root) and time.monotonic() < deadline:
+            time.sleep(AGENT_POLL_SECONDS)
+
     def _umount(self, path: str, *, lazy: bool = False) -> None:
         flags = ["-lv"] if lazy else ["-v"]
         result = runner.run(["umount", *flags, path], sudo=True, check=False)
@@ -166,6 +181,7 @@ class ImageSession:
         ui.info("Unmounting everything...")
         root = self.root_mount_path
         if root is not None:
+            self._end_pacman_agent()
             for _, target in reversed(self.mounted_binds):
                 self._umount(target, lazy=target.startswith(f"{root}/dev"))
             self.mounted_binds = []
@@ -187,10 +203,14 @@ class ImageSession:
                 ui.warning("Failed.")
 
 
-_CHROOT_PATH_WITH_SBIN = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+_PATH_WITH_SBIN = "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 
 
 CHROOT_SCRIPTS_PATH = config.CONFIGURATION_PATH / "chroot"
+
+
+def in_chroot(root_mount_path: Path | str, argv: list[str]) -> list[str]:
+    return ["chroot", str(root_mount_path), "/usr/bin/env", _PATH_WITH_SBIN, *argv]
 
 
 def chroot_run(
@@ -201,7 +221,7 @@ def chroot_run(
     error_msg: str | None = None,
 ) -> None:
     runner.run(
-        ["chroot", str(root_mount_path), "/usr/bin/env", f"PATH={_CHROOT_PATH_WITH_SBIN}", *argv],
+        in_chroot(root_mount_path, argv),
         input_text=input_text,
         sudo=True,
         error_msg=error_msg,
@@ -209,10 +229,7 @@ def chroot_run(
 
 
 def chroot_output(root_mount_path: Path | str, argv: list[str]) -> str:
-    return runner.output(
-        ["chroot", str(root_mount_path), "/usr/bin/env", f"PATH={_CHROOT_PATH_WITH_SBIN}", *argv],
-        sudo=True,
-    )
+    return runner.output(in_chroot(root_mount_path, argv), sudo=True)
 
 
 def chroot_script(

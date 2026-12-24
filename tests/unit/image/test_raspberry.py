@@ -8,7 +8,7 @@ from lim.core import device as device_module
 from lim.core.device import Device
 from lim.core.errors import LimError
 from lim.image import raspberry, setup
-from lim.image.acquire import retroflag
+from lim.image.acquire import retroflag, transfer
 from lim.image.plan import ImagePlan
 from lim.image.security import accounts
 from lim.image.security.tang.options import NO_TANG
@@ -38,6 +38,18 @@ class TestSeedBootUuid:
         fstab.write_text(content)
         raspberry._seed_boot_uuid(session)
         assert fstab.read_text() == content
+
+
+@pytest.mark.parametrize("rewrite", [raspberry._seed_boot_uuid, transfer._fix_boot_fstab])
+def test_a_boot_partition_without_a_uuid_leaves_fstab_as_it_is(tmp_path, session, rewrite):
+    fstab = tmp_path / "etc/fstab"
+    fstab.parent.mkdir()
+    content = "/dev/mmcblk0p1  /boot  vfat  defaults  0  0\n"
+    fstab.write_text(content)
+    session.boot_partition_uuid = ""
+    with pytest.raises(LimError, match="/dev/mmcblk0p1 shows no UUID"):
+        rewrite(session)
+    assert fstab.read_text() == content
 
 
 class TestEnsureImageMounted:
