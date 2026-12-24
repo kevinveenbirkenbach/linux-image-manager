@@ -7,7 +7,7 @@ import select
 import signal
 import sys
 import warnings
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 
 from lim.core.errors import LimError
 
@@ -24,6 +24,7 @@ NOT_FROM_A_PIPE = (
     "lim cannot use the answer to its last question. The answers come from a pipe, so lim "
     "neither shows this one nor takes the next line in its place: either can be a password."
 )
+UNREADABLE = "lim cannot read a character of this entry. Type it again, or choose another one."
 _told: list[BaseException] = []
 
 _USE_COLOR = os.isatty(STDOUT) and not os.environ.get("NO_COLOR")
@@ -167,20 +168,14 @@ def ask_again(reason: str) -> None:
     warning(reason)
 
 
-def _ask_until_readable(prompt: str, read: Callable[[], str], errors: str) -> str:
+def ask(prompt: str) -> str:
     while True:
         question(prompt)
         with contextlib.suppress(UnicodeError):
-            answer = read()
-            answer.encode(errors=errors)
-            return answer
-        ask_again(
-            "lim cannot read a character of this entry. Type it again, or choose another one."
-        )
-
-
-def ask(prompt: str) -> str:
-    return _ask_until_readable(prompt, input, "surrogateescape").strip()
+            answer = input()
+            answer.encode(errors="surrogateescape")
+            return answer.strip()
+        ask_again(UNREADABLE)
 
 
 def _read_secret() -> str:
@@ -193,7 +188,13 @@ def _read_secret() -> str:
 
 
 def ask_secret(prompt: str) -> str:
-    return _ask_until_readable(prompt, _read_secret, "strict")
+    while True:
+        question(prompt)
+        with contextlib.suppress(UnicodeError):
+            secret = _read_secret()
+            secret.encode()
+            return secret
+        ask_again(UNREADABLE)
 
 
 def ask_new_secret(prompt: str, repeat_prompt: str, *, required: bool) -> str:

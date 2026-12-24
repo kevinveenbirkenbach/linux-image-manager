@@ -5,7 +5,7 @@ from unittest import mock
 
 import pytest
 
-from lim.core import runner
+from lim.core import runner, ui
 from lim.core.device import Device
 from lim.core.errors import LimError
 from lim.image import wizard
@@ -70,6 +70,7 @@ def unlocking(monkeypatch, operator, answers):
             return results[-1].returncode, errors + results[-1].stdout
 
         monkeypatch.setattr(runner, "stream", stream)
+        monkeypatch.setattr(ui, "at_a_terminal", lambda: False)
         answers("1", "")
         try:
             remote_unlock.remote_unlock()
