@@ -197,7 +197,12 @@ class TestDiskSequence:
         with pytest.raises(LimError, match="which disk /dev/sda is"):
             device.disk_sequence("/dev/sda")
 
+    def test_a_disk_pulled_out_during_the_question_ends_as_a_lim_error(self, tmp_path):
+        with pytest.raises(LimError, match="sda is gone"):
+            device.hold_name(str(tmp_path / "sda"))
 
+
+@pytest.mark.usefixtures("by_id")
 class TestWritePlan:
     @pytest.fixture
     def by_id(self, monkeypatch, tmp_path):
@@ -207,15 +212,11 @@ class TestWritePlan:
         return folder
 
     def test_by_id_aliases_are_the_links_resolving_to_the_device(self, by_id, tmp_path):
-        disk, other = tmp_path / "sda", tmp_path / "sdb"
-        disk.touch()
-        other.touch()
-        (by_id / "usb-Stick_1").symlink_to(disk)
-        (by_id / "usb-Other_2").symlink_to(other)
-        assert write_plan.by_id_aliases(str(disk)) == [str(by_id / "usb-Stick_1")]
+        (by_id / "usb-Stick_1").symlink_to(tmp_path / "sda")
+        (by_id / "usb-Other_2").symlink_to(tmp_path / "sdb")
+        assert write_plan.by_id_aliases(str(tmp_path / "sda")) == [str(by_id / "usb-Stick_1")]
         assert write_plan.by_id_aliases(str(tmp_path / "loop0")) == []
 
-    @pytest.mark.usefixtures("by_id")
     @pytest.mark.parametrize("typed", ["sdb", "/dev/sdb", ""])
     def test_a_wrong_typed_name_aborts(self, fake_runner, answers, typed):
         answers(typed)
@@ -229,18 +230,21 @@ class TestWritePlan:
             write_plan.confirm_plan(Device("sda"), write_plan.ERASES_DEVICE)
         assert capsys.readouterr().out == ""
 
-    def test_a_device_held_without_a_mount_point_is_refused_before_the_plan(
-        self, fake_runner, capsys
-    ):
+    def test_a_device_another_program_holds_is_refused_before_the_plan(self, fake_runner, capsys):
         fake_runner.busy.add("/dev/sda")
         with pytest.raises(LimError, match="/dev/sda is not free"):
             write_plan.confirm_plan(Device("sda"), write_plan.ERASES_DEVICE)
         assert capsys.readouterr().out == ""
 
-    @pytest.mark.usefixtures("by_id")
     @pytest.mark.parametrize("typed", ["sda", "/dev/sda"])
     def test_the_typed_device_name_continues_and_is_held(self, fake_runner, answers, typed):
         answers(typed)
         confirmed = write_plan.confirm_plan(Device("sda"), write_plan.REWRITES_BOOT)
         assert confirmed == PluggedDisk("sda", "plugged")
         assert fake_runner.held == ["/dev/sda"]
+
+    def test_a_disk_swapped_while_lim_opens_it_is_refused(self, fake_runner, answers, monkeypatch):
+        monkeypatch.setattr(write_plan, "hold_name", fake_runner.swapped.add)
+        answers("sda")
+        with pytest.raises(LimError, match="no longer the disk you confirmed"):
+            write_plan.confirm_plan(Device("sda"), write_plan.ERASES_DEVICE)

@@ -29,8 +29,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: sudo apt-get update
-      - run: sudo apt-get install -y python3-yaml
+      - run: bash .github/scripts/apt-install.sh python3-yaml
       - run: /usr/bin/python3 .github/scripts/check_sources.py
         env:
           PYTHONPATH: ${{ github.workspace }}

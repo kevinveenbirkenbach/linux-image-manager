@@ -141,3 +141,15 @@ class TestOnionAnswer:
         with _tor_control(control, GRANTED) as received:
             endpoint.forget_failed_lookups(control)
         assert received[0].count(b"NEWNYM") == 1
+
+
+def test_a_try_that_was_given_up_does_not_use_up_the_fake_server():
+    port = tor_harness.free_port()
+    dropbear = tor_harness.FakeDropbear(port)
+    dropbear.start()
+    socket.create_connection(("127.0.0.1", port), timeout=5).close()
+    with socket.create_connection(("127.0.0.1", port), timeout=5) as stream:
+        stream.sendall(b"secret\n")
+        assert tor_harness.receive(stream, 9) == b"UNLOCKED\n"
+    dropbear.stop()
+    assert dropbear.received == b"secret"

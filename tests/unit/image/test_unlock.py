@@ -1,5 +1,6 @@
 import os
 import pwd
+import re
 import stat
 
 import pytest
@@ -7,6 +8,8 @@ import pytest
 from lim import cli
 from lim.core import statefile
 from lim.core.errors import LimError
+from lim.image.initramfs.initramfs_tools import InitramfsToolsBackend
+from lim.image.initramfs.mkinitcpio import MkinitcpioBackend
 from lim.image.security import hostkeys, unlock
 
 
@@ -168,11 +171,25 @@ def test_an_update_never_saves_the_twin_that_another_run_was_faster_with(tmp_pat
 def test_a_build_replaces_only_the_record_of_exactly_its_name(tmp_path, earlier, targets):
     _saved_by_an_older_lim(tmp_path, earlier)
     built = {"hostname": "pi", "target": "new.lan", "key": "", "luks_uuid": "new"}
-    keys = unlock.PinKeys([], [])
+    keys = unlock.PinKeys(["ssh-ed25519 BOOTpi"], [])
     saved = unlock.save_and_pin(_owner(tmp_path), built, keys, tmp_path, replace=True)
     assert saved is ("pi" in earlier)
     records = unlock.records_dir(tmp_path).iterdir()
     assert {path.stem: unlock.read_record(path)["target"] for path in records} == targets
+
+
+@pytest.mark.parametrize(
+    ("backend", "options"),
+    [
+        (InitramfsToolsBackend(), {"--rotate-host-keys"}),
+        (MkinitcpioBackend(), {"--rotate-host-keys", "--rotate-system-host-keys"}),
+    ],
+)
+def test_a_missing_host_key_names_every_option_the_image_needs(tmp_path, capsys, backend, options):
+    record = {"luks_uuid": "pi", "unlock_command": backend.unlock_command()}
+    unlock.store_and_pin(_owner(tmp_path), "pi", record, unlock.PinKeys([], ["ssh-ed25519 SYS"]))
+    printed = capsys.readouterr().out
+    assert set(re.findall(r"--rotate\S+", printed)) == options
 
 
 class TestOwnerIdentity:
