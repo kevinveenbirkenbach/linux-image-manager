@@ -111,6 +111,17 @@ def test_a_table_lim_made_is_removed_again(tmp_path):
     assert not (tmp_path / "crypttab").exists()
 
 
+def test_a_link_to_a_table_that_is_not_there_yet_survives_the_undo(tmp_path):
+    link, target = tmp_path / "crypttab", tmp_path / "crypttab.local"
+    link.symlink_to(target)
+    undo = Undo()
+    tables.change(link, lambda text: tables.appended(text, "new"), undo)
+    assert target.read_text() == "new\n"
+    assert undo.run() == []
+    assert link.is_symlink()
+    assert not target.exists()
+
+
 def test_undo_leaves_lines_somebody_else_added_meanwhile(table):
     undo = Undo()
     tables.change(table, lambda text: tables.appended(text, "new"), undo)

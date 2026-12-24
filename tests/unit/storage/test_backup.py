@@ -1,6 +1,8 @@
+import contextlib
 import os
 import signal
 import stat
+import subprocess
 from pathlib import Path
 from unittest import mock
 
@@ -12,6 +14,11 @@ from lim.core.errors import LimError
 from lim.image import backup, chroot
 
 SIZE = 4096
+OWN_DESCRIPTORS = Path("/proc/self/fd")
+
+
+def _really(cmd: list[str]) -> bool:
+    return subprocess.run(cmd, check=False, capture_output=True).returncode == 0
 
 
 @pytest.fixture
@@ -22,16 +29,25 @@ def disk(monkeypatch, fake_runner):
 
     def run(cmd, **options):
         done = real_run(cmd, **options)
+        if cmd[0] == "mv":
+            _really(cmd)
         target = next((part[3:] for part in cmd if part.startswith("of=")), "")
         if cmd[0] == "dd" and target.startswith("/proc/"):
             Path(target).write_bytes(bytes(SIZE))
         return done
 
     monkeypatch.setattr(backup.runner, "run", run)
+    monkeypatch.setattr(backup.runner, "succeeds", _really)
     return fake_runner
 
 
-@pytest.mark.usefixtures("no_plan")
+@pytest.fixture(params=["hard links", "no hard links"])
+def folder_with(request, monkeypatch, disk):
+    if request.param == "no hard links":
+        monkeypatch.setattr(backup.runner, "succeeds", disk.succeeds)
+
+
+@pytest.mark.usefixtures("no_plan", "folder_with")
 @pytest.mark.parametrize("typed", ["disk", "disk.img"])
 def test_backup_image_is_root_only_and_gets_its_name_when_it_is_complete(
     disk, tmp_path, answers, typed
@@ -50,13 +66,11 @@ def test_backup_image_is_root_only_and_gets_its_name_when_it_is_complete(
 def test_a_cancel_after_the_last_step_says_that_the_backup_is_complete(
     tmp_path, answers, monkeypatch, capsys
 ):
-    rename = Path.rename
-
-    def cancelled(partial: Path, image: Path) -> None:
-        rename(partial, image)
+    def cancelled(cmd):
+        assert _really(cmd)
         raise KeyboardInterrupt
 
-    monkeypatch.setattr(Path, "rename", cancelled)
+    monkeypatch.setattr(backup.runner, "succeeds", cancelled)
     answers(str(tmp_path / "disk"), "")
     with pytest.raises(KeyboardInterrupt):
         backup.run_backup()
@@ -134,64 +148,62 @@ def test_a_missing_folder_is_named(tmp_path, answers):
         backup.run_backup()
 
 
-@pytest.mark.usefixtures("no_plan")
-def test_a_link_put_in_place_of_the_image_is_not_followed(disk, tmp_path, answers):
+@pytest.fixture
+def swapped(monkeypatch, tmp_path):
     victim = tmp_path / "victim"
     victim.write_text("untouched")
     folder = tmp_path / "images"
     folder.mkdir()
+    partial = folder / "disk.img.part"
 
     def swap(_disk) -> None:
-        partial = folder / "disk.img.part"
         if partial.exists() and not partial.is_symlink():
             partial.unlink()
             partial.symlink_to(victim)
 
-    answers(str(folder / "disk"), "")
-    with mock.patch.object(device_module, "refuse_changed", swap):
-        backup.run_backup()
-    assert disk.find("dd")
+    monkeypatch.setattr(device_module, "refuse_changed", swap)
+    yield folder
+    assert partial.readlink() == victim
     assert victim.read_text() == "untouched"
 
 
-@pytest.mark.usefixtures("planned", "disk")
-def test_restore_names_what_a_smaller_image_leaves(tmp_path, answers, capsys):
-    image = tmp_path / "disk.img"
-    image.write_bytes(bytes(SIZE - 100))
-    answers(str(image))
-    backup.run_restore()
-    assert "The last 100 bytes of /dev/sdz keep their old content" in capsys.readouterr().out
+@pytest.mark.usefixtures("no_plan", "folder_with")
+@pytest.mark.parametrize(("fails", "said"), [("nothing", "did not become"), ("dd if", "failed")])
+def test_a_link_put_in_place_of_the_image_does_not_become_the_backup(
+    disk, swapped, answers, fails, said
+):
+    disk.failures.add(fails)
+    answers(str(swapped / "disk"), "")
+    with pytest.raises(LimError, match=said):
+        backup.run_backup()
+    assert [path.name for path in swapped.iterdir()] == ["disk.img.part"]
 
 
-def test_restore_plans_the_disk_and_writes_no_new_file_into_dev(disk, tmp_path, answers, planned):
-    image = tmp_path / "disk.img"
-    image.write_bytes(bytes(SIZE))
-    answers(str(image))
+@pytest.mark.usefixtures("no_plan", "folder_with")
+def test_an_image_made_during_the_copy_is_not_replaced(tmp_path, answers, monkeypatch):
+    run = backup.runner.run
 
-    backup.run_restore()
+    def another_writer(cmd, **options):
+        (tmp_path / "disk.img").write_text("of another program")
+        return run(cmd, **options)
 
-    assert planned == [(Device("sdz"), f"the device is overwritten with {image}")]
-    assert disk.find("dd", f"if={image}", "of=/dev/sdz", "conv=nocreat,fsync")
-
-
-def test_restore_refuses_a_disk_in_use(disk, tmp_path, answers):
-    image = tmp_path / "disk.img"
-    image.write_bytes(bytes(SIZE))
-    disk.busy.add("/dev/sdz")
-    answers(str(image))
-    with pytest.raises(LimError, match="is not free"):
-        backup.run_restore()
-    assert disk.find("dd") == []
+    monkeypatch.setattr(backup.runner, "run", another_writer)
+    answers(str(tmp_path / "disk"), "")
+    with pytest.raises(LimError, match="another program made that name"):
+        backup.run_backup()
+    assert [path.name for path in tmp_path.iterdir()] == ["disk.img"]
+    assert (tmp_path / "disk.img").read_text() == "of another program"
 
 
-@pytest.mark.usefixtures("no_plan", "disk")
-@pytest.mark.parametrize("size", [0, SIZE + 1])
-def test_restore_refuses_an_image_that_does_not_fit(tmp_path, answers, size):
-    image = tmp_path / "disk.img"
-    image.write_bytes(bytes(size))
-    answers(str(image))
-    with pytest.raises(LimError, match=f"has {size} bytes"):
-        backup.run_restore()
+@pytest.mark.usefixtures("no_plan")
+@pytest.mark.parametrize("fails", ["dd if", "nothing"])
+def test_no_descriptor_stays_open(disk, tmp_path, answers, fails):
+    before = len(list(OWN_DESCRIPTORS.iterdir()))
+    disk.failures.add(fails)
+    answers(str(tmp_path / "disk"), "")
+    with contextlib.suppress(LimError):
+        backup.run_backup()
+    assert len(list(OWN_DESCRIPTORS.iterdir())) == before
 
 
 @pytest.mark.usefixtures("no_plan")

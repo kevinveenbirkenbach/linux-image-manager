@@ -4,7 +4,7 @@ import pytest
 
 from lim.core import device, luks
 from lim.core.device import Device
-from lim.storage import common, encrypt, filesystem, lock
+from lim.storage import common, encrypt, filesystem, lock, tables
 
 NO_SUID = ["-o", "nosuid,nodev"]
 SINGLE_UUID = "aaaaaaaa-0000-4000-8000-000000000001"
@@ -63,6 +63,19 @@ def mounted_volume(monkeypatch, tmp_path_factory):
             (mapping / "name").write_text(f"{Path(path).name}\n")
         for devid in range(1, total + 1):
             (volume / f"devinfo/{devid}").mkdir(parents=True)
+
+    return add
+
+
+@pytest.fixture(autouse=True)
+def disk_link(monkeypatch, tmp_path):
+    folder = tmp_path / "dev-disk"
+    monkeypatch.setattr(tables, "DISK_LINKS", folder)
+
+    def add(name: str, device_path: str) -> None:
+        link = folder / name
+        link.parent.mkdir(parents=True, exist_ok=True)
+        link.symlink_to(device_path)
 
     return add
 

@@ -1,3 +1,4 @@
+import contextlib
 import os
 import shutil
 from pathlib import Path
@@ -58,28 +59,53 @@ def _transfer(source: str, target: str, conversion: str) -> None:
     )
 
 
+def _opened(descriptor: int) -> str:
+    return f"/proc/{os.getpid()}/fd/{descriptor}"
+
+
+def _is_file(path: Path, descriptor: int) -> bool:
+    return os.path.lexists(path) and os.path.samestat(path.lstat(), os.fstat(descriptor))
+
+
+def _give_its_name(new: int, partial: Path, image: Path) -> None:
+    exactly = "--no-target-directory"
+    linked = runner.succeeds(["ln", "--logical", exactly, _opened(new), str(image)])
+    if not linked and _is_file(partial, new):
+        runner.run(["mv", "--no-clobber", exactly, str(partial), str(image)], check=False)
+    if not _is_file(image, new):
+        raise LimError(
+            f"The copy did not become {image}: another program made that name or replaced "
+            f"{partial}."
+        )
+    if _is_file(partial, new):
+        partial.unlink()
+
+
 def _copy(disk: PluggedDisk, image: Path, size: int) -> None:
     partial = _partial(image)
 
     def drop() -> str | None:
-        if image.exists() and not partial.exists():
+        unfinished = _is_file(partial, new)
+        if unfinished:
+            partial.unlink()
+        if _is_file(image, new):
             return f"the complete backup {image}"
-        partial.unlink()
+        if not unfinished:
+            raise LimError("another program replaced or removed it")
         return None
 
-    with undone_on_failure() as undo:
+    with contextlib.ExitStack() as descriptors, undone_on_failure() as undo:
         with system.finish_first():
             new = os.open(partial, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+            descriptors.callback(os.close, new)
             undo.add(drop, f"the unfinished {partial}")
         device_module.refuse_changed(disk)
-        _transfer(disk.path, f"/proc/{os.getpid()}/fd/{new}", "fsync")
+        _transfer(disk.path, _opened(new), "fsync")
         device_module.refuse_changed(disk)
         copied = os.fstat(new).st_size
         if copied != size:
             raise LimError(f"Only {copied} of {size} bytes of {disk.path} were copied.")
-        _refuse_existing(image)
-        os.close(new)
-        partial.rename(image)
+        _give_its_name(new, partial, image)
 
 
 @one_at_a_time()
@@ -104,12 +130,43 @@ def run_backup() -> None:
     ui.success("Imagetransfer successfull.")
 
 
-def _refuse_unfit(image: Path, device: Device) -> None:
-    if not image.is_file():
-        raise LimError(f"{image} is no backup image.")
-    size, room = image.stat().st_size, _size(device)
+def _size_and_time(source: int) -> tuple[int, int]:
+    status = os.fstat(source)
+    return status.st_size, status.st_mtime_ns
+
+
+def _refuse_unfit(image: Path, size: int, device: Device) -> None:
+    room = _size(device)
     if not 0 < size <= room:
         raise LimError(f"{image} has {size} bytes, {device.path} has room for {room}.")
+    if size < room:
+        ui.warning(f"The last {room - size} bytes of {device.path} keep their old content.")
+
+
+def _restore(device: Device, image: Path, source: int) -> None:
+    before = _size_and_time(source)
+    _refuse_unfit(image, before[0], device)
+    disk = write_plan.confirm_plan(device, f"the device is overwritten with {image}")
+
+    def refuse_another_image() -> None:
+        if _size_and_time(source) != before:
+            raise LimError(f"{image} was changed after lim had looked at it.")
+
+    unfinished = (
+        f'{disk.path}, which may hold only a part of the backup; run "lim --type restore" again'
+    )
+    with undone_on_failure() as undo:
+        device_module.refuse_changed(disk)
+        refuse_another_image()
+        undo.add(lambda: unfinished, unfinished)
+        _transfer(_opened(source), disk.path, "nocreat,fsync")
+        refuse_another_image()
+    runner.sync_disks()
+    if not runner.succeeds(["blockdev", "--rereadpt", disk.path], sudo=True):
+        ui.warning(
+            f"Linux may still use the old partitions of {disk.path}. Unplug the device and plug it "
+            "in again before you mount it."
+        )
 
 
 @one_at_a_time()
@@ -117,18 +174,9 @@ def run_restore() -> None:
     ui.info("Restoring a backup image to a memory device...")
     device = device_module.select_device()
     image = _ask_image("the image to restore,")
-    _refuse_unfit(image, device)
-    kept = _size(device) - image.stat().st_size
-    if kept:
-        ui.warning(f"The last {kept} bytes of {device.path} keep their old content.")
-    disk = write_plan.confirm_plan(device, f"the device is overwritten with {image}")
+    if not image.is_file():
+        raise LimError(f"{image} is no backup image.")
+    with image.open("rb") as source:
+        _restore(device, image, source.fileno())
 
-    unfinished = f'{disk.path} with only a part of the backup; run "lim --type restore" again'
-    with undone_on_failure() as undo:
-        device_module.refuse_changed(disk)
-        undo.add(lambda: unfinished, unfinished)
-        _transfer(str(image), disk.path, "nocreat,fsync")
-    runner.sync_disks()
-    runner.run(["blockdev", "--rereadpt", disk.path], sudo=True, check=False)
-
-    ui.success(f"{image} is back on {disk.path}. Never use it together with a copy of itself.")
+    ui.success(f"{image} is back on {device.path}. Never use it together with a copy of itself.")

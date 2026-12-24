@@ -191,6 +191,14 @@ def test_raid1_refuses_a_disk_and_its_own_partition(fake_runner, answers):
     assert fake_runner.find("luksFormat") == []
 
 
+@pytest.mark.usefixtures("one_disk")
+def test_raid1_refuses_one_volume_named_by_its_disk_and_its_partition(fake_runner, answers):
+    answers("sdb", "sdb1")
+    with pytest.raises(LimError, match="/dev/sdb1 was chosen twice"):
+        raid1.mount_on_boot()
+    assert fake_runner.find("luksAddKey") == []
+
+
 @pytest.mark.usefixtures("block_devices")
 @pytest.mark.parametrize("command", [single_drive.setup, raid1.setup])
 def test_an_encrypted_disk_is_not_set_up_again(fake_runner, answers, command):

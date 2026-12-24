@@ -89,13 +89,27 @@ wrong names afterwards.
    the folder. A registered disk is mounted with the options of its fstab
    line, for example `ro` or `subvol=`, every other disk with `nosuid,nodev`,
    as desktops do, because a disk from another machine must not bring programs
-   with the rights of root. A mount belongs to a disk when it comes from its
-   mapping and has the type of its file system, because any user can give another
-   mount that name; the UUID of the file system proves nothing,
-   because a copy has it too. Which disks a mounted btrfs has, lim asks the kernel
-   (`/sys/fs/btrfs`): `btrfs filesystem show` lists a disk that was made with
-   the same UUID beside the original. Rejected: refusing and naming `mkdir`, because a disk moved to a second
-   machine is the normal case.
+   with the rights of root. The fstab line may name the mapper or the UUID of
+   the file system, also quoted or as a link below `/dev/disk`. It counts only
+   when it names the mapper of the chosen disk or crypttab knows that disk, and
+   for a RAID1 only when crypttab knows the other disk too, because a foreign
+   disk can carry the same UUID; otherwise lim says so and uses the folder
+   named after the mapper of the disk, also for a RAID1, whose usual folder a
+   foreign one can share. When that folder stands in fstab too, lim mounts
+   nothing. crypttab knows a disk by `UUID=`, `PARTUUID=` or a link below
+   `by-uuid`, `by-partuuid` or `by-id` in `/dev/disk`. A line with another link,
+   with a kernel name or with `swap`, `tmp` or `plain` proves nothing: the disk
+   gets a name of its own, and lim does not look for the mapper of that line in
+   fstab. A line by label is neither used nor changed, because several disks
+   often share a label and a closed one does not show it: `mount` names the
+   line, and the registration stops with what to write there. A mount belongs to
+   a disk when it comes from its mapping and has the type of its file
+   system, because any user can give another mount that name; the UUID of the
+   file system proves nothing, because a copy has it too. Which disks a mounted
+   btrfs has, lim asks the kernel (`/sys/fs/btrfs`): `btrfs filesystem show`
+   lists a disk that was made with the same UUID beside the original. Rejected:
+   refusing and naming `mkdir`, because a disk moved to a second machine is the
+   normal case.
 8. **Undo, last step first**: `single`, `raid1`, `mount`, `single-boot`,
    `raid1-boot`, `backup` and `restore` register how each step that changes
    something is taken back, before it starts or in one piece with it. An error,
@@ -103,8 +117,13 @@ wrong names afterwards.
    says "Everything this run changed is undone" or names each thing that is left
    with the command that removes it. The first signal counts, every further one
    is ignored, and the undo starts only when the stopped command has ended,
-   because the kernel may still finish its mount. Only one command for data
-   disks runs at a time, or the undo of one would remove what the other made.
+   because the kernel may still finish its mount. The undo touches only what
+   this run made: a key slot only with the key lim made, whatever the key file
+   holds by then, and only on the disk with the LUKS UUID it was added to, a
+   file only while it is still the one lim wrote, and never a key file
+   that a crypttab line written in the meantime names. Only one command for
+   data disks runs at a time, or the undo of one would remove what the other
+   made.
    Rejected: a journal on disk that a later run resumes, because it is a second
    truth next to crypttab, fstab and the key slots, and the second run already
    sees those three.
@@ -129,7 +148,10 @@ wrong names afterwards.
     that exists, a folder with too little space and a device in use; it writes
     `<name>.img.part` and gives it the final name after the size was compared.
     The copy goes into the file lim opened, not to its name, so nobody who owns
-    the folder can put a link in its place.
+    the folder can put a link in its place. The final name is a second link to
+    that open file, which never replaces another one. On a file system without
+    such links lim renames the `.img.part` without replacing. Either way it then
+    checks that the final name leads to the file it wrote.
     Rejected: asking before overwriting, because the old backup is the only
     good one until the new one is complete; compressing, because the free
     space is then a guess; a snapshot of a mounted disk, because dd reads
@@ -137,8 +159,10 @@ wrong names afterwards.
 13. **`restore` is a command of its own**: it refuses an image
     larger than the device, names how many bytes behind a smaller image keep
     their old content, prints the plan of requirement 005 with "the device is
-    overwritten with" and the name of the image, and asks for the typed device name. Rejected: a
-    mode of `image`, because that asks for a distribution, users and a
+    overwritten with" and the name of the image, and asks for the typed device
+    name. The image stays open from its check to the end of the copy; when its
+    size or time changed, lim reports no success. When Linux keeps the old
+    partitions of the disk, lim says so. Rejected: a mode of `image`, because that asks for a distribution, users and a
     hostname; a `dd` line in the README, because it has no plan and no check of
     the plugged-in disk.
 14. **Out of scope**: the boot side of an image, Tang, remote unlock, other
@@ -226,6 +250,11 @@ flowchart TD
   `mount` and the registration refuse such a disk and name the way out.
 - [ ] A mount that another user made under the name of the disk is neither
   unmounted nor named as the folder of the disk.
+- [ ] A disk crypttab does not know is never mounted on the folder of an fstab
+  line that names the UUID of its file system or another disk, neither alone nor
+  as part of a RAID1, whichever of its disks is chosen; lim warns and uses a
+  folder of its own with `nosuid,nodev`, or mounts nothing when that folder
+  belongs to such a line.
 - [ ] A disk without encryption is never taken for the second disk of an
   encrypted RAID1.
 - [ ] A btrfs label that imitates the disk list of `btrfs filesystem show`
@@ -270,13 +299,30 @@ flowchart TD
   undo.
 - [ ] A second lim that starts while one of these commands runs is refused and
   changes nothing.
-- [ ] `raid1` refuses a disk together with a partition of the same disk.
+- [ ] `raid1` refuses a disk together with a partition of the same disk, and
+  `raid1-boot` a disk together with the partition that holds its volume.
 - [ ] A disk swapped in while `cryptsetup` asks for the passphrase is not
-  wiped by the undo.
+  wiped by the undo, and one swapped in before the undo of `single-boot` keeps
+  its key slots.
+- [ ] A key file that a new crypttab line names is still there after the undo,
+  and lim names it.
+- [ ] An older key file that somebody puts back while `cryptsetup` asks keeps its
+  slot when the run is stopped there. When the new key file is removed after
+  its slot was added, the undo still removes the slot.
+- [ ] A dangling link at `/etc/crypttab` or `/etc/fstab` is still there after
+  the undo, and the file lim made behind it is gone.
 - [ ] A second `single-boot`, a second `raid1-boot` (also with the disks named
   in the other order), a second `mount` and a second `umount` change nothing.
 - [ ] `lim --type mount` of a disk whose fstab line says `ro` mounts it read
-  only on the folder of that line.
+  only on the folder of that line, whether the line names the mapper, `UUID=`,
+  a link below `/dev/disk` or a quoted name, and whether crypttab names the disk
+  as `UUID=`, `PARTUUID=` or a link below `by-uuid`, `by-partuuid` or `by-id`. A
+  line with its mapper goes before one that a copy shares, and in crypttab the
+  `UUID=` of the disk before a `PARTUUID=` that two disks share.
+- [ ] An fstab line with the label of the chosen disk is neither used by `mount`
+  nor changed by `single-boot`; both print the line and the `UUID=` to write.
+  After that change the line is kept and used. A disk with a line of its own is
+  registered beside such a line.
 - [ ] `single-boot` on a mounted disk exits 0, and a file open on that disk is
   still writable.
 - [ ] `single` and `raid1` refuse a disk that holds a LUKS volume, and its
@@ -290,14 +336,23 @@ flowchart TD
   `.img.part`, a missing folder, a folder with too little free space and a
   mounted disk; no file appears or changes.
 - [ ] A backup stopped at any step leaves neither an image nor a `.img.part`.
+- [ ] An image that another program makes while the copy runs stays byte for
+  byte as it is, and a file that another program puts in the place of the
+  `.img.part` neither gets the name of the backup nor is removed. Both hold on a
+  file system without hard links too.
 - [ ] After backup, changed files and `lim --type restore`, the checksum of
   the device equals the checksum of the image, and the files of the day of the
   backup can be read.
 - [ ] `lim --type restore` prints the plan and asks for the typed device name;
   a wrong name, an image larger than the device and a mounted device leave the
   device unchanged.
-- [ ] A restore stopped while it writes says that the disk holds only a part
-  of the backup and names the command to run again.
+- [ ] A restore stopped while it writes says that the disk may hold only a part
+  of the backup and names the command to run again; so does a restore whose
+  image was changed while it ran.
+- [ ] An image changed between its check and the first write leaves the device
+  unchanged; when another file takes its name there, lim writes the image it
+  checked.
+- [ ] A restore after which Linux keeps the old partitions says so.
 
 ### Tests
 

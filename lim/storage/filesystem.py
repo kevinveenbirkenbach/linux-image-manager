@@ -2,7 +2,7 @@ import json
 import os
 import re
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from lim.core import luks, runner
@@ -20,6 +20,8 @@ UNREGISTERED_OPTIONS = ("nosuid", "nodev")
 @dataclass(frozen=True)
 class Filesystem:
     uuid: str
+    label: str
+    tags: tuple[str, ...]
     kind: str
     total: int
     paths: tuple[str, ...]
@@ -35,20 +37,35 @@ class Filesystem:
             runner.run(["btrfs", "device", "scan", *self.paths], sudo=True)
 
     def sources(self) -> list[str]:
-        by_uuid = f"UUID={self.uuid}"
-        return [by_uuid, *self.paths] if self.total > 1 else [*self.paths, by_uuid]
+        return [*self.tags, *self.paths] if self.total > 1 else [*self.paths, *self.tags]
 
-    def _registered(self) -> list[list[str]]:
+    def _fstab_rows(self) -> list[list[str]]:
         return tables.fstab_rows(tables.read(luks.FSTAB_PATH), self.sources())
 
+    def in_fstab(self) -> bool:
+        return bool(self._fstab_rows())
+
+    def named_only_by_label(self) -> str:
+        rows = tables.rows(tables.read(luks.FSTAB_PATH))
+        by_label = [row for row in rows if self.label and tables.label_of(row) == self.label]
+        if self.in_fstab() or not by_label:
+            return ""
+        intro = (
+            f"{luks.FSTAB_PATH} names a file system by the label this disk has. Several disks can "
+            "have the same label, so lim neither uses nor changes such a line. If it is the line "
+            f"of this disk, write UUID={self.uuid} as its first field; if it is the line of "
+            "another disk, write the UUID of the file system on that disk there:"
+        )
+        return "\n".join([intro, *(" ".join(row) for row in by_label)])
+
     def mount_options(self) -> list[str]:
-        registered = self._registered()
-        return tables.mount_options(registered[0]) if registered else [*UNREGISTERED_OPTIONS]
+        rows = self._fstab_rows()
+        return tables.mount_options(rows[0]) if rows else [*UNREGISTERED_OPTIONS]
 
     def mount_path(self) -> str:
-        registered = self._registered()
-        if registered:
-            return tables.unescaped(registered[0][1])
+        rows = self._fstab_rows()
+        if rows:
+            return tables.unescaped(rows[0][1])
         if self.total > 1:
             return mount_path_of(f"{NAME_PREFIX}{self.uuid}")
         return mount_path_of(Path(self.paths[0]).name)
@@ -60,6 +77,16 @@ def _tag(mapper_path: str, tag: str) -> str:
 
 def _real(paths: Iterable[str]) -> set[str]:
     return {os.path.realpath(path) for path in paths}
+
+
+def _tags(volume: Filesystem) -> tuple[str, ...]:
+    devices = _real(volume.paths)
+    links = [str(link) for link in tables.DISK_LINKS.glob("by-id/*")]
+    return (
+        f"UUID={volume.uuid}",
+        str(tables.DISK_LINKS / "by-uuid" / volume.uuid),
+        *(link for link in links if _real([link]) <= devices),
+    )
 
 
 def _mount_points(kind: str, paths: tuple[str, ...]) -> tuple[str, ...]:
@@ -89,30 +116,36 @@ def _encrypted(path: str) -> bool:
     return "crypt" in runner.output(["lsblk", "-nrpso", "TYPE", path], check=False).split()
 
 
-def _unmounted(uuid: str, mapper_path: str, total: int, listed: list[str]) -> Filesystem:
-    others = tuple(path for path in listed if not _real([path]) & _real([mapper_path]))
+def _unmounted(alone: Filesystem, total: int, listed: list[str]) -> Filesystem:
+    others = tuple(path for path in listed if not _real([path]) & _real(alone.paths))
     fitting = all(map(_encrypted, others)) and len(others) < len(listed) <= total
     if fitting and not any(_mounted_volume_from_kernel(path)[0] for path in others):
-        return Filesystem(uuid, BTRFS, total, tuple(listed), (), ())
-    return Filesystem(uuid, BTRFS, 1, (mapper_path,), (), others)
+        return replace(alone, total=total, paths=tuple(listed))
+    return replace(alone, strangers=others)
 
 
-def inspect(mapper_path: str) -> Filesystem:
+def _volume_on(mapper_path: str) -> Filesystem:
     uuid = _tag(mapper_path, "UUID")
+    alone = Filesystem(uuid, "", (), BTRFS, 1, (mapper_path,), (), ())
     mounted_total, paths = _mounted_volume_from_kernel(mapper_path)
     if mounted_total:
         mount_points = _mount_points(BTRFS, paths)
-        return Filesystem(uuid, BTRFS, mounted_total, paths, mount_points, ())
+        return replace(alone, total=mounted_total, paths=paths, mount_points=mount_points)
     report = runner.output(["btrfs", "filesystem", "show", mapper_path], sudo=True, check=False)
     _, named, disks = report.rpartition(f"uuid: {uuid}")
     total = re.search(r"Total devices (\d+)", disks)
     listed = DEVICE_LINE.findall(disks)
     if named and total and listed:
-        return _unmounted(uuid, mapper_path, int(total[1]), listed)
+        return _unmounted(alone, int(total[1]), listed)
     kind = _tag(mapper_path, "TYPE")
     if kind == BTRFS:
         raise LimError(f"btrfs does not say which disks belong to {mapper_path}.")
-    return Filesystem(uuid, kind, 1, (mapper_path,), _mount_points(kind, (mapper_path,)), ())
+    return replace(alone, kind=kind, mount_points=_mount_points(kind, alone.paths))
+
+
+def inspect(mapper_path: str) -> Filesystem:
+    volume = _volume_on(mapper_path)
+    return replace(volume, label=_tag(mapper_path, "LABEL"), tags=_tags(volume))
 
 
 def to_mount(mapper_path: str) -> Filesystem:

@@ -111,8 +111,12 @@ port it is in or whether Linux calls it `sda` or `sdb` today.
   then write into the empty folder: give its unit `RequiresMountsFor=<folder>`
   with the folder that stands in `/etc/fstab`. For a RAID1 it carries the UUID
   of the file system, not that of a disk.
-- **A disk without a line in `/etc/fstab` is mounted with `nosuid,nodev`**, so
-  that a disk from another machine brings no programs with the rights of root.
+- **A disk without lines in `/etc/crypttab` and `/etc/fstab` is mounted with
+  `nosuid,nodev`** on a folder of its own, so that a disk from another machine
+  brings no programs with the rights of root.
+- **A line in `/etc/fstab` that names the label of a disk is not used**, because
+  two disks can have the same label. `mount` warns, `single-boot` and
+  `raid1-boot` stop; both print the `UUID=` to write there instead.
 
 ### One Disk of a RAID1 Is Missing
 

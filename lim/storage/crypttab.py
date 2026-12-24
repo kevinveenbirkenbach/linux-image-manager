@@ -1,4 +1,3 @@
-import os
 import shlex
 from pathlib import Path
 from typing import NoReturn
@@ -9,7 +8,6 @@ from lim.storage import tables
 from lim.storage.common import NAME_PREFIX, StorageTarget
 
 ELSEWHERE = "If it belongs to another disk, write the UUID or PARTUUID of that disk there."
-CAN_DESTROY_DATA = {"plain", "swap", "tmp"}
 KEY_FROM_ELSEWHERE = {
     "fido2-device",
     "header",
@@ -28,11 +26,11 @@ def _refuse(target: StorageTarget, lines: list[list[str]], remedy: str) -> NoRet
 
 
 def _named(options: set[str], row: list[str]) -> str:
-    return ", ".join(sorted(options & {name.partition("=")[0] for name in tables.options(row)}))
+    return ", ".join(sorted(options & tables.option_names(row)))
 
 
 def _refuse_what_destroys(target: StorageTarget, row: list[str]) -> None:
-    found = _named(CAN_DESTROY_DATA, row)
+    found = _named(tables.CAN_DESTROY_DATA, row)
     if found:
         remedy = (
             f"With {found}, the start can destroy what is on the disk. {ELSEWHERE} "
@@ -71,16 +69,6 @@ def _only_line(target: StorageTarget, lines: list[list[str]]) -> list[str]:
     return row
 
 
-def _names(target: StorageTarget, source: str) -> bool:
-    if source.startswith("UUID="):
-        return source == f"UUID={target.uuid}"
-    return tables.named_device(source) == os.path.realpath(target.luks_path)
-
-
-def _lines_of(target: StorageTarget, rows: list[list[str]]) -> list[list[str]]:
-    return [row for row in rows if _names(target, tables.crypttab_source(row))]
-
-
 def _keeps_its_key(row: list[str], others: list[list[str]], own_key: Path) -> bool:
     key = Path("".join(row[2:3]))
     usable = key.parent == luks.LUKS_KEY_DIRECTORY or key.is_file()
@@ -88,13 +76,13 @@ def _keeps_its_key(row: list[str], others: list[list[str]], own_key: Path) -> bo
 
 
 def key_path(target: StorageTarget) -> Path:
-    rows = tables.rows(tables.read(luks.CRYPTTAB_PATH))
+    text = tables.read(luks.CRYPTTAB_PATH)
     own_key = luks.LUKS_KEY_DIRECTORY / f"{NAME_PREFIX}{target.uuid}.keyfile"
-    lines = _lines_of(target, rows)
+    lines = tables.crypttab_rows(text, target.luks_path, target.uuid)
     if not lines:
         return own_key
     row = _only_line(target, lines)
-    others = [other for other in rows if other != row]
+    others = [other for other in tables.rows(text) if other != row]
     if row[0] in [other[0] for other in others]:
         remedy = "An older lim gave its name to two disks. Remove this line and start again:"
         _refuse(target, [row], remedy)

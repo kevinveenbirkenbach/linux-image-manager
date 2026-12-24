@@ -178,24 +178,6 @@ def test_a_btrfs_that_does_not_name_its_disks_is_no_single_disk(fake_runner):
         filesystem.inspect(FIRST)
 
 
-@pytest.mark.usefixtures("one_disk")
-def test_mount_uses_the_options_of_the_registered_line(fake_runner, answers):
-    luks.FSTAB_PATH.write_text("UUID=fs-uuid /data btrfs defaults,nofail,subvol=@data,ro 0 2\n")
-    answers("sdb")
-    single_drive.mount()
-    name = f"/dev/mapper/encrypteddrive-{SINGLE_UUID}"
-    assert fake_runner.find("mount -o") == [["mount", "-o", "subvol=@data,ro", name, "/data"]]
-
-
-def test_the_degraded_command_keeps_the_options_of_the_registered_line(fake_runner, answers):
-    luks.FSTAB_PATH.write_text("UUID=fs-uuid /data btrfs subvol=@data 0 2\n")
-    fake_runner.success_by_fragment["isLuks /dev/sdb"] = True
-    fake_runner.outputs["filesystem show"] = ONE_LEFT
-    answers("sdb")
-    with pytest.raises(LimError, match="mount -o degraded,subvol=@data "):
-        single_drive.mount()
-
-
 @pytest.mark.parametrize(
     "command",
     [

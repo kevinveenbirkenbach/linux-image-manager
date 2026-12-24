@@ -15,6 +15,7 @@ SURVIVES_FSTAB = "nofail,x-systemd.before=local-fs.target,x-systemd.device-timeo
 NEW_TABLE_MODE = 0o600
 ORDER = "x-systemd.before"
 ONLY_FOR_THE_START = {"defaults", "auto", "noauto", "nofail"}
+CAN_DESTROY_DATA = {"plain", "swap", "tmp"}
 
 
 def rows(text: str) -> list[list[str]]:
@@ -32,12 +33,12 @@ def read(path: Path) -> str:
         return handle.read()
 
 
-def crypttab_row(text: str, uuid: str) -> list[str] | None:
-    return next((row for row in rows(text) if row[1:2] == [f"UUID={uuid}"]), None)
+def _unquoted(field: str) -> str:
+    return re.sub(r"""(^|=)(["'])(.*)\2$""", r"\1\3", field)
 
 
-def crypttab_source(row: list[str]) -> str:
-    return re.sub("[\"']", "", "".join(row[1:2]))
+def _crypttab_source(row: list[str]) -> str:
+    return _unquoted("".join(row[1:2])).replace(f"{DISK_LINKS}/by-uuid/", "UUID=")
 
 
 def named_device(source: str) -> str:
@@ -47,12 +48,55 @@ def named_device(source: str) -> str:
     return os.path.realpath(source)
 
 
+def _names(source: str, luks_path: str, uuid: str) -> bool:
+    if source.startswith("UUID="):
+        return source == f"UUID={uuid}"
+    return named_device(source) == os.path.realpath(luks_path)
+
+
+def crypttab_rows(text: str, luks_path: str, uuid: str) -> list[list[str]]:
+    return [row for row in rows(text) if _names(_crypttab_source(row), luks_path, uuid)]
+
+
+def _registers(row: list[str]) -> bool:
+    links = (f"{DISK_LINKS}/by-id/", f"{DISK_LINKS}/by-partuuid/")
+    lasting = _crypttab_source(row).startswith(("UUID=", "PARTUUID=", *links))
+    return lasting and not CAN_DESTROY_DATA & option_names(row)
+
+
+def registered_row(text: str, luks_path: str, uuid: str) -> list[str] | None:
+    found = filter(_registers, crypttab_rows(text, luks_path, uuid))
+    return min(found, key=lambda row: _crypttab_source(row) != f"UUID={uuid}", default=None)
+
+
+def _fstab_source(row: list[str]) -> str:
+    return unescaped(_unquoted(row[0]))
+
+
 def fstab_rows(text: str, sources: list[str]) -> list[list[str]]:
-    return [row for row in rows(text) if row[0] in sources]
+    found = rows(text)
+    return [row for source in sources for row in found if _fstab_source(row) == source]
+
+
+def folders(text: str) -> set[str]:
+    return {os.path.realpath(unescaped("".join(row[1:2]))) for row in rows(text)}
+
+
+def label_of(row: list[str]) -> str:
+    source = _fstab_source(row)
+    folder = f"{DISK_LINKS}/by-label/"
+    if source.startswith(folder):
+        name = source.removeprefix(folder)
+        return re.sub(r"\\x([0-9a-f]{2})", lambda match: chr(int(match[1], 16)), name)
+    return source.removeprefix("LABEL=") if source.startswith("LABEL=") else ""
 
 
 def options(row: list[str]) -> list[str]:
     return "".join(row[OPTIONS : OPTIONS + 1]).split(",")
+
+
+def option_names(row: list[str]) -> set[str]:
+    return {option.partition("=")[0] for option in options(row)}
 
 
 def stops_the_boot(row: list[str]) -> bool:
@@ -145,7 +189,7 @@ def change(path: Path, edit: Callable[[str], str], undo: Undo) -> None:
         if existed:
             _write(path, before)
         else:
-            path.unlink()
+            path.resolve().unlink()
 
     undo.add(restore, f"the new lines in {path}")
     _write(path, after)

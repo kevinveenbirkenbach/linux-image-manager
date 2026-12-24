@@ -189,7 +189,7 @@ def test_a_stopped_restore_says_that_the_drive_is_incomplete(
 
     def check(step: str) -> None:
         said = capsys.readouterr().out
-        assert ("with only a part of the backup" in said) == step.startswith("dd "), step
+        assert ("which may hold only a part of the backup" in said) == step.startswith("dd "), step
 
     stopper.every_stop(run, check)
 

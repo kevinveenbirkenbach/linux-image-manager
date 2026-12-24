@@ -39,7 +39,7 @@ def mount_path_of(name: str) -> str:
 
 def identify(device: Device, luks_path: str) -> StorageTarget:
     uuid = luks.luks_uuid(luks_path)
-    registered = tables.crypttab_row(tables.read(luks.CRYPTTAB_PATH), uuid)
+    registered = tables.registered_row(tables.read(luks.CRYPTTAB_PATH), luks_path, uuid)
     name = registered[0] if registered else f"{NAME_PREFIX}{uuid}"
     ui.info(f"mapper name set to : {name}")
     return StorageTarget(device, luks_path, uuid, name)
@@ -74,6 +74,13 @@ def open_name(luks_path: str) -> str | None:
         if kind == "crypt":
             return Path(name).name
     return None
+
+
+def luks_below(mapper_path: str) -> tuple[str, str]:
+    tree = runner.output(["lsblk", "-nrpso", "NAME,TYPE", mapper_path])
+    names, kinds = zip(*(line.split() for line in tree.splitlines()), strict=True)
+    luks_path = names[kinds.index("crypt") + 1]
+    return luks_path, luks.luks_uuid(luks_path)
 
 
 def is_mount_point(path: str) -> bool:

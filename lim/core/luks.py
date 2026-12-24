@@ -1,5 +1,6 @@
 import os
 import re
+import secrets
 from pathlib import Path
 
 from lim.core import runner, ui
@@ -38,25 +39,36 @@ def opens_with(partition_path: str, key: Path) -> bool:
     return tested.returncode == 0
 
 
-def _create_key_file(key: Path) -> None:
+def new_secret() -> str:
+    return secrets.token_urlsafe(KEY_BYTES * 3 // 4)
+
+
+def _create_key_file(key: Path, secret: str) -> None:
     ui.info(f"Generate secret key under: {key}")
     runner.run(["install", "-d", "-m", "0700", str(key.parent)], sudo=True)
     descriptor = os.open(key, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
-    with os.fdopen(descriptor, "wb") as handle:
-        handle.write(os.urandom(KEY_BYTES))
+    with os.fdopen(descriptor, "w") as handle:
+        handle.write(secret)
     runner.sync_disks()
 
 
-def add_key(partition_path: str, key: Path) -> None:
-    _create_key_file(key)
+def add_key(partition_path: str, key: Path, secret: str) -> None:
+    _create_key_file(key, secret)
     runner.run(["cryptsetup", "luksAddKey", partition_path, str(key)], sudo=True)
     if not opens_with(partition_path, key):
         raise LimError(f"The new key file {key} does not open {partition_path}.")
 
 
-def drop_key(partition_path: str, key: Path) -> None:
-    if not key.exists():
-        return
-    if opens_with(partition_path, key):
-        runner.run(["cryptsetup", "luksRemoveKey", partition_path, str(key)], sudo=True)
-    key.unlink()
+def drop_key(partition_path: str, uuid: str, key: Path, secret: str) -> None:
+    if luks_uuid(partition_path) != uuid:
+        raise LimError(f"{partition_path} is another disk now")
+    removed = runner.run(
+        ["cryptsetup", "luksRemoveKey", "--key-file=-", partition_path],
+        input_text=secret,
+        sudo=True,
+        check=False,
+    )
+    if removed.returncode not in (0, WRONG_KEY):
+        raise LimError(f"cryptsetup could not remove the key slot from {partition_path}")
+    if key.exists() and secret.encode().startswith(key.read_bytes()):
+        key.unlink()

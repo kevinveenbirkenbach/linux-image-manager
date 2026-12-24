@@ -14,9 +14,9 @@ from lim.storage.lock import one_at_a_time
 from lim.storage.undo import undone_on_failure
 
 
-def _refuse_same(first: Device, second: Device) -> None:
+def _refuse_same(first: str, second: str) -> None:
     if first == second:
-        raise LimError(f"A RAID1 needs two disks; {first.path} was chosen twice.")
+        raise LimError(f"A RAID1 needs two disks; {first} was chosen twice.")
 
 
 def _select_devices() -> tuple[Device, Device]:
@@ -26,7 +26,7 @@ def _select_devices() -> tuple[Device, Device]:
     ui.info("RAID1 partition 2...")
     second = device_module.select_device()
     refuse_encrypted(second)
-    _refuse_same(first, second)
+    _refuse_same(first.path, second.path)
     if device_module.base_devices(first.path) & device_module.base_devices(second.path):
         raise LimError(
             f"A RAID1 needs two disks; {first.path} and {second.path} are parts of the same one."
@@ -76,7 +76,7 @@ def mount_on_boot() -> None:
     first = select_storage_target()
     ui.info("RAID1 partition 2...")
     second = select_storage_target()
-    _refuse_same(first.device, second.device)
+    _refuse_same(first.luks_path, second.luks_path)
 
     boot.register([first, second])
 

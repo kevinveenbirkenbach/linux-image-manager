@@ -77,9 +77,8 @@ def test_a_line_that_names_the_file_system_is_kept_and_not_doubled(answers):
     answers("sdb")
     single_drive.mount_on_boot()
     rows = tables.rows(luks.FSTAB_PATH.read_text())
-    assert rows == [
-        ["UUID=fs-uuid", "/srv/data", "btrfs", f"defaults,{tables.SURVIVES_FSTAB}", "0", "2"]
-    ]
+    options = f"defaults,{tables.SURVIVES_FSTAB}"
+    assert rows == [["UUID=fs-uuid", "/srv/data", "btrfs", options, "0", "2"]]
 
 
 @pytest.mark.usefixtures("one_disk")
@@ -115,6 +114,41 @@ def test_a_failure_after_the_key_was_added_takes_everything_back(answers, monkey
     assert not luks.CRYPTTAB_PATH.exists()
     assert list(luks.LUKS_KEY_DIRECTORY.iterdir()) == []
     assert "Everything this run changed is undone." in capsys.readouterr().out
+
+
+@pytest.mark.usefixtures("one_disk")
+def test_a_key_that_a_line_still_names_is_kept(answers, monkeypatch, capsys, fake_runner):
+    real = tables.change
+
+    def edited_meanwhile(path, edit, undo):
+        if path == luks.FSTAB_PATH:
+            luks.CRYPTTAB_PATH.write_text(f"{luks.CRYPTTAB_PATH.read_text()}# by hand\n")
+            raise KeyboardInterrupt
+        real(path, edit, undo)
+
+    monkeypatch.setattr(tables, "change", edited_meanwhile)
+    answers("sdb")
+    with pytest.raises(KeyboardInterrupt):
+        single_drive.mount_on_boot()
+    key = luks.LUKS_KEY_DIRECTORY / f"{SINGLE}.keyfile"
+    assert key.exists()
+    assert fake_runner.find("luksRemoveKey") == []
+    said = capsys.readouterr().out
+    assert f"{luks.CRYPTTAB_PATH} still names it" in said
+    assert f"cryptsetup luksRemoveKey UUID={SINGLE_UUID} {key} && rm {key}" in said
+
+
+@pytest.mark.usefixtures("one_disk")
+def test_a_new_key_goes_again_when_its_line_was_there_before(answers, fake_runner):
+    key = luks.LUKS_KEY_DIRECTORY / "data.keyfile"
+    line = f"data UUID={SINGLE_UUID} {key} luks\n"
+    luks.CRYPTTAB_PATH.write_text(line)
+    fake_runner.outputs["blkid -p -s USAGE"] = "raid"
+    answers("sdb")
+    with pytest.raises(LimError, match="holds no file system"):
+        single_drive.mount_on_boot()
+    assert not key.exists()
+    assert luks.CRYPTTAB_PATH.read_text() == line
 
 
 @pytest.mark.usefixtures("one_disk")
@@ -185,7 +219,7 @@ def test_a_raid1_that_runs_without_its_second_disk_is_not_registered(answers, mo
 @pytest.mark.usefixtures("one_disk")
 def test_a_command_that_dies_leaves_no_key_file(answers, fake_runner):
     fake_runner.failures.add("luksAddKey")
-    fake_runner.returncodes["--test-passphrase"] = luks.WRONG_KEY
+    fake_runner.returncodes["luksRemoveKey"] = luks.WRONG_KEY
     answers("sdb")
     with pytest.raises(LimError, match="luksAddKey"):
         single_drive.mount_on_boot()

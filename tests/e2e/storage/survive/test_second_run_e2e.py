@@ -1,8 +1,10 @@
 import os
+from pathlib import Path
 
 import pytest
 
 from lim.core import luks
+from lim.storage import tables
 from tests.e2e.storage import blockdev
 from tests.e2e.storage.blockdev import ADD_KEY, OPEN, passphrase_after, select
 
@@ -42,6 +44,13 @@ def test_single_boot_leaves_a_mounted_drive_mounted(lim, single):
     assert os.path.ismount(folder)
 
 
+def _assert_mounted_read_only(lim, drive: blockdev.Drive, folder: Path) -> None:
+    lim("mount", [select(drive), passphrase_after(OPEN)])
+    assert (folder / blockdev.PAYLOAD_NAME).read_text() == "written on drive\n"
+    assert os.statvfs(folder).f_flag & os.ST_RDONLY
+    lim("umount", [select(drive)])
+
+
 def test_mount_uses_the_folder_and_the_options_of_the_registered_line(lim, single, tmp_path):
     drive = single("drive")
     lim("single-boot", [select(drive), passphrase_after(ADD_KEY)])
@@ -51,10 +60,32 @@ def test_mount_uses_the_folder_and_the_options_of_the_registered_line(lim, singl
         for row in blockdev.table_rows(luks.FSTAB_PATH)
     ]
     luks.FSTAB_PATH.write_text("".join(f"{' '.join(row)}\n" for row in rows))
-    lim("mount", [select(drive), passphrase_after(OPEN)])
-    assert (folder / blockdev.PAYLOAD_NAME).read_text() == "written on drive\n"
-    assert os.statvfs(folder).f_flag & os.ST_RDONLY
-    lim("umount", [select(drive)])
+    _assert_mounted_read_only(lim, drive, folder)
+
+
+def test_a_line_with_the_label_of_the_drive_counts_once_it_names_the_uuid(
+    lim, single, state, tmp_path
+):
+    drive = single("drive")
+    blockdev.luks_open(drive.partition_path, "lim-e2e-opened")
+    opened = blockdev.mapper_path("lim-e2e-opened")
+    blockdev.run(["btrfs", "filesystem", "label", opened, "lim e2e"], stdin_text=None)
+    by_uuid = f"UUID={blockdev.blkid(opened, 'UUID')}"
+    blockdev.run(["cryptsetup", "close", "lim-e2e-opened"], stdin_text=None)
+    folder = tmp_path / "data"
+    text = luks.FSTAB_PATH.read_text()
+    luks.FSTAB_PATH.write_text(f"{text}LABEL=lim\\040e2e {folder} btrfs ro 0 2\n")
+    before = state([drive], [drive.partition_path])
+
+    with pytest.raises(AssertionError, match=f"write {by_uuid} as its first field"):
+        lim("single-boot", [select(drive), passphrase_after(ADD_KEY)])
+    assert state([drive], [drive.partition_path]) == before
+
+    luks.FSTAB_PATH.write_text(f"{text}{by_uuid} {folder} btrfs ro 0 2\n")
+    lim("single-boot", [select(drive), passphrase_after(ADD_KEY)])
+    line = [by_uuid, str(folder), "btrfs", f"ro,{tables.SURVIVES_FSTAB}", "0", "2"]
+    assert blockdev.table_rows(luks.FSTAB_PATH)[-1] == line
+    _assert_mounted_read_only(lim, drive, folder)
 
 
 def test_mount_and_umount_twice_change_nothing_the_second_time(lim, single, state):

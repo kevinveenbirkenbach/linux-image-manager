@@ -1,5 +1,6 @@
 import shlex
 from dataclasses import replace
+from functools import partial
 from pathlib import Path
 
 from lim.core import luks, ui
@@ -19,17 +20,30 @@ from lim.storage.filesystem import Filesystem
 from lim.storage.undo import Undo, undone_on_failure
 
 
+def _in_crypttab(key: Path) -> bool:
+    rows = tables.rows(tables.read(luks.CRYPTTAB_PATH))
+    return any(row[2:3] == [str(key)] for row in rows)
+
+
+def _drop_new_key(target: StorageTarget, key: Path, secret: str, *, named_before: bool) -> None:
+    if _in_crypttab(key) and not named_before:
+        raise LimError(f"{luks.CRYPTTAB_PATH} still names it")
+    luks.drop_key(target.luks_path, target.uuid, key, secret)
+
+
 def _ensure_key(target: StorageTarget, undo: Undo) -> Path:
     key = crypttab.key_path(target)
     if not key.exists():
         remove_new_folder(key.parent, undo)
-        remove_slot = shlex.join(["cryptsetup", "luksRemoveKey", target.luks_path, str(key)])
+        secret = luks.new_secret()
+        disk = f"UUID={target.uuid}"
+        remove_slot = shlex.join(["cryptsetup", "luksRemoveKey", disk, str(key)])
         undo.add(
-            lambda: luks.drop_key(target.luks_path, key),
+            partial(_drop_new_key, target, key, secret, named_before=_in_crypttab(key)),
             f"the key file {key} and its key slot; remove both with "
             f'"{remove_slot} && {shlex.join(["rm", str(key)])}"',
         )
-        luks.add_key(target.luks_path, key)
+        luks.add_key(target.luks_path, key, secret)
     elif not luks.opens_with(target.luks_path, key):
         crypttab.refuse_wrong_key(target, key)
     else:
@@ -39,7 +53,7 @@ def _ensure_key(target: StorageTarget, undo: Undo) -> Path:
 
 def _crypttab(text: str, keys: dict[StorageTarget, Path]) -> str:
     for target, key in keys.items():
-        row = tables.crypttab_row(text, target.uuid)
+        row = tables.registered_row(text, target.luks_path, target.uuid)
         if row:
             text = tables.upgraded(text, row, row, tables.SURVIVES_CRYPTTAB)
         else:
@@ -89,6 +103,12 @@ def _volume_of(keys: dict[StorageTarget, Path], undo: Undo) -> Filesystem:
     return replace(volume, paths=tuple(target.mapper_path for target in keys))
 
 
+def _refuse_a_line_by_label(volume: Filesystem) -> None:
+    unclear = volume.named_only_by_label()
+    if unclear:
+        raise LimError(unclear)
+
+
 def _name_another_folder(volume: Filesystem) -> None:
     mounted = volume.mount_points
     if mounted and volume.mount_path() not in mounted:
@@ -99,6 +119,7 @@ def register(targets: list[StorageTarget]) -> None:
     with undone_on_failure() as undo:
         keys = {target: _ensure_key(target, undo) for target in targets}
         volume = _volume_of(keys, undo)
+        _refuse_a_line_by_label(volume)
         _name_another_folder(volume)
         mount_path = volume.mount_path()
         make_mount_folder(mount_path, undo)

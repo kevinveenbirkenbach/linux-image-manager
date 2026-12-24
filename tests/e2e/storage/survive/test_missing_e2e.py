@@ -46,11 +46,16 @@ def test_a_missing_single_drive_does_not_stop_the_boot(lim, single, tmp_path):
     _assert_boot_goes_on_without(_boot_units(tmp_path), f"/media/{name}", [name])
 
 
+def _btrfs_lines() -> list[list[str]]:
+    return [row for row in blockdev.table_rows(luks.FSTAB_PATH) if row[2] == "btrfs"]
+
+
 def _register_pair(lim, pair: list[blockdev.Drive]) -> str:
+    before = _btrfs_lines()
     steps = [select(member) for member in pair]
     lim("raid1-boot", [*steps, *(passphrase_after(ADD_KEY) for _ in pair)])
-    rows = blockdev.table_rows(luks.FSTAB_PATH)
-    return next(row[1] for row in rows if "/media/encrypteddrive-" in row[1])
+    (line,) = [line for line in _btrfs_lines() if line not in before]
+    return line[1]
 
 
 def test_a_missing_raid1_disk_does_not_stop_the_boot(lim, pair, tmp_path):
@@ -101,6 +106,7 @@ def test_the_command_lim_names_reaches_the_data_of_a_raid1_with_one_disk(
 
 def test_a_replaced_raid1_disk_keeps_the_mount_folder(lim, pair, drives, tmp_path):
     folder = _register_pair(lim, pair)
+    lines = _btrfs_lines()
     blockdev.detach(pair[0])
     blockdev.run(["btrfs", "device", "scan", "--forget"], stdin_text=None)
     spare = drives(blockdev.sparse(tmp_path / "spare.img", 320), partscan=False)
@@ -112,8 +118,7 @@ def test_a_replaced_raid1_disk_keeps_the_mount_folder(lim, pair, drives, tmp_pat
     blockdev.run(["btrfs", "replace", "start", "-B", "1", spare_mapper, folder], stdin_text=None)
     lim("raid1-boot", [select(pair[1]), select(spare), passphrase_after(ADD_KEY)])
 
-    folders = [row[1] for row in blockdev.table_rows(luks.FSTAB_PATH) if row[2] == "btrfs"]
-    assert folders == [folder]
+    assert _btrfs_lines() == lines
     assert (Path(folder) / blockdev.PAYLOAD_NAME).read_text() == "mirrored\n"
     lim("umount", [select(spare)])
     for number, member in enumerate((pair[1], spare)):
