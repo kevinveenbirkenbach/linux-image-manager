@@ -68,7 +68,7 @@ Commands that erase a disk (`guided`, `image`, `single`, `raid1`, `restore`), `b
 
 ### Answers From a Script
 
-`lim` also takes its answers from a pipe, one line for each question. What `lim` does not ask for itself, such as the passphrase that `cryptsetup` or `ssh` asks for, comes after its answers in the same pipe. `chroot` and `boot-update` can ask one question after that passphrase: whether to install `qemu-user-static`. New versions can ask in another order, so read the dialogue once more after an update. Against scripts for older versions, this has changed:
+`lim` also takes its answers from a pipe, one line for each question. What `lim` does not ask for itself, such as the passphrase that `cryptsetup` or `ssh` asks for, comes after its answers in the same pipe. `chroot` and `boot-update` can ask one question after that passphrase: whether to install `qemu-user-static`. `raid1-boot` can ask there whether a missing disk was the lost one of the RAID1. New versions can ask in another order, so read the dialogue once more after an update. Against scripts for older versions, this has changed:
 
 - **`guided`** starts with "Continue? (y/N)"; there is no Enter before it. The empty line of an old script now means no, and `lim` ends without a change.
 - **Yes and no**: `Y` and `yes` now mean yes too; before, only `y` did.
@@ -78,7 +78,7 @@ Commands that erase a disk (`guided`, `image`, `single`, `raid1`, `restore`), `b
 - **`guided`, `image`, `single` and `raid1`** ask for the new passphrase twice, before the work. The `YES` for `cryptsetup` is gone.
 - **Passwords and new passphrases** come from the pipe like every other answer. Before, `lim` asked for the login password at the terminal when there was one.
 
-`lim` ends with 0 when it did what you answered, also when you answered no and nothing was written. It ends with 1 after a failure, after a stop by Ctrl+C, `SIGTERM` or `SIGHUP`, when you do not type the name of the disk under the plan, and after a no to something it cannot go on without, such as an image without verification. `boot-update --check` ends with 1 when the boot side needs an update and with 2 after a failure or a stop. `remote-unlock` ends with 0 only when the device took the passphrase. `chroot` ends with 0 whatever the last command in its shell returned.
+`lim` ends with 0 when it did what you answered, also when you answered no and nothing was written. It ends with 1 after a failure, after a stop by Ctrl+C, `SIGTERM` or `SIGHUP`, when you do not type the name of the disk under the plan, and after a no to something it cannot go on without, such as an image without verification. It also ends with 1 when the work is done but the disk of `guided`, `image`, `chroot` or `boot-update` stays mounted or unlocked; the warnings name what to do. `boot-update --check` ends with 1 when the boot side needs an update and with 2 after a failure or a stop, also when the disk stays mounted or unlocked. `remote-unlock` ends with 0 only when the device took the passphrase. `chroot` ends with 0 whatever the last command in its shell returned, if the disk could be closed after it.
 
 ### Example Commands
 
@@ -121,10 +121,13 @@ port it is in or whether Linux calls it `sda` or `sdb` today.
   `backup` refuses an image that exists. Only `restore` writes everything again.
 - **A cancelled run is undone**, by `single`, `raid1`, `mount`, `single-boot`,
   `raid1-boot`, `backup` and `restore`. `lim` says "Everything this run changed
-  is undone" or names what is left and the command that removes it. Only a
-  power cut, `kill -9` or `Ctrl + \` gets past that. What `single`, `raid1` or
-  `restore` has already erased stays lost. A cancelled `umount` is finished by
-  the next one.
+  is undone" or names what is left and the command for it. When you stop
+  `single` or `raid1` after the file system was made, the new volume is kept:
+  `lim --type mount` opens it. When `lim` cannot give the new volume to you, it
+  is undone; when only the mount after that fails, it is kept. Only a power cut,
+  `kill -9` or `Ctrl + \` gets past that. What `single`, `raid1` or `restore`
+  has already erased stays lost. A cancelled `umount` is finished by the next
+  one.
 - **Registered with an older lim?** Run `single-boot` or `raid1-boot` once
   more. Names, folder and key file stay as they are; the lines in
   `/etc/crypttab` and `/etc/fstab` get the options that let the machine start
@@ -168,10 +171,14 @@ btrfs balance start -dconvert=raid1,soft -mconvert=raid1,soft <folder>
 lim --type raid1-boot                          # choose the old and the new disk
 ```
 
-Then remove the line of the lost disk from `/etc/crypttab` and its key file
-from `/etc/luks-keys`. The folder keeps its name. If the lost disk was
-registered by an older lim, `/etc/fstab` may still name it: `raid1-boot` prints
-such a line, take its folder over into the new line and remove it.
+The folder keeps its name. If an older lim named the lost disk in `/etc/fstab`,
+`raid1-boot` can ask whether it was a disk of this RAID1. After a yes it changes
+that line to the UUID of the file system, keeps the folder, and prints the line
+before and after. If it added a new line although the old line of this RAID1 is
+still there, copy the old folder into the new line and remove the old line.
+
+Only then remove the line of the lost disk from `/etc/crypttab` and its key file
+from `/etc/luks-keys`: `raid1-boot` looks for the lost disk there.
 
 ### Backup and Restore
 

@@ -14,5 +14,8 @@ def prepare_image_folder(plan: ImagePlan) -> str:
     except KeyError:
         host_user, home = "root", Path("/root")
     plan.image_folder = home / "Software/Images"
-    plan.image_folder.mkdir(parents=True, exist_ok=True)
     return host_user
+
+
+def make_image_folder(plan: ImagePlan) -> None:
+    plan.image_folder.mkdir(parents=True, exist_ok=True)

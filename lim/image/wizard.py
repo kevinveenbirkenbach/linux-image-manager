@@ -179,8 +179,6 @@ def _system_keys(root: Path) -> list[str]:
 def _print_summary(
     answers: _Answers, hostname: str, onion: str | None, command: str, *, recorded: bool
 ) -> None:
-    ui.success("Encrypted Linux image is ready.")
-    ui.info(write_plan.HOW_IT_STARTS)
     ui.info(f"Disk          : {answers.device.path}  (hostname: {hostname})")
     if onion:
         ui.info(f"Onion address : {onion}")
@@ -213,12 +211,14 @@ def _execute(plan: ImagePlan, answers: _Answers) -> None:
         install_packages(plan.distribution, session.root_mount_path, "sudo")
         _configure_login_user(session, answers.login_user, answers.login_password, answers.pubkey)
         recorded = _save_unlock_record(plan, answers, session, hostname, onion)
+        command = get_backend(plan.distribution).unlock_command()
+        _print_summary(answers, hostname, onion, command, recorded=recorded)
     finally:
         if authorized_keys is not None:
             authorized_keys.unlink(missing_ok=True)
         session.destructor()
-    command = get_backend(plan.distribution).unlock_command()
-    _print_summary(answers, hostname, onion, command, recorded=recorded)
+    ui.success("Encrypted Linux image is ready.")
+    ui.info(write_plan.HOW_IT_STARTS)
 
 
 def guided_profile(name: str) -> profiles.Profile:

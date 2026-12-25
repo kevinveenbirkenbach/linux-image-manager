@@ -1,5 +1,8 @@
 import itertools
+import os
+import signal
 from collections.abc import Callable
+from functools import partial
 
 import pytest
 
@@ -11,30 +14,38 @@ ASKS_PASSPHRASE = ("luksFormat", "luksAddKey", "luksOpen")
 HASHES_PASSPHRASE = ("luksFormat", "luksAddKey")
 
 
+STOPS_AT = ("run", "output", "succeeds")
+NO_STORAGE_COMMAND_USES = ("run_at_most", "stream", "pipeline")
+
+
 class Stopper:
-    def __init__(self, real_run: Callable, *, fails: bool) -> None:
-        self.real_run = real_run
+    def __init__(self, *, fails: bool) -> None:
+        self.real = {kind: getattr(runner, kind) for kind in STOPS_AT}
         self.fails = fails
         self.stop_at = 0
         self.seen: list[str] = []
 
-    def _execute(self, cmd: list[str], options: dict):
-        cmd = [str(part) for part in cmd]
+    def _execute(self, kind: str, cmd: list[str], options: dict):
         if any(word in cmd for word in ASKS_PASSPHRASE) and "--key-file=" not in " ".join(cmd):
             options["input_text"] = f"{blockdev.THROWAWAY_LUKS_PHRASE}\n"
         if any(word in cmd for word in HASHES_PASSPHRASE):
             cmd = [*cmd, *blockdev.LUKS_FLAGS]
-        return self.real_run(cmd, **options)
+        return self.real[kind](cmd, **options)
 
-    def run(self, cmd: list[str], **options):
+    def step(self, kind: str, cmd: list[str], **options):
+        cmd = [str(part) for part in cmd]
+        nothing_changed_yet = not self.seen and kind != "run"
+        if nothing_changed_yet:
+            return self._execute(kind, cmd, options)
         position = len(self.seen)
-        self.seen.append(" ".join(str(part) for part in cmd))
+        self.seen.append(" ".join(cmd))
         if position != self.stop_at:
-            return self._execute(cmd, options)
+            return self._execute(kind, cmd, options)
         if self.fails:
             raise LimError(f"stopped instead of: {self.seen[-1]}")
-        self._execute(cmd, options)
-        raise KeyboardInterrupt
+        result = self._execute(kind, cmd, options)
+        os.kill(os.getpid(), signal.SIGINT)
+        return result
 
     def every_stop(self, command: Callable[[], None], check: Callable[[str], None]) -> list[str]:
         for position in itertools.count():
@@ -53,8 +64,11 @@ class Stopper:
 
 @pytest.fixture(params=[False, True], ids=["cancelled-after", "failed-instead-of"])
 def stopper(monkeypatch, request):
-    stopper = Stopper(runner.run, fails=request.param)
-    monkeypatch.setattr(runner, "run", stopper.run)
+    stopper = Stopper(fails=request.param)
+    for kind in STOPS_AT:
+        monkeypatch.setattr(runner, kind, partial(stopper.step, kind))
+    for kind in NO_STORAGE_COMMAND_USES:
+        monkeypatch.setattr(runner, kind, lambda *cmd, **_o: pytest.fail(f"no stop at {cmd}"))
     return stopper
 
 

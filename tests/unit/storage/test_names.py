@@ -138,6 +138,14 @@ def test_umount_closes_what_is_open_whatever_its_name_is(fake_runner, answers, u
     assert fake_runner.find("luksClose") == [["cryptsetup", "luksClose", "open-one"]]
 
 
+@pytest.mark.usefixtures("one_disk")
+def test_umount_needs_no_label_of_the_file_system(fake_runner, answers):
+    fake_runner.outputs["NAME,TYPE /dev/sdb1"] = f"/dev/sdb1 part\n{OPEN_ONE} crypt"
+    answers("sdb")
+    single_drive.umount()
+    assert fake_runner.find("LABEL") == []
+
+
 def test_umount_closes_the_chosen_disk_last_so_that_it_can_be_taken_up_again(fake_runner, answers):
     fake_runner.success_by_fragment["isLuks /dev/sdb"] = True
     fake_runner.success_by_fragment["status encrypteddrive"] = True

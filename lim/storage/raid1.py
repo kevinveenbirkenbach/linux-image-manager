@@ -7,7 +7,6 @@ from lim.storage.common import (
     identify,
     open_new_mapping,
     refuse_encrypted,
-    restrict_volume_root,
     select_storage_target,
 )
 from lim.storage.lock import one_at_a_time
@@ -68,9 +67,9 @@ def setup() -> None:
             runner.run(["cryptsetup", "status", mapper_path], sudo=True)
 
         runner.run(["mkfs.btrfs", "-m", "raid1", "-d", "raid1", *mapper_paths], sudo=True)
-        restrict_volume_root(mapper_paths[0], undo)
-        mount_path = filesystem.inspect(mapper_paths[0]).mount_path()
-        encrypt.mount_new_volume([target.mapper_name for target in targets], mount_path, undo)
+        encrypt.keep_new_volume([target.mapper_name for target in targets], undo)
+        mount_path = filesystem.to_mount(mapper_paths[0]).mount_path()
+        encrypt.mount_new_volume(mapper_paths[0], mount_path, undo)
 
     ui.success(f"Both disks are encrypted, and the RAID1 is mounted on {mount_path}.")
     ui.info('Before you unplug them, run "lim --type umount".')

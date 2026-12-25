@@ -4,8 +4,9 @@ from pathlib import Path
 import pytest
 
 from lim.core import luks
+from lim.storage import tables
 from tests.e2e.storage import blockdev
-from tests.e2e.storage.blockdev import ADD_KEY, OPEN, passphrase_after, select
+from tests.e2e.storage.blockdev import ADD_KEY, OPEN, Step, passphrase_after, select
 
 pytestmark = blockdev.BOOT_STORAGE
 GENERATORS = Path("/usr/lib/systemd/system-generators")
@@ -96,30 +97,58 @@ def test_the_command_lim_names_reaches_the_data_of_a_raid1_with_one_disk(
     lim("mount", [select(pair[missing]), passphrase_after(OPEN)])
     assert (Path(folder) / blockdev.PAYLOAD_NAME).read_text() == "mirrored\n"
 
-    blockdev.run(["btrfs", "scrub", "start", "-B", folder], stdin_text=None)
+    scrub = ["btrfs", "scrub", "start", "-B", folder]
+    blockdev.run(scrub, stdin_text=None)
+    again = blockdev.run(scrub, stdin_text=None)
+    assert "no errors found" in again.stdout
     soft = ["-dconvert=raid1,soft", "-mconvert=raid1,soft"]
     blockdev.run(["btrfs", "balance", "start", *soft, folder], stdin_text=None)
-    again = blockdev.run(["btrfs", "scrub", "start", "-B", folder], stdin_text=None)
-    assert "no errors found" in again.stdout
     assert (Path(folder) / "while-one-was-missing").read_bytes() == b"new" * blockdev.MIB
 
 
-def test_a_replaced_raid1_disk_keeps_the_mount_folder(lim, pair, drives, tmp_path):
-    folder = _register_pair(lim, pair)
-    lines = _btrfs_lines()
+def _register_pair_like_an_older_lim(pair: list[blockdev.Drive]) -> str:
+    luks.LUKS_KEY_DIRECTORY.mkdir(mode=0o700, exist_ok=True)
+    names = ["encrypteddrive-lim-e2e-a", "encrypteddrive-lim-e2e-b"]
+    for name, member in zip(names, pair, strict=True):
+        key = luks.LUKS_KEY_DIRECTORY / f"{name}.keyfile"
+        key.write_bytes(name.encode() * 100)
+        blockdev.run(
+            ["cryptsetup", "luksAddKey", *blockdev.LUKS_FLAGS, member.device.path, str(key)],
+            stdin_text=f"{blockdev.THROWAWAY_LUKS_PHRASE}\n",
+        )
+        uuid = blockdev.blkid(member.device.path, "UUID")
+        with luks.CRYPTTAB_PATH.open("a") as crypttab:
+            crypttab.write(f"{name} UUID={uuid} {key} luks\n")
+    folder = str(blockdev.MEDIA / names[0])
+    with luks.FSTAB_PATH.open("a") as fstab:
+        fstab.write(f"/dev/mapper/{names[0]} {folder} btrfs   defaults   0       2\n")
+    return folder
+
+
+@pytest.mark.parametrize("registered_by", ["this lim", "an older lim"])
+def test_a_replaced_raid1_disk_keeps_the_mount_folder(lim, pair, drives, tmp_path, registered_by):
+    older = registered_by == "an older lim"
+    folder = _register_pair_like_an_older_lim(pair) if older else _register_pair(lim, pair)
+    others = [line for line in _btrfs_lines() if line[1] != folder]
     blockdev.detach(pair[0])
     blockdev.run(["btrfs", "device", "scan", "--forget"], stdin_text=None)
     spare = drives(blockdev.sparse(tmp_path / "spare.img", 320), partscan=False)
     blockdev.luks_format(spare.device.path)
     blockdev.luks_open(spare.device.path, "lim-e2e-spare")
 
-    blockdev.run(_degraded_command(lim, pair[1]), stdin_text=None)
-    spare_mapper = blockdev.mapper_path("lim-e2e-spare")
-    blockdev.run(["btrfs", "replace", "start", "-B", "1", spare_mapper, folder], stdin_text=None)
-    lim("raid1-boot", [select(pair[1]), select(spare), passphrase_after(ADD_KEY)])
+    command = _degraded_command(lim, pair[1])
+    blockdev.run(command, stdin_text=None)
+    replace = ["btrfs", "replace", "start", "-B", "1", blockdev.mapper_path("lim-e2e-spare")]
+    blockdev.run([*replace, command[-1]], stdin_text=None)
+    is_the_lost_one = [Step("Is it the lost disk of this RAID1", "y")] * older
+    steps = [select(pair[1]), select(spare), passphrase_after(ADD_KEY), *is_the_lost_one]
+    lim("raid1-boot", steps)
 
-    assert _btrfs_lines() == lines
-    assert (Path(folder) / blockdev.PAYLOAD_NAME).read_text() == "mirrored\n"
+    findmnt = ["findmnt", "-no", "UUID", command[-1]]
+    source = f"UUID={blockdev.run(findmnt, stdin_text=None).stdout.strip()}"
+    options = f"defaults,{tables.SURVIVES_FSTAB}"
+    assert _btrfs_lines() == [*others, [source, folder, "btrfs", options, "0", "2"]]
+    assert (Path(command[-1]) / blockdev.PAYLOAD_NAME).read_text() == "mirrored\n"
     lim("umount", [select(spare)])
     for number, member in enumerate((pair[1], spare)):
         steps = [select(member), passphrase_after(OPEN)]

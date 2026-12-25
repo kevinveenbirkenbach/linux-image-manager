@@ -141,7 +141,8 @@ A script that pipes answers into lim, or waits for its texts, has to change:
 - What lim does not ask for stays in the pipe: the passphrase that `ssh` or
   `cryptsetup` asks for can follow the answers. Before, lim read the whole pipe
   and the other program got nothing. `chroot` and `boot-update` can ask after
-  that passphrase whether to install `qemu-user-static`.
+  that passphrase whether to install `qemu-user-static`, and `raid1-boot`
+  whether a missing disk was the lost one of the RAID1 (requirement 009).
 - `Y` and `yes` count as yes; before, only `y` did.
 - Where lim asks a terminal again, it ends with a failure when the answers come
   from a pipe. It neither shows that answer nor takes the next line. Before, a

@@ -134,7 +134,15 @@ def test_a_wrong_key_file_is_named_with_the_other_line_that_needs_it(fake_runner
 @pytest.mark.usefixtures("one_disk")
 def test_a_volume_group_inside_the_disk_is_not_registered(fake_runner, answers):
     fake_runner.outputs["blkid -p -s USAGE"] = "raid"
-    assert "holds no file system" in _refusal(answers)
+    assert "found no file system" in _refusal(answers)
+    assert not luks.CRYPTTAB_PATH.exists()
+
+
+@pytest.mark.usefixtures("one_disk")
+@pytest.mark.parametrize("tag", ["UUID", "TYPE"])
+def test_a_disk_that_cannot_be_read_any_more_is_not_registered(fake_runner, answers, tag):
+    fake_runner.outputs[f"blkid -p -s {tag}"] = ""
+    assert "found no file system" in _refusal(answers)
     assert not luks.CRYPTTAB_PATH.exists()
 
 
@@ -193,12 +201,32 @@ def test_raid1_boot_asks_again_for_the_volume_of_the_first_disk(fake_runner, ans
     assert fake_runner.find("luksAddKey") == []
 
 
-@pytest.mark.usefixtures("block_devices")
-@pytest.mark.parametrize("command", [single_drive.setup, raid1.setup])
-def test_an_encrypted_disk_is_not_set_up_again(fake_runner, answers, command):
+SET_UP = {
+    "single": (single_drive.setup, ["sdb"]),
+    "raid1-first": (raid1.setup, ["sdb"]),
+    "raid1-second": (raid1.setup, ["sdc", "sdb"]),
+    "raid1-asked-again": (raid1.setup, ["sdc", "sdc", "sdb"]),
+}
+
+
+@pytest.mark.parametrize(("command", "typed"), SET_UP.values(), ids=SET_UP.keys())
+def test_an_encrypted_disk_is_not_set_up_again(fake_runner, answers, command, typed):
     fake_runner.outputs["lsblk -nrpo NAME /dev/sdb"] = "/dev/sdb\n/dev/sdb1"
     fake_runner.success_by_fragment["isLuks /dev/sdb1"] = True
-    answers("sdb")
+    answers(*typed)
     with pytest.raises(LimError, match='run "wipefs --all /dev/sdb1" first'):
         command()
     assert {cmd[0] for kind, cmd, _ in fake_runner.calls if kind == "run"} <= {"lsblk"}
+
+
+@pytest.mark.parametrize(("command", "typed"), SET_UP.values(), ids=SET_UP.keys())
+def test_the_disk_of_the_running_system_is_not_set_up(fake_runner, answers, command, typed):
+    fake_runner.outputs["findmnt -nvo SOURCE /"] = "/dev/sdb2"
+    fake_runner.outputs["-nrpso NAME,TYPE /dev/sdb"] = "/dev/sdb2 part\n/dev/sdb disk"
+    fake_runner.outputs["-nrpso NAME,TYPE /dev/sdc"] = "/dev/sdc disk"
+    answers(*typed)
+    with pytest.raises(LimError, match="/dev/sdb is the disk holding the running system"):
+        command()
+    assert [
+        cmd for kind, cmd, _ in fake_runner.calls if kind != "output" and "sdb" in str(cmd)
+    ] == []

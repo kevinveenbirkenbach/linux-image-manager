@@ -1,4 +1,6 @@
+import errno
 import os
+import re
 from pathlib import Path
 
 import pytest
@@ -22,9 +24,13 @@ def _member_count(mount_path: Path) -> int:
     return sum(1 for line in report.splitlines() if line.strip().startswith("devid"))
 
 
-def _assert_refused_while_in_use(lim, target: blockdev.Drive) -> None:
-    refusal = f"{target.device.path} is (not free|already mounted)"
-    with pytest.raises(AssertionError, match=refusal):
+def _assert_refused_while_in_use(lim, target: blockdev.Drive, named_by_btrfs: str) -> None:
+    disk = target.device.path
+    if blockdev.mapper_path(blockdev.lasting_name(disk)) == named_by_btrfs:
+        refusal = f"{disk} is already mounted, so it is in use."
+    else:
+        refusal = f"{disk} is not free ({os.strerror(errno.EBUSY)})."
+    with pytest.raises(AssertionError, match=re.escape(refusal)):
         lim("single", [select(target)])
 
 
@@ -51,8 +57,11 @@ def test_raid1_mirrors_data_over_two_encrypted_drives(drives, lim, tmp_path):
     assert _member_count(folder) == 2
     assert "Data, RAID1" in _profiles(folder)
     assert "Metadata, RAID1" in _profiles(folder)
-    _assert_refused_while_in_use(lim, first)
-    _assert_refused_while_in_use(lim, second)
+    findmnt = ["findmnt", "-no", "SOURCE", str(folder)]
+    named_by_btrfs = blockdev.run(findmnt, stdin_text=None).stdout.strip()
+    assert named_by_btrfs in map(blockdev.mapper_path, names)
+    for target in (first, second):
+        _assert_refused_while_in_use(lim, target, named_by_btrfs)
 
     payload = folder / "payload.txt"
     payload.write_text(PAYLOAD)

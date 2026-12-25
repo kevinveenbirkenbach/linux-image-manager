@@ -105,6 +105,26 @@ def _volume_of(keys: dict[StorageTarget, Path], undo: Undo) -> Filesystem:
     return replace(volume, paths=tuple(target.mapper_path for target in keys))
 
 
+def _with_the_line_of_a_lost_disk(volume: Filesystem, targets: list[StorageTarget]) -> Filesystem:
+    if volume.total == 1 or volume.in_fstab():
+        return volume
+    lost = crypttab.lost_partner(tables.read(luks.CRYPTTAB_PATH), targets)
+    if lost is None:
+        return volume
+    lost_mapper = f"{MAPPER_FOLDER}{lost[0]}"
+    lines = tables.fstab_rows(tables.read(luks.FSTAB_PATH), [lost_mapper])
+    if not lines or any(row[2:3] not in ([volume.kind], ["auto"]) for row in lines):
+        return volume
+    folders = " and ".join(tables.unescaped(row[1]) for row in lines)
+    ui.info(
+        f"{luks.FSTAB_PATH} mounts {lost_mapper} on {folders}, but its disk, "
+        f"{tables.crypttab_source(lost)}, is not plugged in. An older lim named a RAID1 after its "
+        "first disk. After a no, this line stays and the RAID1 gets a folder of its own."
+    )
+    ours = ui.confirm("Is it the lost disk of this RAID1, so that the RAID1 takes over its folder?")
+    return replace(volume, tags=(*volume.tags, lost_mapper)) if ours else volume
+
+
 def _refuse_a_line_by_label(volume: Filesystem) -> None:
     unclear = volume.named_only_by_label()
     if unclear:
@@ -145,6 +165,7 @@ def register(targets: list[StorageTarget], name: str) -> None:
         keys = {target: _ensure_key(target, undo) for target in targets}
         volume = _volume_of(keys, undo)
         _refuse_a_line_by_label(volume)
+        volume = _with_the_line_of_a_lost_disk(volume, targets)
         _name_another_folder(volume)
         mount_path = volume.mount_path()
         make_mount_folder(mount_path, undo)

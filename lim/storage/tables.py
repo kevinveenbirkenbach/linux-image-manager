@@ -37,7 +37,7 @@ def _unquoted(field: str) -> str:
     return re.sub(r"""(^|=)(["'])(.*)\2$""", r"\1\3", field)
 
 
-def _crypttab_source(row: list[str]) -> str:
+def crypttab_source(row: list[str]) -> str:
     return _unquoted("".join(row[1:2])).replace(f"{DISK_LINKS}/by-uuid/", "UUID=")
 
 
@@ -55,18 +55,18 @@ def _names(source: str, luks_path: str, uuid: str) -> bool:
 
 
 def crypttab_rows(text: str, luks_path: str, uuid: str) -> list[list[str]]:
-    return [row for row in rows(text) if _names(_crypttab_source(row), luks_path, uuid)]
+    return [row for row in rows(text) if _names(crypttab_source(row), luks_path, uuid)]
 
 
 def _registers(row: list[str]) -> bool:
     links = (f"{DISK_LINKS}/by-id/", f"{DISK_LINKS}/by-partuuid/")
-    lasting = _crypttab_source(row).startswith(("UUID=", "PARTUUID=", *links))
+    lasting = crypttab_source(row).startswith(("UUID=", "PARTUUID=", *links))
     return lasting and not CAN_DESTROY_DATA & option_names(row)
 
 
 def registered_row(text: str, luks_path: str, uuid: str) -> list[str] | None:
     found = filter(_registers, crypttab_rows(text, luks_path, uuid))
-    return min(found, key=lambda row: _crypttab_source(row) != f"UUID={uuid}", default=None)
+    return min(found, key=lambda row: crypttab_source(row) != f"UUID={uuid}", default=None)
 
 
 def _fstab_source(row: list[str]) -> str:

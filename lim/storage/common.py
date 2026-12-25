@@ -1,5 +1,6 @@
 import re
 import shlex
+import shutil
 import tempfile
 from dataclasses import dataclass
 from functools import partial
@@ -9,12 +10,13 @@ from lim.core import device as device_module
 from lim.core import luks, runner, system, ui
 from lim.core.device import Device
 from lim.core.errors import LimError
-from lim.storage import tables
+from lim.storage import tables, volume_group
 from lim.storage.undo import Undo
 
 MAPPER_FOLDER = "/dev/mapper/"
 NAME_PREFIX = "encrypteddrive-"
 MOUNT_ROOT = Path("/media")
+UDEV_SECONDS = 30
 
 
 @dataclass(frozen=True)
@@ -37,10 +39,14 @@ def mount_path_of(name: str) -> str:
     return str(MOUNT_ROOT / name)
 
 
+def own_name(luks_uuid: str) -> str:
+    return f"{NAME_PREFIX}{luks_uuid}"
+
+
 def identify(device: Device, luks_path: str) -> StorageTarget:
     uuid = luks.luks_uuid(luks_path)
     registered = tables.registered_row(tables.read(luks.CRYPTTAB_PATH), luks_path, uuid)
-    name = registered[0] if registered else f"{NAME_PREFIX}{uuid}"
+    name = registered[0] if registered else own_name(uuid)
     ui.info(f"Name of the disk while it is open: {MAPPER_FOLDER}{name}")
     return StorageTarget(device, luks_path, uuid, name)
 
@@ -92,15 +98,30 @@ def unmount(path: str) -> None:
         runner.run(["umount", path], sudo=True)
 
 
+def _locked(name: str, mapper_path: str) -> bool:
+    volume_group.close(mapper_path)
+    closed = runner.run(["cryptsetup", "luksClose", name], sudo=True, check=False)
+    return closed.returncode == 0
+
+
 def close_mapping(name: str) -> None:
-    if runner.succeeds(["cryptsetup", "status", name], sudo=True):
-        runner.run(["cryptsetup", "luksClose", name], sudo=True)
+    if not runner.succeeds(["cryptsetup", "status", name], sudo=True):
+        return
+    mapper_path = f"{MAPPER_FOLDER}{name}"
+    if _locked(name, mapper_path):
+        return
+    linux_started_a_group_meanwhile = bool(volume_group.layers_above(mapper_path))
+    if not linux_started_a_group_meanwhile or not _locked(name, mapper_path):
+        raise LimError(
+            f"{mapper_path} stays open, because something still uses it. Unmount what lies on "
+            'it and end what uses it, then run "lim --type umount". Do not unplug it before.'
+        )
 
 
 def close_on_undo(name: str, undo: Undo) -> None:
     undo.add(
         partial(close_mapping, name),
-        f'{MAPPER_FOLDER}{name} is open; close it with "cryptsetup close {name}"',
+        f'{MAPPER_FOLDER}{name} is open; "cryptsetup close {name}" locks it once nothing uses it',
     )
 
 
@@ -159,6 +180,12 @@ def open_mapping(target: StorageTarget, undo: Undo, key: Path | None) -> str:
 
 def open_new_mapping(target: StorageTarget, undo: Undo, passphrase: str) -> str:
     return _open(target, undo, [], passphrase)
+
+
+def run_fdisk(disk_path: str, answers: str, flags: list[str]) -> None:
+    runner.run(["fdisk", *flags, disk_path], input_text=answers, sudo=True)
+    if shutil.which("udevadm"):
+        runner.run(["udevadm", "settle", f"--timeout={UDEV_SECONDS}"], sudo=True, check=False)
 
 
 def _clear_staging(volume: Path) -> None:

@@ -41,6 +41,7 @@ def _ask_operating_system() -> str:
 
 def _choose_other(plan: ImagePlan) -> None:
     ui.info(f"For {plan.operation_system}, lim writes an image file that you have already.")
+    cache.make_image_folder(plan)
     choosers.choose_local_image(plan)
     transfer.decompress_command(plan.image_path)
 

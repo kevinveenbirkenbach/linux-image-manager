@@ -87,12 +87,22 @@ def build(monkeypatch):
     return session
 
 
-def test_the_disk_is_called_ready_only_after_the_clean_up(build, monkeypatch):
-    told = []
-    build.destructor.side_effect = lambda: told.append("cleaned up")
-    monkeypatch.setattr(wizard, "_print_summary", lambda *_a, **_k: told.append("ready"))
+def test_the_disk_is_called_ready_only_after_the_clean_up(build, capsys):
+    wizard._save_unlock_record.return_value = False
+    build.destructor.side_effect = lambda: print("cleaned up")
     wizard._execute(mock.MagicMock(), mock.MagicMock())
-    assert told == ["cleaned up", "ready"]
+    said = capsys.readouterr().out
+    assert said.index("Then log in") < said.index("cleaned up") < said.index("image is ready")
+
+
+def test_a_disk_that_stays_open_does_not_hide_how_to_log_in(build, capsys):
+    wizard._save_unlock_record.return_value = False
+    build.destructor.side_effect = LimError("still mounted")
+    with pytest.raises(LimError, match="still mounted"):
+        wizard._execute(mock.MagicMock(), mock.MagicMock())
+    said = capsys.readouterr().out
+    assert "Then log in" in said
+    assert "image is ready" not in said
 
 
 def test_a_failure_of_guided_is_left_to_the_report_after_the_clean_up(build, capsys):

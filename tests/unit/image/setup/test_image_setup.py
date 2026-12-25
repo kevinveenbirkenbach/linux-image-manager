@@ -242,4 +242,4 @@ class TestImageCache:
         )
         assert cache.prepare_image_folder(plan) == "kevin"
         assert plan.image_folder == tmp_path / "kevin/Software/Images"
-        assert plan.image_folder.is_dir()
+        assert not (tmp_path / "kevin").exists()

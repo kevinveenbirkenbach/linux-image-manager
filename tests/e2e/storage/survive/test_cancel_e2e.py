@@ -142,8 +142,11 @@ def test_a_stopped_set_up_says_what_is_left_and_can_run_again(used_drives, say, 
 
     def check(step: str) -> None:
         said = capsys.readouterr().out
+        made = any("mkfs.btrfs" in earlier for earlier in stopper.seen[: stopper.stop_at])
+        kept = 'mount it with "lim --type mount"' in said
+        assert kept == made or stopper.fails, step
         stopper.stop_at = -1
-        if 'mount it with "lim --type mount"' in said:
+        if kept:
             _finish_with_mount(used_drives, say, step)
         else:
             _assert_said_whose_content_is_gone(used_drives, step, said)
@@ -156,20 +159,22 @@ def test_a_stopped_set_up_says_what_is_left_and_can_run_again(used_drives, say, 
     assert blockdev.mappings(used_drives[0])
 
 
-def test_a_stopped_backup_leaves_no_image(drives, say, stopper, tmp_path):
+def test_a_stopped_backup_leaves_no_image(drives, say, stopper, capsys, tmp_path):
     drive = drives(blockdev.sparse(tmp_path / "drive.img", 8), partscan=False)
     folder = tmp_path / "images"
     folder.mkdir()
 
     def run() -> None:
+        capsys.readouterr()
         say(_name(drive), str(folder / "backup"), "")
         backup.run_backup()
 
     def check(step: str) -> None:
-        finished = step == "sync"
+        finished = step == "sync" or (step.startswith("ln ") and not stopper.fails)
         assert [path.name for path in folder.iterdir()] == ["backup.img"] * finished, step
-        for path in folder.iterdir():
-            path.unlink()
+        said = capsys.readouterr().out
+        assert (f"the complete backup {folder / 'backup.img'}" in said) == finished, step
+        (folder / "backup.img").unlink(missing_ok=True)
 
     stopper.every_stop(run, check)
 

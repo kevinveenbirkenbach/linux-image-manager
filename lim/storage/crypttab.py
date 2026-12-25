@@ -1,11 +1,13 @@
 import shlex
+from collections.abc import Iterable
+from itertools import pairwise
 from pathlib import Path
 from typing import NoReturn
 
 from lim.core import luks
 from lim.core.errors import LimError
 from lim.storage import tables
-from lim.storage.common import NAME_PREFIX, StorageTarget
+from lim.storage.common import MAPPER_FOLDER, NAME_PREFIX, StorageTarget, own_name
 
 ELSEWHERE = "If it belongs to another disk, write the UUID or PARTUUID of that disk there."
 KEY_FROM_ELSEWHERE = {
@@ -77,7 +79,7 @@ def _keeps_its_key(row: list[str], others: list[list[str]], own_key: Path) -> bo
 
 def key_path(target: StorageTarget) -> Path:
     text = tables.read(luks.CRYPTTAB_PATH)
-    own_key = luks.LUKS_KEY_DIRECTORY / f"{NAME_PREFIX}{target.uuid}.keyfile"
+    own_key = luks.LUKS_KEY_DIRECTORY / f"{own_name(target.uuid)}.keyfile"
     lines = tables.crypttab_rows(text, target.luks_path, target.uuid)
     if not lines:
         return own_key
@@ -105,3 +107,32 @@ def refuse_wrong_key(target: StorageTarget, key: Path) -> NoReturn:
         f"cancelled run. lim never overwrites a key file; move it away and start again: {move}"
     )
     raise LimError("\n".join([refusal, *sharing]))
+
+
+def _from_an_older_lim(row: list[str]) -> bool:
+    source = tables.crypttab_source(row)
+    is_own_name = row[0] == own_name(source.removeprefix("UUID="))
+    return row[0].startswith(NAME_PREFIX) and source.startswith("UUID=") and not is_own_name
+
+
+def _is_gone(row: list[str]) -> bool:
+    device = tables.named_device(tables.crypttab_source(row))
+    return not any(Path(path).exists() for path in (MAPPER_FOLDER + row[0], device))
+
+
+def _is_lost(row: list[str], names: list[str]) -> bool:
+    return _from_an_older_lim(row) and names.count(row[0]) == 1 and _is_gone(row)
+
+
+def _only_old_row(text: str, targets: Iterable[StorageTarget]) -> list[str] | None:
+    chosen = [tables.registered_row(text, target.luks_path, target.uuid) for target in targets]
+    old = [row for row in chosen if row and _from_an_older_lim(row)]
+    return old[0] if len(old) == 1 else None
+
+
+def lost_partner(text: str, targets: Iterable[StorageTarget]) -> list[str] | None:
+    rows = tables.rows(text)
+    names = [row[0] for row in rows]
+    left = _only_old_row(text, targets)
+    lost = (first for first, second in pairwise(rows) if second == left and _is_lost(first, names))
+    return next(lost, None)
