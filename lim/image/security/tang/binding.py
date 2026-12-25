@@ -103,9 +103,20 @@ def preflight(device: str, wanted: BindRequest) -> None:
         clevis.resolve_duplicates(found, wanted.adv_keys(), wanted.urls())
 
 
+def _name_others(device: str, others: list[clevis.Binding]) -> None:
+    if others:
+        ui.warning(
+            f"Clevis keyslot(s) {clevis.slot_names(others)} of {device} belong to a Tang server "
+            "with other addresses, and it can still open this disk. If you replaced that server, "
+            "wait until the new one has unlocked the disk, then run on that system for each slot: "
+            "clevis luks unbind -d <its LUKS partition> -s <slot>."
+        )
+
+
 def add(root: Path, device: str, wanted: BindRequest, staged: list[Pending]) -> int:
     before = read_bindings(device)
     found = clevis.server_bindings(before, wanted.urls())
+    _name_others(device, [other for other in before if other.urls and other not in found])
     if len(found) > 1:
         keep, extra = clevis.resolve_duplicates(found, wanted.adv_keys(), wanted.urls())
         ui.warning(

@@ -134,7 +134,8 @@ def export_to_system() -> None:
     try:
         (home / ".ssh").chmod(0o700)
         for child in (home / ".ssh").rglob("*"):
-            child.chmod(0o700 if child.is_dir() else 0o600)
+            if not child.is_symlink():
+                child.chmod(0o700 if child.is_dir() else 0o600)
     except OSError as exc:
         raise LimError(f"The rights of {home}/.ssh could not be set: {exc}") from exc
     chowned = runner.run(["chown", "-R", f"{user}:{user}", str(home)], check=False)

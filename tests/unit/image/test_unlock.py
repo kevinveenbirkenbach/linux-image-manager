@@ -9,7 +9,9 @@ from lim.core import statefile
 from lim.core.errors import LimError
 from lim.image.initramfs.initramfs_tools import InitramfsToolsBackend
 from lim.image.initramfs.mkinitcpio import MkinitcpioBackend
-from lim.image.security import hostkeys, unlock
+from lim.image.initramfs.update import remote_target
+from lim.image.initramfs.update.remote_target import Connection
+from lim.image.security import hostkeys, remote_unlock, unlock
 
 
 class TestRecords:
@@ -171,3 +173,11 @@ class TestOwnerIdentity:
             ("egid", 0),
             ("groups", [0]),
         ]
+
+
+@pytest.mark.parametrize("address", ["abc.onion", "ABC.ONION", "abc.Onion."])
+def test_an_onion_address_goes_through_tor_however_it_is_written(tmp_path, address):
+    connection = Connection("pi", address, "op", tmp_path / "known_hosts", [])
+    update = remote_target.ssh_argv(connection, [], tty=False)
+    unlocked = remote_unlock.build_unlock_argv(address, "", "", "boot.pi")
+    assert [update[0], unlocked[0]] == ["torsocks", "torsocks"]

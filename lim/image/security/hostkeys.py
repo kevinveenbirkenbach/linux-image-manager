@@ -60,6 +60,20 @@ def pins(known_hosts: Path, name: str) -> list[str]:
     return _pinned(known_hosts, _aliases(name))
 
 
+def pinned_options(alias: str, known_hosts: Path) -> list[str]:
+    settings = (
+        "StrictHostKeyChecking=yes",
+        f"HostKeyAlias={alias}",
+        f"UserKnownHostsFile={known_hosts}",
+        "GlobalKnownHostsFile=/dev/null",
+        "KnownHostsCommand=none",
+        "VerifyHostKeyDNS=no",
+        "UpdateHostKeys=no",
+        "ControlPath=none",
+    )
+    return [word for setting in settings for word in ("-o", setting)]
+
+
 def replace_known_hosts(text: str, alias: str, public_keys: list[str]) -> str:
     kept = [line for line in text.splitlines() if line.split(" ", 1)[0] != alias]
     pinned = [f"{alias} {' '.join(key.split()[:2])}" for key in public_keys]

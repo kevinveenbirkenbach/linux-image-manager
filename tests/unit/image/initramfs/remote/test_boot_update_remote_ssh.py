@@ -1,18 +1,21 @@
 import errno
 import os
 import signal
+import subprocess
 import sys
 from types import SimpleNamespace
 
 import pytest
 
+from lim.core import ui
 from lim.core.errors import LimError
-from lim.image.initramfs.update import remote, remote_target
+from lim.image.initramfs.update import register, remote, remote_target
 from lim.image.initramfs.update.remote_target import Connection
 from lim.image.security import hostkeys
 from tests.unit.image.initramfs.boot_update_image import KEPT_ONION, make_options
 from tests.unit.image.initramfs.remote.fakes import (
     pinned_record,
+    remote_command,
     remote_mode,
     saved_record,
 )
@@ -51,15 +54,34 @@ class TestSshArgv:
         argv = remote_target.ssh_argv(_connection(tmp_path, "pi.lan"), command, tty=False)
         assert argv[argv.index("--") + 2 :] == ["tar", "-x", "-C", "'/srv/dir with space'"]
 
-    def test_a_terminal_is_shared_only_on_demand_and_a_pipe_never(self, tmp_path, monkeypatch):
+    def test_a_terminal_is_opened_only_on_demand_and_a_pipe_never_read(self, tmp_path, monkeypatch):
         def flags(*, terminal: bool, tty: bool) -> set[str]:
             monkeypatch.setattr(sys, "stdin", SimpleNamespace(isatty=lambda: terminal))
             connection = _connection(tmp_path, "pi.lan")
-            return {"-t", "-n"} & set(remote_target.ssh_argv(connection, ["true"], tty=tty))
+            return {"-tt", "-n"} & set(remote_target.ssh_argv(connection, ["true"], tty=tty))
 
-        assert flags(terminal=True, tty=True) == {"-t"}
-        assert flags(terminal=False, tty=True) == {"-n"}
+        assert flags(terminal=True, tty=True) == {"-tt"}
+        assert flags(terminal=False, tty=True) == {"-tt", "-n"}
         assert flags(terminal=True, tty=False) == flags(terminal=False, tty=False) == set()
+
+    @pytest.mark.parametrize("terminal", [True, False])
+    def test_sudo_may_ask_for_a_password_only_at_a_terminal(self, tmp_path, monkeypatch, terminal):
+        monkeypatch.setattr(ui, "at_a_terminal", lambda: terminal)
+        connection = _connection(tmp_path, "pi.lan")
+        argv = remote_target.ssh_argv(connection, ["sudo", "reboot"], tty=True)
+        asked = ["sudo", "reboot"] if terminal else ["sudo", "-n", "reboot", "</dev/null"]
+        assert argv[argv.index("--") + 2 :] == asked
+
+
+@pytest.mark.parametrize("terminal", [True, False])
+def test_the_target_prints_no_colours_without_a_terminal(home, fake_ssh, monkeypatch, terminal):
+    pinned_record(home)
+    monkeypatch.setattr(ui, "at_a_terminal", lambda: terminal)
+    fake_ssh.run_result = (remote.SSH_FAILED, "")
+    with pytest.raises(LimError):
+        remote.update_remote(make_options(), remote_mode("pi", "pi.lan", "op"))
+    [update] = map(remote_command, fake_ssh.streamed)
+    assert ("NO_COLOR=1" in update[: update.index("python3")]) is not terminal
 
 
 class TestSystemPinRefusal:
@@ -113,6 +135,18 @@ class TestConnectionFailure:
         assert [command[0] for command in fake_ssh.commands()] == ["python3"]
         assert fake_ssh.uploads == []
 
+    def test_a_target_that_gives_no_terminal_gets_no_file(self, home, fake_ssh, monkeypatch):
+        def no_terminal(argv, data):
+            if "-tt" not in argv:
+                return fake_ssh.capture(argv, data)
+            return subprocess.CompletedProcess(argv, remote.SSH_FAILED, b"", b"PTY refused")
+
+        pinned_record(home)
+        monkeypatch.setattr(remote, "capture", no_terminal)
+        with pytest.raises(LimError, match="PTY refused"):
+            remote.update_remote(make_options(), remote_mode("pi", "pi.lan", "op"))
+        assert fake_ssh.commands() == []
+
     @pytest.mark.parametrize("code", [remote.SSH_FAILED, -signal.SIGKILL])
     @pytest.mark.parametrize("check", [True, False])
     def test_a_connection_lost_during_an_update_tells_that_the_backup_is_restored(
@@ -123,6 +157,14 @@ class TestConnectionFailure:
         with pytest.raises(LimError) as excinfo:
             remote.update_remote(make_options(check=check), remote_mode("pi", "pi.lan", "op"))
         assert ("restores its backup" in str(excinfo.value)) is not check
+
+    @pytest.mark.parametrize("code", [remote.SSH_FAILED, -signal.SIGINT, 1])
+    def test_an_update_that_was_stopped_tells_how_to_go_on(self, home, fake_ssh, code):
+        pinned_record(home)
+        fake_ssh.run_result = (code, "")
+        with pytest.raises(LimError) as excinfo:
+            remote.update_remote(make_options(), remote_mode("pi", "pi.lan", "op"))
+        assert str(excinfo.value).endswith(register.RUN_AGAIN)
 
     def test_target_without_python3_is_refused_naming_the_package(self, home, fake_ssh):
         pinned_record(home)

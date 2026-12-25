@@ -4,11 +4,15 @@ import pytest
 
 from lim import cli
 from lim.core.errors import LimError
-from lim.image.initramfs.update import entry
+from lim.image.initramfs.update import entry, running
 from lim.image.initramfs.update.options import BootUpdateMode
 from lim.image.security.tang.options import NO_TANG
 from tests.unit.image.initramfs.boot_update_image import make_options
-from tests.unit.image.initramfs.remote.fakes import pinned_record, saved_record
+from tests.unit.image.initramfs.remote.fakes import (
+    TEMP_DIR,
+    pinned_record,
+    saved_record,
+)
 
 
 def _lim(argv):
@@ -85,6 +89,26 @@ class TestRemoteOptions:
         argv = ["--remote", "pi", "--address", "pi.lan", "--remote-user", "op"]
         assert _lim([*argv, "--add-tor-unlock", *offline_only]) == 1
         assert fake_ssh.commands() == []
+
+
+@pytest.mark.parametrize(
+    "rotations",
+    [("onion",), ("host_keys",), ("host_keys", "system_host_keys")],
+)
+def test_a_rotation_flag_asks_the_target_for_that_rotation_alone(
+    home, fake_ssh, answers, monkeypatch, rotations
+):
+    pinned_record(home)
+    answers("n")
+    remote = ["--remote", "pi", "--address", "pi.lan", "--remote-user", "op"]
+    flags = [f"--rotate-{rotation.replace('_', '-')}" for rotation in rotations]
+    cli.main(["--type", "boot-update", "--auto-confirm", *remote, *flags])
+    (target,) = [argv for argv in fake_ssh.commands() if f"{TEMP_DIR}/main.py" in argv]
+    asked = []
+    monkeypatch.setattr(cli.system, "ensure_root", lambda: None)
+    monkeypatch.setattr(running, "run_running_system", lambda options, _mode: asked.append(options))
+    cli.main(target[target.index(f"{TEMP_DIR}/main.py") + 1 :])
+    assert asked == [make_options(**{f"rotate_{rotation}": True for rotation in rotations})]
 
 
 def test_a_tang_binding_is_refused_with_remote():

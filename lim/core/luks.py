@@ -16,9 +16,8 @@ NO_KEY_FOUND = (
     "If cryptsetup found no key for the passphrase, check the keyboard layout and Caps Lock, then "
     "start again."
 )
-UUID_LINE = re.compile(
-    r"^UUID:\s*([0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12})$", re.MULTILINE
-)
+UUID_LINE = re.compile(r"^UUID:[ \t]*(.*)$", re.MULTILINE)
+UUID = re.compile(r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
 
 
 def is_luks(path: str) -> bool:
@@ -27,10 +26,10 @@ def is_luks(path: str) -> bool:
 
 def luks_uuid(partition_path: str) -> str:
     dump = runner.output(["cryptsetup", "luksDump", partition_path], sudo=True)
-    match = UUID_LINE.search(dump)
-    if not match:
+    line = UUID_LINE.search(dump)
+    if line is None or not UUID.fullmatch(line[1]):
         raise LimError(f"The LUKS header of {partition_path} holds no valid UUID.")
-    return match.group(1)
+    return line[1]
 
 
 def opens_with(partition_path: str, key: Path) -> bool:

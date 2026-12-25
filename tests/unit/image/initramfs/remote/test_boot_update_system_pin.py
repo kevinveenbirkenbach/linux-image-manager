@@ -162,6 +162,35 @@ def test_refresh_pins_the_system_alias_of_the_record_bound_by_luks_uuid(tmp_path
     assert hostkeys.system_host_key_alias("pi") not in _pins(home)
 
 
+PIN_RUN = "lim --type boot-update --unlock-target NAME"
+
+
+@pytest.mark.usefixtures("fake_runner")
+@pytest.mark.parametrize(("disks", "named"), [([""], "pi"), ([DISK_UUID, DISK_UUID], "box, pi")])
+def test_a_refresh_that_cannot_tell_the_record_says_what_to_run_and_pins_none(
+    tmp_path, home, capfd, disks, named
+):
+    backend, session = recorded_image(tmp_path, home, "/k")
+    for name, disk in zip(("pi", "box"), disks, strict=False):
+        record = {"target": KEPT_ONION, "key": "/k", "luks_uuid": disk}
+        unlock.save_record(home, os.getuid(), os.getgid(), name, record)
+    (session.root_mount_path / "etc/ssh/ssh_host_ed25519_key.pub").write_text(f"{SYSTEM_KEY}\n")
+    boot_update.update_image(make_options(), session, backend, NO_TANG)
+    said = [line for line in capfd.readouterr().out.splitlines() if PIN_RUN in line]
+    assert len(said) == 1
+    assert f"unlock records {named}, if any," in said[0]
+    assert not hostkeys.known_hosts_path(home).exists()
+
+
+@pytest.mark.usefixtures("fake_runner")
+def test_a_refresh_names_no_record_of_another_disk(tmp_path, home, capfd):
+    backend, session = recorded_image(tmp_path, home, "/k")
+    other = {"target": KEPT_ONION, "key": "/k", "luks_uuid": "another-disk"}
+    unlock.save_record(home, os.getuid(), os.getgid(), "pi", other)
+    boot_update.update_image(make_options(), session, backend, NO_TANG)
+    assert PIN_RUN not in capfd.readouterr().out
+
+
 def _image_root(tmp_path):
     root = tmp_path / "root"
     (root / "etc/ssh").mkdir(parents=True)

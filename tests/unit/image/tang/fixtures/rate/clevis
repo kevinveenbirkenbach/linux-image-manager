@@ -1,0 +1,11 @@
+#!/bin/sh
+set -eu
+left=0
+for earlier in "$TRIES"/*; do
+    if grep -q sleep "/proc/${earlier##*/}/cmdline" 2> /dev/null; then left=$((left + 1)); fi
+done
+echo "$(cut -d ' ' -f 1 /proc/uptime) $left" >> "$STARTS"
+[ "$TANG" = hangs ] || exit 1
+sleep 60 &
+: > "$TRIES/$!"
+wait

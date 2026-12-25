@@ -37,7 +37,7 @@ jobs:
           python-version: "3.x"
       - run: >-
           bash .github/scripts/apt-install.sh tor openssh-client openssh-server
-          wget gnupg dirmngr mtools dosfstools xz-utils
+          wget gnupg dirmngr mtools dosfstools xz-utils busybox-static
       - &pytest
         run: pip install pytest pyyaml
       - run: make test PYTHON=python

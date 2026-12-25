@@ -1,6 +1,8 @@
 import contextlib
+import itertools
 import json
 import os
+import shutil
 import socket
 import subprocess
 import threading
@@ -16,6 +18,10 @@ RUNNERS = Path(__file__).parent / "fixtures" / "run"
 FAKE_TOOLS = Path(__file__).parent / "fixtures" / "bin"
 LIBRARY = transport.TANG_SOURCE_DIR / "unlock.sh"
 NEVER = 99
+FAKE_CLEVIS = Path(__file__).parent / "fixtures" / "rate"
+BUSYBOX = shutil.which("busybox")
+RETRY_SECONDS = 3
+STARTS = 3
 
 
 @pytest.fixture
@@ -56,6 +62,67 @@ class TestRetry:
 
     def test_a_passphrase_unlock_ends_the_retry(self, tmp_path, lim_dir):
         assert _retry(tmp_path, lim_dir, NEVER, 2) == 2
+
+
+def _applets(directory):
+    subprocess.run([BUSYBOX, "--install", "-s", str(directory)], check=True)
+    return [BUSYBOX, "sh"], str(directory)
+
+
+def _arch_applets(directory):
+    shell, tools = _applets(directory)
+    for missing in ("setsid", "timeout"):
+        (directory / missing).unlink()
+    (directory / "timeout").symlink_to(shutil.which("timeout"))
+    return shell, tools
+
+
+SYSTEMS = {"host": lambda _directory: (["sh"], os.environ["PATH"])}
+if BUSYBOX is not None:
+    SYSTEMS |= {"debian": _applets, "arch": _arch_applets}
+
+
+def _measure(folder, system, tang):
+    for name in ("tools", "tries"):
+        (folder / name).mkdir(parents=True)
+    (folder / "transport-config").write_text(json.dumps({"retry_seconds": RETRY_SECONDS}))
+    (folder / "tang-unlock-target").write_text("uuid-a 2 rootmap\n")
+    (folder / "starts").touch()
+    shell, tools = SYSTEMS[system](folder / "tools")
+    paths = {"STARTS": f"{folder}/starts", "TRIES": f"{folder}/tries"}
+    retry = ["lim_tang_retry", "lim_tang_pass", "enough", str(RETRY_SECONDS)]
+    return subprocess.Popen(
+        [*shell, str(RUNNERS / "unlock.sh"), str(LIBRARY), str(folder), str(folder), *retry],
+        env={"PATH": f"{FAKE_CLEVIS}:{tools}", "TANG": tang, "WANTED": str(STARTS), **paths},
+    )
+
+
+@pytest.fixture(scope="module")
+def tries(tmp_path_factory):
+    folder = tmp_path_factory.mktemp("rate")
+    runs = [(system, tang) for system in SYSTEMS for tang in ("hangs", "refuses")]
+    running = [_measure(folder.joinpath(*run), *run) for run in runs]
+    try:
+        assert [process.wait(timeout=30) for process in running] == [0] * len(runs)
+    finally:
+        for process in running:
+            process.kill()
+            process.wait()
+    return {
+        run: [line.split() for line in folder.joinpath(*run, "starts").read_text().splitlines()]
+        for run in runs
+    }
+
+
+@pytest.mark.parametrize("tang", ["hangs", "refuses"])
+@pytest.mark.parametrize("system", ["debian", "arch", "host"])
+def test_tries_start_at_the_retry_rate_and_never_two_at_once(tries, system, tang):
+    if system not in SYSTEMS:
+        pytest.skip("needs busybox")
+    seconds = [float(start) for start, _left in tries[system, tang]]
+    gaps = [later - earlier for earlier, later in itertools.pairwise(seconds)]
+    assert gaps == pytest.approx([RETRY_SECONDS] * (STARTS - 1), abs=1.3)
+    assert [left for _start, left in tries[system, tang]] == ["0"] * STARTS
 
 
 class TestStagedConfig:

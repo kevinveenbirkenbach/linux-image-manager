@@ -1,0 +1,12 @@
+#!/bin/sh
+set -eu
+PATH=/usr/bin:/bin
+[ "$1" = --output ]
+[ ! -e "$2" ]
+for part in "$@"; do
+    if grep -q unreadable "$part" 2> /dev/null; then exit 1; fi
+    release="$part"
+done
+cp "$release" "$2"
+if grep -q forged "$release"; then exit 1; fi
+echo 4CB50190207B4758A3F73A796ED0E7B82643E131

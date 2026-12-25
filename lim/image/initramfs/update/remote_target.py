@@ -1,9 +1,9 @@
 import re
 import shlex
-import sys
 from dataclasses import dataclass
 from pathlib import Path
 
+from lim.core import ui
 from lim.core.errors import LimError
 from lim.image.initramfs.update.options import BootUpdateMode
 from lim.image.security import hostkeys, unlock
@@ -11,6 +11,8 @@ from lim.image.security import hostkeys, unlock
 USER = re.compile(r"[A-Za-z_][A-Za-z0-9_.-]{0,31}")
 ADDRESS = re.compile(r"[A-Za-z0-9][A-Za-z0-9.:-]{0,252}")
 ALIVE_SECONDS = 30
+ALIVE_MISSES = 2
+CONNECT_SECONDS = 90
 
 
 @dataclass(frozen=True)
@@ -79,25 +81,28 @@ def connect(mode: BootUpdateMode, home: Path) -> tuple[Connection, dict]:
     return connection, record
 
 
+def _unasked(command: list[str]) -> list[str]:
+    return ["sudo", "-n", *command[1:]] if command[0] == "sudo" else command
+
+
 def ssh_argv(connection: Connection, command: list[str], *, tty: bool) -> list[str]:
     ssh = [
         "ssh",
+        *hostkeys.pinned_options(connection.alias(), connection.known_hosts),
         "-o",
-        "StrictHostKeyChecking=yes",
-        "-o",
-        f"HostKeyAlias={connection.alias()}",
-        "-o",
-        f"UserKnownHostsFile={connection.known_hosts}",
-        "-o",
-        "GlobalKnownHostsFile=/dev/null",
-        "-o",
-        "UpdateHostKeys=no",
+        f"ConnectTimeout={CONNECT_SECONDS}",
         "-o",
         f"ServerAliveInterval={ALIVE_SECONDS}",
+        "-o",
+        f"ServerAliveCountMax={ALIVE_MISSES}",
     ]
+    words = [shlex.quote(word) for word in command]
     if tty:
-        ssh.append("-t" if sys.stdin.isatty() else "-n")
-    ssh += ["--", f"{connection.user}@{connection.address}", *map(shlex.quote, command)]
-    if connection.address.endswith(".onion"):
+        ssh.append("-tt")
+    if tty and not ui.at_a_terminal():
+        ssh.append("-n")
+        words = [*_unasked(words), "</dev/null"]
+    ssh += ["--", f"{connection.user}@{connection.address}", *words]
+    if unlock.over_tor(connection.address):
         return ["torsocks", *ssh]
     return ssh

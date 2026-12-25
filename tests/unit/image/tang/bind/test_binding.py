@@ -113,6 +113,17 @@ class TestBind:
         assert _bind() == 1
         assert luks.actions() == []
 
+    def test_a_keyslot_of_another_server_stays_and_is_named(self, luks, capsys):
+        luks.add(1, ("http://192.168.7.8:7500", "http://10.8.0.9:7500"), OLD_ADV)
+        assert _bind() == 2
+        assert sorted(luks.slots) == [0, 1, 2]
+        assert f"keyslot(s) 1 of {DEVICE}" in capsys.readouterr().out
+
+    def test_the_keyslot_that_is_replaced_is_no_other_server(self, luks, capsys):
+        luks.add(1, (RELAY, DIRECT), OLD_ADV)
+        assert _bind() == 2
+        assert f"keyslot(s) 1 of {DEVICE}" not in capsys.readouterr().out
+
 
 class TestDuplicates:
     def test_the_duplicate_without_the_advertisement_is_removed(self, luks):
