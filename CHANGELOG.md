@@ -1,5 +1,20 @@
 # Changelog
 
+## [4.1.1] - 2026-12-25
+
+Fixed:
+
+- Disks: *mount* tests a registered disk with its key file, not only its UUID
+- Disks: one that the key file does not open is mounted with *nosuid,nodev*
+
+Upgrade notes:
+
+- Disks: a line without a key file in */etc/crypttab* gets *nosuid,nodev* too
+
+Contributors:
+
+- [Kevin Veen-Birkenbach](https://veen.world): disks, tests
+
 ## [4.1.0] - 2026-12-25
 
 Changed:

@@ -94,11 +94,14 @@ wrong names afterwards.
    the folder. A registered disk is mounted with the options of its fstab
    line, for example `ro` or `subvol=`, every other disk with `nosuid,nodev`,
    as desktops do, because a disk from another machine must not bring programs
-   with the rights of root. The fstab line may name the mapper or the UUID of
-   the file system, also quoted or as a link below `/dev/disk`. It counts only
-   when it names the mapper of the chosen disk or crypttab knows that disk, and
-   for a RAID1 only when crypttab knows the other disk too, because a foreign
-   disk can carry the same UUID; otherwise lim says so and uses the folder
+   with the rights of root. A LUKS UUID can be copied too, so the line of a
+   registered disk gets `nosuid,nodev` added unless the key file in crypttab
+   opens the disk, for a RAID1 both disks. The fstab line may name the mapper or
+   the UUID of the file system, also quoted or as a link below `/dev/disk`. It
+   counts only when it names the mapper of the chosen disk or crypttab knows
+   that disk, and for a RAID1 only when crypttab knows the other disk too,
+   because a foreign disk can carry the same UUID; otherwise lim says so and uses
+   the folder
    named after the mapper of the disk, also for a RAID1, whose usual folder a
    foreign one can share. When that folder stands in fstab too, lim mounts
    nothing. crypttab knows a disk by `UUID=`, `PARTUUID=` or a link below
@@ -262,6 +265,9 @@ flowchart TD
   as part of a RAID1, whichever of its disks is chosen; lim warns and uses a
   folder of its own with `nosuid,nodev`, or mounts nothing when that folder
   belongs to such a line.
+- [ ] A disk with the LUKS UUID of a registered one that the key file in crypttab
+  does not open is mounted with `nosuid,nodev`, whatever its line says; the
+  registered disk keeps the options of its line.
 - [ ] A disk without encryption is never taken for the second disk of an
   encrypted RAID1.
 - [ ] A btrfs label that imitates the disk list of `btrfs filesystem show`

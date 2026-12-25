@@ -15,7 +15,7 @@ from tests.unit.storage.conftest import (
 from tests.unit.storage.test_names import FIRST, ONE_LEFT
 from tests.unit.storage.test_setup import RAID1_REPORT
 
-pytestmark = pytest.mark.usefixtures("block_devices")
+pytestmark = pytest.mark.usefixtures("block_devices", "keys_that_open")
 
 OWN = f"encrypteddrive-{SINGLE_UUID}"
 SECOND = FIRST.replace(FIRST_UUID, SECOND_UUID)
@@ -96,7 +96,8 @@ def test_the_line_with_the_name_of_the_disk_goes_before_one_its_copy_shares(fake
     )
     answers("sdb")
     single_drive.mount()
-    assert fake_runner.find("mount -o") == [["mount", "-o", "ro", f"/dev/mapper/{OWN}", "/data"]]
+    options = ["-o", "ro,nosuid,nodev"]
+    assert fake_runner.find("mount -o") == [["mount", *options, f"/dev/mapper/{OWN}", "/data"]]
 
 
 @pytest.mark.usefixtures("one_disk")

@@ -130,3 +130,23 @@ def test_a_drive_made_with_the_uuid_of_a_mounted_one_never_closes_that_one(lim, 
     folder = blockdev.MEDIA / blockdev.lasting_name(original.partition_path)
     assert blockdev.mounts_of(folder.name) == [str(folder)]
     assert (folder / blockdev.PAYLOAD_NAME).read_text() == "written on original\n"
+
+
+def _mount_options(lim, drive: blockdev.Drive, folder: Path) -> set[str]:
+    lim("mount", [select(drive), passphrase_after(OPEN)])
+    shown = blockdev.run(["findmnt", "-no", "OPTIONS", str(folder)], stdin_text=None).stdout
+    lim("umount", [select(drive)])
+    return set(shown.strip().split(","))
+
+
+def test_a_drive_with_the_copied_luks_uuid_of_a_registered_one_brings_no_root_programs(lim, single):
+    original, copy = single("original"), single("copy")
+    _register(lim, original)
+    folder = blockdev.MEDIA / blockdev.lasting_name(original.partition_path)
+    uuid = blockdev.blkid(original.partition_path, "UUID")
+    assert not {"nosuid", "nodev"} & _mount_options(lim, original, folder)
+
+    blockdev.detach(original)
+    rename = ["cryptsetup", "luksUUID", "--batch-mode", "--uuid", uuid, copy.partition_path]
+    blockdev.run(rename, stdin_text=None)
+    assert {"nosuid", "nodev"} <= _mount_options(lim, copy, folder)

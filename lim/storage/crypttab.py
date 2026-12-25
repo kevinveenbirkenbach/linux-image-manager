@@ -77,6 +77,14 @@ def _keeps_its_key(row: list[str], others: list[list[str]], own_key: Path) -> bo
     return key == own_key or (usable and row[2:3] not in [other[2:3] for other in others])
 
 
+def opened_by_its_key(row: list[str] | None, luks_path: str) -> bool:
+    key = Path("".join((row or [])[2:3]))
+    try:
+        return key.is_absolute() and key.is_file() and luks.opens_with(luks_path, key)
+    except LimError:
+        return False
+
+
 def key_path(target: StorageTarget) -> Path:
     text = tables.read(luks.CRYPTTAB_PATH)
     own_key = luks.LUKS_KEY_DIRECTORY / f"{own_name(target.uuid)}.keyfile"
