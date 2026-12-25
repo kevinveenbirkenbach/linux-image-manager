@@ -139,7 +139,9 @@ port it is in or whether Linux calls it `sda` or `sdb` today.
   of the file system, not that of a disk.
 - **A disk without lines in `/etc/crypttab` and `/etc/fstab` is mounted with
   `nosuid,nodev`** on a folder of its own, so that a disk from another machine
-  brings no programs with the rights of root.
+  brings no programs with the rights of root. A disk with such lines gets
+  `nosuid,nodev` on top of its options when the key file in `/etc/crypttab` does
+  not open it or there is none, because another disk can carry the same UUID.
 - **A line in `/etc/fstab` that names the label of a disk is not used**, because
   two disks can have the same label. `mount` warns, `single-boot` and
   `raid1-boot` stop; both print the `UUID=` to write there instead.

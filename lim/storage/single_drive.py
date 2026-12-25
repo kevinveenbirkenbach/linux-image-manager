@@ -25,6 +25,7 @@ from lim.storage.common import (
     run_fdisk,
     select_storage_target,
 )
+from lim.storage.crypttab import opened_by_its_key
 from lim.storage.lock import one_at_a_time
 from lim.storage.undo import undone_on_failure
 
@@ -80,24 +81,41 @@ def _missing_disk(
     )
 
 
+def _options(volume: filesystem.Filesystem, disks: dict[str, list[str] | None]) -> list[str]:
+    options = volume.mount_options()
+    if not volume.in_fstab() or all(opened_by_its_key(row, path) for path, row in disks.items()):
+        return options
+    ui.warning(
+        "lim could not open every disk of this file system with a key file from "
+        f"{luks.CRYPTTAB_PATH}. Another disk can carry the same UUID, so lim adds nosuid,nodev to "
+        f"the options of the line in {luks.FSTAB_PATH}: no program on it gets the rights of root."
+    )
+    return [*options, *filesystem.UNREGISTERED_OPTIONS]
+
+
+def _others(
+    mapper_path: str, volume: filesystem.Filesystem
+) -> dict[str, tuple[str, list[str] | None]]:
+    crypttab = tables.read(luks.CRYPTTAB_PATH)
+    below = {path: luks_below(path) for path in volume.paths if path != mapper_path}
+    return {path: (disk[0], tables.registered_row(crypttab, *disk)) for path, disk in below.items()}
+
+
 def _place(
     target: StorageTarget, mapper_path: str, volume: filesystem.Filesystem
 ) -> tuple[str, list[str]]:
     crypttab, fstab = tables.read(luks.CRYPTTAB_PATH), tables.read(luks.FSTAB_PATH)
     chosen = tables.registered_row(crypttab, target.luks_path, target.uuid)
-    others = {
-        path: tables.registered_row(crypttab, *luks_below(path))
-        for path in volume.paths
-        if path != mapper_path
-    }
-    names = [f"{MAPPER_FOLDER}{row[0]}" if row else path for path, row in others.items()]
+    others = _others(mapper_path, volume)
+    disks = dict(others.values())
+    names = [f"{MAPPER_FOLDER}{row[0]}" if row else path for path, (_, row) in others.items()]
     volume = replace(volume, paths=(target.mapper_path, *names))
-    known = all([*others.values(), chosen or tables.fstab_rows(fstab, [target.mapper_path])])
+    known = all([*disks.values(), chosen or tables.fstab_rows(fstab, [target.mapper_path])])
     if known or not volume.in_fstab():
         unclear = volume.named_only_by_label()
         if unclear:
             ui.warning(unclear)
-        return volume.mount_path(), volume.mount_options()
+        return volume.mount_path(), _options(volume, {target.luks_path: chosen, **disks})
     unknown = (
         f"{luks.FSTAB_PATH} has a line for this file system, but {luks.CRYPTTAB_PATH} does "
         "not know every disk of it, so lim does not use that line. If the disk is yours, "

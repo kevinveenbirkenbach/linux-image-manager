@@ -4,7 +4,7 @@ import pytest
 
 from lim.core import device, luks
 from lim.core.device import Device
-from lim.storage import common, encrypt, filesystem, lock, tables
+from lim.storage import common, encrypt, filesystem, lock, single_drive, tables
 
 NO_SUID = ["-o", "nosuid,nodev"]
 SINGLE_UUID = "aaaaaaaa-0000-4000-8000-000000000001"
@@ -32,6 +32,11 @@ def registry(monkeypatch, tmp_path):
     monkeypatch.setattr(luks, "FSTAB_PATH", folder / "fstab")
     monkeypatch.setattr(luks, "LUKS_KEY_DIRECTORY", folder / "luks-keys")
     return folder
+
+
+@pytest.fixture
+def keys_that_open(monkeypatch):
+    monkeypatch.setattr(single_drive, "opened_by_its_key", lambda row, _path: row is not None)
 
 
 @pytest.fixture
