@@ -1,3 +1,4 @@
+import sys
 import tempfile
 import time
 from pathlib import Path
@@ -33,6 +34,7 @@ class ImageSession:
         self.boot_partition_uuid: str | None = None
         self.root_partition_uuid: str | None = None
         self.mounted_binds: list[tuple[str, str]] = []
+        self.stays_open = False
 
     def make_working_folder(self) -> None:
         self.working_folder = Path(tempfile.mkdtemp(prefix="linux-image-manager-"))
@@ -65,13 +67,7 @@ class ImageSession:
         mapped_before = Path(self.root_mapper_path).exists()
         try:
             runner.run(
-                [
-                    "cryptsetup",
-                    *flags,
-                    "luksOpen",
-                    self.root_partition_path,
-                    self.root_mapper_name,
-                ],
+                ["cryptsetup", *flags, "luksOpen", self.root_partition_path, self.root_mapper_name],
                 input_text=self.luks_passphrase and f"{self.luks_passphrase}\n",
                 sudo=True,
                 error_msg=f"{self.root_partition_path} was not unlocked. {luks.NO_KEY_FOUND}",
@@ -178,15 +174,14 @@ class ImageSession:
         if not fsutil.may_be_mounted(Path(path)):
             return
         flags = ["-l"] if lazy else []
-        result = runner.run(["umount", *flags, path], sudo=True, check=False)
-        if result.returncode != 0:
+        if runner.run(["umount", *flags, path], sudo=True, check=False).returncode != 0:
+            self.stays_open = True
             ui.warning(f"{path} is still mounted; unmount it before you unplug the disk.")
 
     def _rmdir(self, path: Path | None) -> None:
         if path is None:
             return
-        result = runner.run(["rmdir", str(path)], sudo=True, check=False)
-        if result.returncode != 0:
+        if runner.run(["rmdir", str(path)], sudo=True, check=False).returncode != 0:
             ui.warning(f"The empty folder {path} could not be removed.")
 
     @system.unstoppable()
@@ -204,16 +199,20 @@ class ImageSession:
         self._rmdir(self.root_mount_path)
         self._rmdir(self.boot_mount_path)
         self._rmdir(self.working_folder)
-        if self.opened_root_mapping and self.root_mapper_name and self.root_is_luks():
-            closed = runner.run(
-                ["cryptsetup", "luksClose", self.root_mapper_name],
-                sudo=True,
-                check=False,
-            )
-            if closed.returncode != 0:
+        if self.opened_root_mapping and self.root_mapper_name:
+            close = ["cryptsetup", "luksClose", self.root_mapper_name]
+            if runner.run(close, sudo=True, check=False).returncode != 0:
+                self.stays_open = True
                 ui.warning(
                     f"The disk is still unlocked; lock it: cryptsetup close {self.root_mapper_name}"
                 )
+        if self.stays_open and isinstance(sys.exc_info()[1], SystemExit | None):
+            problem = LimError(
+                f"The work is done, but {self.device.path} is still mounted or unlocked. Do what "
+                "the warnings above say before you unplug it."
+            )
+            ui.failure(problem)
+            raise problem
 
 
 def in_chroot(root_mount_path: Path | str, argv: list[str]) -> list[str]:

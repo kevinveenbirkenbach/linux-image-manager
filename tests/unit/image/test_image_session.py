@@ -133,7 +133,8 @@ def test_destructor_unmounts_everything_despite_failures(tmp_path, fake_runner):
     session.mount_chroot_binds()
     fake_runner.failures.add("umount")
 
-    session.destructor()
+    with pytest.raises(LimError, match="/dev/sda is still mounted"):
+        session.destructor()
 
     umounted = [cmd[-1] for cmd in fake_runner.find("umount")]
     root = str(session.root_mount_path)

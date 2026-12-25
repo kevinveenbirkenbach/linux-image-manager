@@ -77,7 +77,7 @@ jobs:
       - *checkout
       - *python
       - run: >-
-          bash .github/scripts/apt-install.sh cryptsetup btrfs-progs fdisk util-linux
+          bash .github/scripts/apt-install.sh cryptsetup btrfs-progs fdisk util-linux lvm2
           encfs fuse3 rsync dosfstools e2fsprogs mtools libarchive-tools wget gnupg dirmngr
           xz-utils busybox-static qemu-user-static
       - *pytest

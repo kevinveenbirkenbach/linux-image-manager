@@ -1,11 +1,16 @@
 from pathlib import Path
 
 from lim.core import device as device_module
-from lim.core import luks, runner, system, ui
+from lim.core import luks, runner, ui
 from lim.core.device import Device, PluggedDisk
-from lim.storage.common import MAPPER_FOLDER, close_on_undo, mount_volume
+from lim.storage.common import (
+    MAPPER_FOLDER,
+    close_on_undo,
+    mount_volume,
+    restrict_volume_root,
+)
 from lim.storage.filesystem import UNREGISTERED_OPTIONS
-from lim.storage.undo import Undo
+from lim.storage.undo import Undo, stop_waits
 
 HEAD_BYTES = 1024 * 1024
 HALF_DONE = f"erased but not finished: {device_module.DO_NOT_USE} Start again to finish it."
@@ -39,11 +44,15 @@ def encrypt(disk: PluggedDisk, path: str, passphrase: str, undo: Undo) -> None:
     runner.run(["cryptsetup", "luksFormat", path], input_text=f"{passphrase}\n", sudo=True)
 
 
-def mount_new_volume(names: list[str], mount_path: str, undo: Undo) -> None:
+def keep_new_volume(names: list[str], undo: Undo) -> None:
     ready = 'an encrypted, empty volume that is not mounted; mount it with "lim --type mount"'
-    with system.finish_first():
+    with stop_waits():
+        restrict_volume_root(f"{MAPPER_FOLDER}{names[0]}", undo)
         undo.keep_the_result()
         undo.report(lambda: ready, ready)
         for name in names:
             close_on_undo(name, undo)
-    mount_volume(f"{MAPPER_FOLDER}{names[0]}", mount_path, [*UNREGISTERED_OPTIONS], undo)
+
+
+def mount_new_volume(mapper_path: str, mount_path: str, undo: Undo) -> None:
+    mount_volume(mapper_path, mount_path, [*UNREGISTERED_OPTIONS], undo)

@@ -22,7 +22,7 @@ from lim.storage.common import (
     open_name,
     open_new_mapping,
     refuse_encrypted,
-    restrict_volume_root,
+    run_fdisk,
     select_storage_target,
 )
 from lim.storage.lock import one_at_a_time
@@ -31,6 +31,7 @@ from lim.storage.undo import undone_on_failure
 BEFORE_UNPLUGGING = 'Before you unplug it, run "lim --type umount".'
 CREATE_GPT_TABLE_INPUT = "g\nw\n"
 CREATE_PARTITION_INPUT = "n\n\n\n\np\nw\n"
+WIPE_OLD_SIGNATURES = ["--wipe", "always"]
 
 
 @one_at_a_time()
@@ -50,13 +51,9 @@ def setup() -> None:
         device_module.start_writing(disk, device_module.ERASED)
 
         ui.info("Creating a new partition table; fdisk prints questions, and lim answers them...")
-        runner.run(
-            ["fdisk", "--wipe", "always", disk.path], input_text=CREATE_GPT_TABLE_INPUT, sudo=True
-        )
+        run_fdisk(disk.path, CREATE_GPT_TABLE_INPUT, WIPE_OLD_SIGNATURES)
         ui.info("Creating the partition...")
-        runner.run(
-            ["fdisk", "--wipe", "always", disk.path], input_text=CREATE_PARTITION_INPUT, sudo=True
-        )
+        run_fdisk(disk.path, CREATE_PARTITION_INPUT, WIPE_OLD_SIGNATURES)
 
         encrypt.encrypt(disk, partition_path, passphrase, undo)
         target = identify(device, partition_path)
@@ -64,8 +61,8 @@ def setup() -> None:
 
         ui.info("Creating the Btrfs file system...")
         runner.run(["mkfs.btrfs", target.mapper_path], sudo=True)
-        restrict_volume_root(target.mapper_path, undo)
-        encrypt.mount_new_volume([target.mapper_name], target.mount_path, undo)
+        encrypt.keep_new_volume([target.mapper_name], undo)
+        encrypt.mount_new_volume(target.mapper_path, target.mount_path, undo)
 
     ui.success(f"{disk.path} is encrypted and mounted on {target.mount_path}.")
     ui.info(BEFORE_UNPLUGGING)
@@ -153,7 +150,7 @@ def umount() -> None:
         return
 
     chosen = f"{MAPPER_FOLDER}{name}"
-    volume = filesystem.inspect(chosen)
+    volume = filesystem.volume_on(chosen)
     for mount_point in reversed(volume.mount_points):
         ui.info(f"Unmounting {mount_point}...")
         runner.run(["umount", mount_point], sudo=True)

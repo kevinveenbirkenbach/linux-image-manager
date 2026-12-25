@@ -1,4 +1,5 @@
 import contextlib
+import signal
 from collections.abc import Callable, Iterator
 
 from lim.core import system, ui
@@ -38,6 +39,15 @@ class Undo:
                 left.append(rest)
         ui.replace_closed_output()
         return left
+
+
+@contextlib.contextmanager
+def stop_waits() -> Iterator[None]:
+    before = signal.pthread_sigmask(signal.SIG_BLOCK, system.STOP_SIGNALS)
+    try:
+        yield
+    finally:
+        signal.pthread_sigmask(signal.SIG_SETMASK, before)
 
 
 def _undo_and_tell(undo: Undo, failure: BaseException) -> None:

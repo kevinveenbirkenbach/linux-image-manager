@@ -1,4 +1,5 @@
 import contextlib
+import errno
 import os
 import signal
 import stat
@@ -109,6 +110,20 @@ def test_a_backup_whose_folder_went_away_is_not_called_complete(disk, tmp_path, 
     with mock.patch.object(backup.runner, "run", pulled), pytest.raises(LimError, match="dd"):
         backup.run_backup()
     assert f"Left behind: the unfinished {folder / 'disk.img.part'}" in capsys.readouterr().out
+
+
+@pytest.mark.usefixtures("no_plan", "disk")
+def test_a_backup_that_cannot_clean_up_after_itself_is_a_failure(
+    tmp_path, answers, monkeypatch, capsys
+):
+    def read_only(_path: Path) -> None:
+        raise OSError(errno.EPERM, "the folder takes no more changes")
+
+    monkeypatch.setattr(Path, "unlink", read_only)
+    answers(str(tmp_path / "disk"), "")
+    with pytest.raises(LimError, match="takes no more changes"):
+        backup.run_backup()
+    assert "Left behind: the unfinished" in capsys.readouterr().out
 
 
 @pytest.mark.usefixtures("no_plan", "disk")

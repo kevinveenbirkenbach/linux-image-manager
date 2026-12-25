@@ -72,7 +72,8 @@ class Filesystem:
 
 
 def _tag(mapper_path: str, tag: str) -> str:
-    return runner.output(["blkid", "-p", "-s", tag, "-o", "value", mapper_path], sudo=True)
+    command = ["blkid", "-p", "-s", tag, "-o", "value", mapper_path]
+    return runner.output(command, sudo=True, check=False)
 
 
 def _real(paths: Iterable[str]) -> set[str]:
@@ -124,7 +125,7 @@ def _unmounted(alone: Filesystem, total: int, listed: list[str]) -> Filesystem:
     return replace(alone, strangers=others)
 
 
-def _volume_on(mapper_path: str) -> Filesystem:
+def volume_on(mapper_path: str) -> Filesystem:
     uuid = _tag(mapper_path, "UUID")
     alone = Filesystem(uuid, "", (), BTRFS, 1, (mapper_path,), (), ())
     mounted_total, paths = _mounted_volume_from_kernel(mapper_path)
@@ -145,14 +146,14 @@ def _volume_on(mapper_path: str) -> Filesystem:
 
 
 def inspect(mapper_path: str) -> Filesystem:
-    volume = _volume_on(mapper_path)
+    volume = volume_on(mapper_path)
     return replace(volume, label=_tag(mapper_path, "LABEL"), tags=_tags(volume))
 
 
 def to_mount(mapper_path: str) -> Filesystem:
-    if _tag(mapper_path, "USAGE") != "filesystem":
-        raise LimError(f"{mapper_path} holds no file system.")
     volume = inspect(mapper_path)
+    if _tag(mapper_path, "USAGE") != "filesystem" or not (volume.uuid and volume.kind):
+        raise LimError(f"lim found no file system on {mapper_path} that it can mount.")
     if volume.strangers:
         raise LimError(
             f"{mapper_path} is no part of the volume on {', '.join(volume.strangers)}, which has "

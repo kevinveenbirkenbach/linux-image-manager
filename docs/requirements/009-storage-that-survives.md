@@ -48,7 +48,12 @@ wrong names afterwards.
    folder. Running `single-boot` or `raid1-boot` again adds only the missing
    options to every line of these disks and prints each changed line before
    and after. A line of another disk that would still stop the start is named,
-   not changed: only the user knows whether that disk is gone. A crypttab line
+   not changed: only the user knows whether that disk is gone. One exception
+   (added 2026-12-24): an older lim named a RAID1 after its first disk. When
+   that disk was replaced, `raid1-boot` names it with its UUID and asks whether
+   it was the lost one. After a yes its fstab line gets the UUID of the file
+   system and keeps its folder. After a no it stays, and the RAID1 gets a folder
+   of its own. A crypttab line
    lim cannot use stops it: one without a key file, with the key file of
    another disk, with another spelling of the disk than `UUID=`, or a second
    line for the same disk. lim prints the line and what to change, so that the

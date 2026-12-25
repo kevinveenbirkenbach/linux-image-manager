@@ -145,7 +145,7 @@ def test_a_new_key_goes_again_when_its_line_was_there_before(answers, fake_runne
     luks.CRYPTTAB_PATH.write_text(line)
     fake_runner.outputs["blkid -p -s USAGE"] = "raid"
     answers("sdb")
-    with pytest.raises(LimError, match="holds no file system"):
+    with pytest.raises(LimError, match="found no file system"):
         single_drive.mount_on_boot()
     assert not key.exists()
     assert luks.CRYPTTAB_PATH.read_text() == line

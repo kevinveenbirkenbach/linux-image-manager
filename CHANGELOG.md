@@ -1,5 +1,42 @@
 # Changelog
 
+## [4.1.0] - 2026-12-25
+
+Changed:
+
+- Scripts: lim ends with 1, not 0, when a disk stays mounted or unlocked
+- Scripts: *boot-update --check* ends with 2 in that case
+- Disks: *raid1-boot* asks about the old line of a disk that was replaced
+- Remote update: the login must get a terminal, also when nobody watches
+- Remote update: uses no open SSH connection and signs in up to six times
+- Remote unlock: only the pinned key counts, whatever your SSH settings say
+- Guided: shows address, unlock and login before it closes the disk
+
+Fixed:
+
+- Disks: *umount* closes empty disks and those with a volume group too
+- Disks: a stop right after formatting keeps the new volume
+- Disks: after *fdisk* lim waits until Linux knows the new partitions
+- Images: a refused disk leaves no empty image folder behind
+- Tamper check: works on a Debian 13 that has *sqv* but no *gpgv*
+- Tang unlock: the tries come as often as configured
+- Tang unlock: the passphrase prompt no longer waits for Tor
+- Tang unlock: lim names the keyslot of an old server that stays
+- Remote update: a silent device ends it after about 90 seconds
+- Boot update: tells how to pin a device whose record it cannot tell
+- Onion addresses: one typed in capitals goes through Tor too
+- Export: links inside *~/.ssh* no longer change the files they point to
+
+Upgrade notes:
+
+- SSH: the computer that runs lim needs OpenSSH 8.5 or newer
+- Remote update: without a terminal, a sudo rule must allow *env* too
+- Tang unlock: bind the device again to give it the new boot scripts
+
+Contributors:
+
+- [Kevin Veen-Birkenbach](https://veen.world): disks, Tang unlock, SSH, tests
+
 ## [4.0.0] - 2026-12-24
 
 Breaking:

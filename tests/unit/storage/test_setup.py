@@ -77,6 +77,21 @@ def test_single_drive_setup_command_sequence(fake_runner, answers, staging, medi
     assert _volume_steps(fake_runner) == _private_mount_sequence(staging, name, media / name)
 
 
+@pytest.mark.usefixtures("block_devices", "staging")
+@pytest.mark.parametrize("udevadm", ["/usr/bin/udevadm", None], ids=["with-udev", "without-udev"])
+def test_every_fdisk_run_is_followed_by_a_wait_for_udev(fake_runner, answers, monkeypatch, udevadm):
+    monkeypatch.setattr(common.shutil, "which", lambda _tool: udevadm)
+    answers(*SINGLE_ANSWERS)
+    single_drive.setup()
+    waits = [["udevadm", "settle", "--timeout=30"]] * (udevadm is not None)
+    commands = fake_runner.commands()
+    after_fdisk = [index + 1 for index, cmd in enumerate(commands) if cmd[0] == "fdisk"]
+    assert len(after_fdisk) == 2
+    for index in after_fdisk:
+        assert [cmd for cmd in commands[index : index + 1] if cmd[0] == "udevadm"] == waits
+    assert "udevadm" not in fake_runner.required
+
+
 def test_a_held_name_stays_open(tmp_path):
     disk = tmp_path / "sdb"
     disk.touch()

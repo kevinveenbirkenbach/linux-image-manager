@@ -5,9 +5,10 @@ from pathlib import Path
 from lim.core import device as device_module
 from lim.core import fsutil, runner, ui
 from lim.core.errors import LimError
-from lim.image.acquire import loopimg
+from lim.image.acquire import cache, loopimg
 from lim.image.plan import DEFAULT_BOOT_SIZE, ImagePlan
 from lim.image.session import ImageSession
+from lim.storage.common import run_fdisk
 
 MKFS_FORCE_FLAG_BY_FILESYSTEM = {
     "ext4": "-F",
@@ -19,6 +20,7 @@ def download_image(plan: ImagePlan, *, again: bool) -> None:
     if plan.image_path.is_file() and not again:
         ui.info(f"Using the image on this machine: {plan.image_path}")
         return
+    cache.make_image_folder(plan)
     plan.image_path.unlink(missing_ok=True)
     ui.info(f"Downloading the image to {plan.image_path}...")
     quiet = [] if sys.stderr.isatty() else ["-nv"]
@@ -86,11 +88,7 @@ def _create_partitions(plan: ImagePlan, session: ImageSession) -> None:
     boot_size = plan.boot_size or DEFAULT_BOOT_SIZE
     ui.info("Creating the partitions; fdisk prints questions, and lim answers them...")
     device_module.start_writing(session.device, device_module.ERASED)
-    runner.run(
-        ["fdisk", session.device.path],
-        input_text=arch_partition_input(boot_size),
-        sudo=True,
-    )
+    run_fdisk(session.device.path, arch_partition_input(boot_size), [])
     runner.run(["mkfs.vfat", session.boot_partition_path], sudo=True)
 
 
