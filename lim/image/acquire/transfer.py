@@ -216,3 +216,4 @@ def transfer_image(plan: ImagePlan, session: ImageSession) -> None:
         error_msg=f"Writing {plan.image_path} to {session.device.path} failed.",
     )
     runner.sync_disks()
+    runner.wait_for_partitions()

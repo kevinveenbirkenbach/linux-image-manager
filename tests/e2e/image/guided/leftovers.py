@@ -1,6 +1,7 @@
 import contextlib
 import os
 import signal
+import tempfile
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -22,6 +23,10 @@ def _processes(root: str) -> Iterator[int]:
             with contextlib.suppress(OSError):
                 if str((entry / "root").readlink()) == root:
                     yield int(entry.name)
+
+
+def folders() -> list[str]:
+    return [str(path) for path in Path(tempfile.gettempdir()).glob("linux-image-manager-*")]
 
 
 @contextlib.contextmanager

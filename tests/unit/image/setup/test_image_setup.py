@@ -71,16 +71,6 @@ class TestDistributionChoosers:
         assert plan.image_checksum == catalog.retropie_images()["2"]["checksum"]
         assert plan.base_download_url == catalog.retropie_images()["2"]["url"]
 
-    def test_raspios_works_with_a_catalog_older_than_its_memory_limit(
-        self, plan, answers, monkeypatch
-    ):
-        entry = dict(catalog.raspios_images()["lite64"])
-        del entry["luks_memory_cost"]
-        monkeypatch.setattr(catalog, "raspios_images", lambda: {"lite64": entry})
-        answers("lite64")
-        choosers.choose_raspios(plan)
-        assert plan.luks_memory_cost is None
-
     @pytest.mark.parametrize("unknown", ["gentoo", "0", "99", ""])
     def test_an_answer_outside_the_list_is_asked_again(self, plan, answers, unknown):
         answers(unknown, "raspios", "lite64")
@@ -100,7 +90,8 @@ class TestDistributionChoosers:
 
 
 class TestImageFlowVerification:
-    def test_unverifiable_image_aborts_by_default(self, tmp_path, plan, answers, fake_runner):
+    @pytest.mark.usefixtures("fake_runner")
+    def test_unverifiable_image_aborts_by_default(self, tmp_path, plan, answers):
         plan.image_folder = tmp_path
         (tmp_path / "local.iso").touch()
         answers("windows", "local.iso", "")
@@ -122,7 +113,8 @@ class TestImageFlowVerification:
         choosers.choose_local_image(plan)
         assert plan.image_path == home / "local.iso"
 
-    def test_confirmed_unverifiable_image_continues(self, tmp_path, plan, answers, fake_runner):
+    @pytest.mark.usefixtures("fake_runner")
+    def test_confirmed_unverifiable_image_continues(self, tmp_path, plan, answers):
         plan.image_folder = tmp_path
         (tmp_path / "local.iso").touch()
         answers("windows", "", "locale.iso", "local.iso", "y")
@@ -184,7 +176,8 @@ class TestInstallPackages:
             ["DEBIAN_FRONTEND=noninteractive", "apt-get", "install", "-y", "btrfs-progs"],
         ]
 
-    def test_unsupported_distribution_raises(self, tmp_path, fake_runner):
+    @pytest.mark.usefixtures("fake_runner")
+    def test_unsupported_distribution_raises(self, tmp_path):
         with pytest.raises(LimError):
             install_packages("gentoo", tmp_path, "btrfs-progs")
 

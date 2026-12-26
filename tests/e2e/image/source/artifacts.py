@@ -36,8 +36,9 @@ BUSYBOX_LINKS = {
 SECTOR = 512
 BOOT_START, BOOT_SECTORS = 2048, 32768
 ROOT_START, ROOT_SECTORS = 34816, 65536
+DISK_ID = "6c696d02"
 PARTITION_SCRIPT = (
-    f"label: dos\nstart={BOOT_START}, size={BOOT_SECTORS}, type=c\n"
+    f"label: dos\nlabel-id: 0x{DISK_ID}\nstart={BOOT_START}, size={BOOT_SECTORS}, type=c\n"
     f"start={ROOT_START}, size={ROOT_SECTORS}, type=83\n"
 )
 ELF_MAGIC = b"\x7fELF"
@@ -117,7 +118,7 @@ def _vfat(path: Path, tree: Path, sectors: int) -> bytes:
         check=True,
     )
     subprocess.run(
-        ["mcopy", "-i", str(path), *map(str, sorted(tree.iterdir())), "::/"],
+        ["mcopy", "-s", "-i", str(path), *map(str, sorted(tree.iterdir())), "::/"],
         capture_output=True,
         check=True,
         env={**os.environ, "MTOOLS_SKIP_CHECK": "1"},
@@ -125,14 +126,9 @@ def _vfat(path: Path, tree: Path, sectors: int) -> bytes:
     return path.read_bytes()
 
 
-def disk_image_xz(path: Path, workdir: Path) -> Path:
-    root_tree = workdir / "root-tree"
-    shutil.copytree(ROOTFS, root_tree, ignore=shutil.ignore_patterns("boot"))
-    (root_tree / "boot").mkdir()
-    (root_tree / STOCK_HOST_KEY).parent.mkdir(parents=True)
-    (root_tree / STOCK_HOST_KEY).write_bytes(b"stock host key of the image\n")
+def disk_xz(path: Path, workdir: Path, boot_tree: Path, root_tree: Path) -> Path:
     partitions = (
-        (BOOT_START, _vfat(workdir / "boot.fs", ROOTFS / "boot", BOOT_SECTORS)),
+        (BOOT_START, _vfat(workdir / "boot.fs", boot_tree, BOOT_SECTORS)),
         (ROOT_START, _ext4(workdir / "root.fs", root_tree, ROOT_SECTORS)),
     )
     disk = workdir / "disk.img"
@@ -147,3 +143,12 @@ def disk_image_xz(path: Path, workdir: Path) -> Path:
         shutil.copyfileobj(source, target)
     disk.unlink()
     return path
+
+
+def disk_image_xz(path: Path, workdir: Path) -> Path:
+    root_tree = workdir / "root-tree"
+    shutil.copytree(ROOTFS, root_tree, ignore=shutil.ignore_patterns("boot"))
+    (root_tree / "boot").mkdir()
+    (root_tree / STOCK_HOST_KEY).parent.mkdir(parents=True)
+    (root_tree / STOCK_HOST_KEY).write_bytes(b"stock host key of the image\n")
+    return disk_xz(path, workdir, ROOTFS / "boot", root_tree)

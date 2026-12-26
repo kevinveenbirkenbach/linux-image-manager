@@ -100,6 +100,7 @@ class FakeRunner:
 
     def succeeds(self, cmd, *, sudo=False):
         cmd = [str(part) for part in cmd]
+        self.sudo_log.append((cmd, sudo))
         self.calls.append(("succeeds", cmd, None))
         joined = " ".join(cmd)
         for fragment, value in self.success_by_fragment.items():
@@ -109,6 +110,7 @@ class FakeRunner:
 
     def pipeline(self, *cmds, sudo_last=False, error_msg=None):
         cmds = [[str(part) for part in cmd] for cmd in cmds]
+        self.sudo_log.append((cmds[-1], sudo_last))
         self.calls.append(("pipeline", cmds, None))
         for cmd in cmds:
             if self._fails(cmd):

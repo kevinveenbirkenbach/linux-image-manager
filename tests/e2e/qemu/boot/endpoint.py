@@ -16,7 +16,6 @@ _FORGET_FAILED_LOOKUPS = b"AUTHENTICATE\r\nSIGNAL NEWNYM\r\nQUIT\r\n"
 
 
 def forget_failed_lookups(control_socket: Path) -> None:
-    # Exception: without NEWNYM, Tor repeats a failed onion lookup only after 15 minutes.
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as control:
         control.settimeout(CONTROL_TIMEOUT)
         control.connect(str(control_socket))

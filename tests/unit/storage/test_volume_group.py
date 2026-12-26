@@ -116,6 +116,18 @@ def test_a_group_that_starts_while_the_disk_is_closed_is_closed_too(fake_runner,
 
 
 @pytest.mark.usefixtures("opened")
+def test_a_volume_that_linux_still_looks_at_does_not_keep_the_disk_open(fake_runner, monkeypatch):
+    fake_runner.outputs["lv_dm_path,lv_layout,lv_device_open"] = "/dev/mapper/data-one linear open"
+
+    def linux_is_done():
+        fake_runner.outputs["lv_dm_path,lv_layout,lv_device_open"] = "/dev/mapper/data-one linear"
+
+    monkeypatch.setattr(runner, "wait_for_partitions", linux_is_done)
+    common.close_mapping("disk")
+    assert _closing(fake_runner) == [CLOSE_GROUP, CLOSE_DISK]
+
+
+@pytest.mark.usefixtures("opened")
 def test_a_logical_volume_that_is_not_active_is_not_in_use(fake_runner):
     fake_runner.outputs["lv_dm_path,lv_layout,lv_device_open"] = (
         "/dev/mapper/data-snapshot thin,sparse unknown"
@@ -166,6 +178,23 @@ def test_an_answer_of_lvm_that_lim_cannot_read_closes_nothing(fake_runner, repor
 
 
 @pytest.mark.usefixtures("opened")
+@pytest.mark.parametrize("tool", ["pvs", "lvs"])
+def test_a_failed_question_to_lvm_names_the_error_and_the_open_disk(fake_runner, monkeypatch, tool):
+    output = fake_runner.output
+
+    def fail(cmd, **options):
+        if cmd[0] == tool:
+            raise LimError(f"Command failed with code 5: {tool}")
+        return output(cmd, **options)
+
+    monkeypatch.setattr(runner, "output", fail)
+    said = f"^Command failed with code 5: {tool}\n{MAPPER} stays open, because LVM does not say"
+    with pytest.raises(LimError, match=said):
+        common.close_mapping("disk")
+    assert _closing(fake_runner) == []
+
+
+@pytest.mark.usefixtures("opened")
 def test_a_group_that_linux_does_not_close_says_that_the_disk_stays_open(fake_runner):
     fake_runner.failures.add("vgchange")
     with pytest.raises(LimError, match=f"^{MAPPER} stays open, because the volume group data on"):
@@ -173,12 +202,29 @@ def test_a_group_that_linux_does_not_close_says_that_the_disk_stays_open(fake_ru
     assert _closing(fake_runner) == [CLOSE_GROUP]
 
 
+@pytest.mark.usefixtures("opened")
+@pytest.mark.parametrize("tool", ["lsblk", "pvs", "lvs"])
+def test_a_question_that_fails_once_is_not_hidden(fake_runner, monkeypatch, tool):
+    output = fake_runner.output
+    failures = [LimError(f"Command failed with code 5: {tool}")]
+
+    def fail_once(cmd, **options):
+        if cmd[0] == tool and failures:
+            raise failures.pop()
+        return output(cmd, **options)
+
+    monkeypatch.setattr(runner, "output", fail_once)
+    with pytest.raises(LimError, match=f"^Command failed with code 5: {tool}"):
+        common.close_mapping("disk")
+    assert _closing(fake_runner) == []
+
+
 def test_a_disk_that_cryptsetup_does_not_close_is_named(fake_runner):
     fake_runner.success_by_fragment["cryptsetup status disk"] = True
     fake_runner.failures.add("luksClose")
     with pytest.raises(LimError, match=f"^{MAPPER} stays open, because something still uses it"):
         common.close_mapping("disk")
-    assert _closing(fake_runner) == [CLOSE_DISK]
+    assert _closing(fake_runner) == [CLOSE_DISK, CLOSE_DISK]
 
 
 @pytest.mark.usefixtures("staging", "empty")

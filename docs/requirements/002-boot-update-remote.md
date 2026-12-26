@@ -88,14 +88,14 @@ flowchart TD
 
 ### Connection
 
-- [ ] `lim --type boot-update --remote NAME --address HOST --remote-user
+- [x] `lim --type boot-update --remote NAME --address HOST --remote-user
   USER` reads `~/.config/lim/unlocks/NAME.json`; an unknown NAME exits
   non-zero listing the saved names, and a missing `--address` or
   `--remote-user` exits non-zero naming the flag.
-- [ ] The SSH argv carries `StrictHostKeyChecking=yes` and
+- [x] The SSH argv carries `StrictHostKeyChecking=yes` and
   `HostKeyAlias=system.<NAME>`, and starts with `torsocks` when HOST ends in
   `.onion`; a host key mismatch exits non-zero before any file is copied.
-- [ ] The guided build and every offline `lim --type boot-update` that
+- [x] The guided build and every offline `lim --type boot-update` that
   finds the disk's record pin the image's `/etc/ssh/ssh_host_*_key.pub` as
   `system.<NAME>`; `lim --type boot-update --unlock-target NAME` alone pins
   and changes no boot file; a remote run for a record without that pin
@@ -103,23 +103,23 @@ flowchart TD
 
 ### Update
 
-- [ ] Every flag of requirement 001 (`--check`, `--add-tor-unlock`,
+- [x] Every flag of requirement 001 (`--check`, `--add-tor-unlock`,
   `--authorized-key`, `--replace-authorized-keys`, `--rotate-onion`,
   `--rotate-host-keys`) has the same effect on the target as offline.
-- [ ] The backup is written on the target under
+- [x] The backup is written on the target under
   `/var/backups/lim/boot/<timestamp>/`, mode 0700, before the first write;
   only packages that the update still needs are installed earlier.
-- [ ] A connection that breaks before the update is complete, or Ctrl+C,
+- [x] A connection that breaks before the update is complete, or Ctrl+C,
   restores the backup on the target and gives the package manager's lock
   back. The error tells the operator to run the command again before the
   target reboots, because a complete update may have changed its address or
   keys.
-- [ ] Once the target has reported a complete update, lim saves the new
+- [x] Once the target has reported a complete update, lim saves the new
   address and keys before it obeys Ctrl+C, a closed terminal or a
   termination, and also when the connection breaks after that report. A
   connection that falls silent ends by itself, so lim never waits for a
   target that is gone.
-- [ ] The target seals that report (HMAC-SHA256) with a random key that lim
+- [x] The target seals that report (HMAC-SHA256) with a random key that lim
   sent with its upload and that is never printed. lim uses a report only
   when the seal fits its exact text. Any other output of the target, such as
   a message of another account in the middle of the report, changes nothing
@@ -127,22 +127,22 @@ flowchart TD
 
 ### Lock-out guard
 
-- [ ] After the rebuild, lim lists the new initramfs (`lsinitramfs` or
+- [x] After the rebuild, lim lists the new initramfs (`lsinitramfs` or
   `lsinitcpio`) and requires dropbear, `authorized_keys` and, with Tor
   unlock, `tor` and the onion key; any missing entry restores the backup and
   exits non-zero without the reboot prompt.
-- [ ] lim never runs `reboot` unless the operator answers `y` to the reboot
+- [x] lim never runs `reboot` unless the operator answers `y` to the reboot
   prompt.
 
 ### Tests
 
 - Unit
-  - [ ] The SSH argv construction, the record lookup and the initramfs
+  - [x] The SSH argv construction, the record lookup and the initramfs
     content check are covered under `tests/unit/image/` without network.
 - Integration
-  - [ ] A rootless test runs the remote steps against a local SSH server in a
+  - [x] A rootless test runs the remote steps against a local SSH server in a
     container with a fake initramfs listing, covering the restore path.
 - E2E
-  - [ ] A QEMU test in CI boots a lim-encrypted Debian guest, runs
+  - [x] A QEMU test in CI boots a lim-encrypted Debian guest, runs
     `lim --type boot-update --remote` over the Tor test network, reboots it and
     unlocks it over the same onion address.

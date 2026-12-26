@@ -1,6 +1,6 @@
 import pytest
 
-from tests.e2e.image import prerequisites, stage
+from tests.e2e.image import answers, prerequisites, stage
 from tests.e2e.image.guided import build, disk
 from tests.e2e.image.source import artifacts
 
@@ -20,7 +20,7 @@ def test_guided_arch_build_ends_with_a_disk_any_socket_can_boot(
     stage.publish_rootfs(world, tmp_path, artifacts.stand_ins())
     build.run_guided(
         build.Order(operator, target, world.lim_arguments([]), world.lim_env(), BUILD_TIMEOUT),
-        public_key,
+        answers.guided_arch(target, str(public_key)),
     )
     with disk.opened(target, tmp_path) as finished:
         disk.assert_found_by_uuid(finished)

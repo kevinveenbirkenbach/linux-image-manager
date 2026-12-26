@@ -104,11 +104,12 @@ class TestRemoteRun:
         assert remote_command(fake_ssh.captured[-1]) == ["rm", "-rf", "--", TEMP_DIR]
         assert " ".join(NEW_SYSTEM_KEY.split()[:2]) in pins_seen[-1]
 
+    @pytest.mark.parametrize("number", [signal.SIGINT, signal.SIGHUP, signal.SIGTERM])
     def test_a_stop_between_the_result_and_its_record_waits_for_the_record(
-        self, remote_home, fake_ssh, monkeypatch
+        self, remote_home, fake_ssh, monkeypatch, number
     ):
         fake_ssh.answer = result_data(FRESH_ONION)
-        signal_before(monkeypatch, register, "register", signal.SIGINT)
+        signal_before(monkeypatch, register, "register", number)
         ended = ended_by(lambda: remote.update_remote(make_options(rotate_onion=True), MODE))
         assert ended is KeyboardInterrupt
         assert read_record(remote_home)["target"] == FRESH_ONION
@@ -149,6 +150,14 @@ def test_reboot_runs_only_on_a_yes(fake_ssh, answers, answer, reboots):
     answers(answer)
     remote.update_remote(make_options(), MODE)
     assert (["sudo", "reboot"] in fake_ssh.commands()) is reboots
+
+
+@pytest.mark.usefixtures("remote_home")
+def test_a_script_without_an_answer_for_the_reboot_ends_well(fake_ssh, monkeypatch, capsys):
+    monkeypatch.setattr("sys.stdin", io.StringIO(""))
+    remote.update_remote(make_options(), MODE)
+    assert ["sudo", "reboot"] not in fake_ssh.commands()
+    assert "Not rebooting" in capsys.readouterr().out
 
 
 @pytest.mark.usefixtures("remote_home")

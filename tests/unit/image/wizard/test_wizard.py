@@ -80,7 +80,7 @@ class TestTransferDiskImage:
     def test_encrypted_non_arch_dispatches_to_disk_image(self, tmp_path, monkeypatch):
         calls = []
         monkeypatch.setattr(
-            transfer, "transfer_disk_image", lambda plan, session: calls.append(plan.distribution)
+            transfer, "transfer_disk_image", lambda plan, _session: calls.append(plan.distribution)
         )
         plan = ImagePlan(distribution="moode", encrypt_system=True)
         transfer.transfer_image(plan, _session(tmp_path))
@@ -88,15 +88,19 @@ class TestTransferDiskImage:
 
     def test_arch_uses_tarball_path_not_disk_image(self, tmp_path, monkeypatch):
         disk, arch = [], []
-        monkeypatch.setattr(transfer, "transfer_disk_image", lambda p, s: disk.append(p))
-        monkeypatch.setattr(transfer, "transfer_arch_image", lambda p, s: arch.append(p))
+        monkeypatch.setattr(
+            transfer, "transfer_disk_image", lambda plan, _session: disk.append(plan)
+        )
+        monkeypatch.setattr(
+            transfer, "transfer_arch_image", lambda plan, _session: arch.append(plan)
+        )
         plan = ImagePlan(distribution="arch", encrypt_system=True)
         transfer.transfer_image(plan, _session(tmp_path))
         assert len(arch) == 1
         assert disk == []
 
     def test_a_transfer_asks_and_wipes_nothing_by_itself(self, tmp_path, fake_runner, monkeypatch):
-        monkeypatch.setattr(transfer, "transfer_disk_image", lambda p, s: None)
+        monkeypatch.setattr(transfer, "transfer_disk_image", lambda _plan, _session: None)
         plan = ImagePlan(distribution="raspios", encrypt_system=True)
         transfer.transfer_image(plan, _session(tmp_path))
         assert not fake_runner.find("wipefs")

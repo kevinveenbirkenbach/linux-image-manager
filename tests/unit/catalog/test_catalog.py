@@ -17,6 +17,10 @@ RASPBERRY_PI_PICKS = [
     *[(choosers.choose_retropie, (version,)) for version in catalog.retropie_images()],
     (choosers.choose_manjaro, ("raspberrypi",)),
 ]
+PICKS_FOR_SMALL_BOARDS = [
+    *[pick for pick in RASPBERRY_PI_PICKS if pick[1][0] not in ("4", "raspberrypi")],
+    (choosers.choose_moode, ("y",)),
+]
 
 
 @pytest.fixture
@@ -200,13 +204,11 @@ class TestCatalogAndChooser:
         verify.confirm_unverified(plan)
         assert plan.verification_waived is False
 
-    @pytest.mark.parametrize("variant", list(catalog.raspios_images()))
-    def test_a_raspios_disk_unlocks_with_a_quarter_of_the_smallest_boards_memory(
-        self, answers, variant
-    ):
-        answers(variant)
-        plan = ImagePlan(distribution="raspios")
-        choosers.choose_raspios(plan)
+    @pytest.mark.parametrize(("chooser", "picks"), PICKS_FOR_SMALL_BOARDS)
+    def test_a_disk_opens_with_a_quarter_of_512_mb(self, answers, chooser, picks):
+        answers(*picks)
+        plan = ImagePlan()
+        chooser(plan)
         assert int(plan.luks_memory_cost) <= SMALLEST_BOARD_KIB // 4
 
     def test_raspios_download_with_another_digest_is_refused(self, answers, tmp_path):

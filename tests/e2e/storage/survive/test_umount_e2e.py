@@ -26,16 +26,18 @@ def group(without_a_file_system, tmp_path):
         pytest.skip(f"needs {', '.join(missing)}")
     name = f"lim-e2e-{without_a_file_system.device.name}"
     opened = blockdev.mapper_path(OPENED)
-    for argv in (
-        ["pvcreate", opened],
-        ["vgcreate", name, opened],
-        ["lvcreate", "--name", "data", "--size", "16M", "--yes", name],
-        ["mkfs.btrfs", "--mixed", f"/dev/{name}/data"],
-    ):
-        blockdev.run(argv, stdin_text=None)
-    yield name
-    blockdev.attempt(["umount", str(tmp_path / "data")])
-    blockdev.attempt(["vgchange", "--activate", "n", name])
+    try:
+        for argv in (
+            ["pvcreate", opened],
+            ["vgcreate", name, opened],
+            ["lvcreate", "--name", "data", "--size", "16M", "--yes", name],
+            ["mkfs.btrfs", "--mixed", f"/dev/{name}/data"],
+        ):
+            blockdev.run(argv, stdin_text=None)
+        yield name
+    finally:
+        blockdev.attempt(["umount", str(tmp_path / "data")])
+        blockdev.attempt(["vgchange", "--activate", "n", name])
 
 
 def test_umount_closes_a_disk_without_a_file_system(lim, without_a_file_system):
@@ -72,7 +74,7 @@ def test_umount_leaves_a_logical_volume_that_is_in_use(lim, without_a_file_syste
 @pytest.mark.usefixtures("group")
 def test_a_refused_mount_locks_the_disk_again(lim, without_a_file_system):
     lim("umount", [select(without_a_file_system)])
-    with pytest.raises(AssertionError, match="lim found no file system on"):
+    with pytest.raises(AssertionError, match="lim found no file system on") as refused:
         lim("mount", [select(without_a_file_system), passphrase_after(OPEN)])
     blockdev.run(["udevadm", "settle"], stdin_text=None)
-    assert blockdev.mappings(without_a_file_system) == []
+    assert blockdev.mappings(without_a_file_system) == [], refused.value

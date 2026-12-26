@@ -142,7 +142,7 @@ def test_a_stopped_set_up_says_what_is_left_and_can_run_again(used_drives, say, 
 
     def check(step: str) -> None:
         said = capsys.readouterr().out
-        made = any("mkfs.btrfs" in earlier for earlier in stopper.seen[: stopper.stop_at])
+        made = any("mkfs.btrfs" in earlier for earlier in stopper.seen[: stopper.stop_at + 1])
         kept = 'mount it with "lim --type mount"' in said
         assert kept == made or stopper.fails, step
         stopper.stop_at = -1

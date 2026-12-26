@@ -4,8 +4,6 @@ mkdir -p "$onion_dir" || exit 1
 chmod 0700 "$onion_dir" || exit 1
 work=$(mktemp -d) || exit 1
 
-# Exception: a closed terminal and Ctrl+C reach tor too, but tor reads the one as "reload" and
-# misses the other while it starts. Left running, it would keep the image from being closed.
 cleanup() {
     if [ -n "$!" ]; then
         kill "$!" 2>/dev/null

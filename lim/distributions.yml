@@ -55,15 +55,19 @@ retropie_images:
   "1":
     variant: rpi1_zero
     architecture: armv6
+    luks_memory_cost: "64000"
   "2":
     variant: rpi2_3_zero2w
     architecture: armv7
+    luks_memory_cost: "128000"
   "3":
     variant: rpi2_3_zero2w
     architecture: armv7
+    luks_memory_cost: "128000"
   "4":
     variant: rpi4_400
     architecture: armv7
+    luks_memory_cost: "256000"
 
 # image must end .img.xz for decompress_command.
 raspios_images:

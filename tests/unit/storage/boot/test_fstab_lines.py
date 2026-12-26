@@ -166,8 +166,9 @@ def test_mount_names_a_line_by_label_and_does_not_use_it(
 @pytest.mark.usefixtures("one_disk")
 def test_a_line_by_label_stops_the_registration_and_stays(answers, line_by_label):
     answers("sdb")
-    with pytest.raises(LimError, match="by the label this disk has"):
+    with pytest.raises(LimError, match="by the label this disk has") as refused:
         single_drive.mount_on_boot()
+    assert line_by_label in str(refused.value)
     assert luks.FSTAB_PATH.read_text() == f"{line_by_label}\n"
     assert not luks.CRYPTTAB_PATH.exists()
     assert list(luks.LUKS_KEY_DIRECTORY.iterdir()) == []

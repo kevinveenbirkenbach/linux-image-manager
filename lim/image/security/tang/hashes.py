@@ -100,9 +100,6 @@ def _hash_entry(path: Path) -> str:
 
 
 def hash_boot_dir(boot_dir: Path) -> dict[str, str]:
-    # Exception: an entry that lim cannot read or print or that is over the limits stays in the
-    # result and never stops the run, else one such entry would keep the boot check from
-    # reporting a changed kernel. So does a folder in which a damaged vfat lists a name twice.
     found, total = {}, 0
     for path in sorted(_entries(boot_dir)):
         name = escaped(path.relative_to(boot_dir).as_posix())

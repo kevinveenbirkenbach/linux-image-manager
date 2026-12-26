@@ -42,7 +42,8 @@ def _required(mode: BootUpdateMode) -> tuple[str, str, str]:
         raise LimError(f"--address {mode.address!r} is no host name or IP address.")
     if not USER.fullmatch(mode.remote_user):
         raise LimError(f"--remote-user {mode.remote_user!r} is no user name.")
-    return unlock.record_name(mode.remote), mode.address, mode.remote_user
+    address = unlock.without_end_dot(mode.address)
+    return unlock.record_name(mode.remote), address, mode.remote_user
 
 
 def select_record(home: Path, name: str) -> dict:

@@ -45,11 +45,12 @@ class TestConfigBlock:
         assert "HostName a" not in twice
 
     def test_block_checks_strictly_against_the_lim_known_hosts(self, tmp_path):
-        block = hostkeys.config_block("boot.pi", "x.onion", "/k/id", tmp_path / "kh")
+        known_hosts = tmp_path / "kh"
+        block = hostkeys.config_block("boot.pi", "x.onion", "/k/id", known_hosts)
         assert "HostKeyAlias boot.pi" in block
-        assert f"UserKnownHostsFile {tmp_path / 'kh'}" in block
+        assert f'UserKnownHostsFile "{known_hosts}"' in block
         assert "StrictHostKeyChecking yes" in block
-        assert "IdentityFile /k/id" in block
+        assert 'IdentityFile "/k/id"' in block
 
 
 class TestPin:

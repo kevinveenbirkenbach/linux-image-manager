@@ -122,7 +122,7 @@ port it is in or whether Linux calls it `sda` or `sdb` today.
 - **A cancelled run is undone**, by `single`, `raid1`, `mount`, `single-boot`,
   `raid1-boot`, `backup` and `restore`. `lim` says "Everything this run changed
   is undone" or names what is left and the command for it. When you stop
-  `single` or `raid1` after the file system was made, the new volume is kept:
+  `single` or `raid1` once the file system is being made, the volume is kept:
   `lim --type mount` opens it. When `lim` cannot give the new volume to you, it
   is undone; when only the mount after that fails, it is kept. Only a power cut,
   `kill -9` or `Ctrl + \` gets past that. What `single`, `raid1` or `restore`
@@ -228,6 +228,7 @@ tests/bot/            # tests of the scripts below .github/scripts
 ## Configuration & Customization 🔧
 
 Customize your environment in the `lim/configuration/` folder:
+
 - **General Packages:** Contains common packages for all setup scripts.
 - **Server LUKS Packages:** Contains packages needed for setting up LUKS encryption on servers.
 - **initcpio Hooks:** The mkinitcpio install/runtime hooks and torrc baked into images for the Tor onion unlock.

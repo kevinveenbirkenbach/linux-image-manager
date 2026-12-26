@@ -80,7 +80,7 @@ def test_a_stopped_onion_key_generation_leaves_no_tor_and_no_work_folder(tmp_pat
             assert process.poll() is None
             time.sleep(0.01)
         os.killpg(process.pid, number)
-    assert process.returncode == 1
+        assert process.wait(10) == 1
     assert list(work.iterdir()) == []
     with pytest.raises(ProcessLookupError):
         os.kill(int(pid_file.read_text()), 0)

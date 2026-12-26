@@ -25,7 +25,6 @@ def may_be_mounted(path: Path) -> bool:
 
 
 def written_at(path: Path) -> int | None:
-    # Exception: no st_ino, vfat numbers a file anew whenever its inode leaves the cache.
     try:
         return path.stat().st_mtime_ns
     except FileNotFoundError:

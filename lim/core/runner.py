@@ -1,5 +1,6 @@
 import os
 import shlex
+import shutil
 import subprocess
 from typing import IO
 
@@ -9,6 +10,7 @@ from lim.core.errors import LimError
 COMMAND_NOT_FOUND = 127
 SSH_FAILED = 255
 CHUNK_BYTES = 4096
+UDEV_SECONDS = 30
 
 
 def opened(descriptor: int) -> str:
@@ -41,7 +43,6 @@ def run(
     cmd = _with_sudo(cmd, sudo=sudo)
     ui.command(shlex.join(cmd))
     try:
-        # Exception: an interrupted subprocess.run kills the command but not its children.
         with system.finish_first():
             result = subprocess.run(cmd, input=input_text, text=True, check=False)
     except FileNotFoundError:
@@ -164,3 +165,8 @@ def pipeline(
 
 def sync_disks() -> None:
     run(["sync"])
+
+
+def wait_for_partitions() -> None:
+    if shutil.which("udevadm"):
+        run(["udevadm", "settle", f"--timeout={UDEV_SECONDS}"], sudo=True, check=False)

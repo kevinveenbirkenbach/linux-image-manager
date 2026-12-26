@@ -66,8 +66,7 @@ def setup() -> None:
         for mapper_path in mapper_paths:
             runner.run(["cryptsetup", "status", mapper_path], sudo=True)
 
-        runner.run(["mkfs.btrfs", "-m", "raid1", "-d", "raid1", *mapper_paths], sudo=True)
-        encrypt.keep_new_volume([target.mapper_name for target in targets], undo)
+        encrypt.make_volume(["-m", "raid1", "-d", "raid1"], mapper_paths, undo)
         mount_path = filesystem.to_mount(mapper_paths[0]).mount_path()
         encrypt.mount_new_volume(mapper_paths[0], mount_path, undo)
 

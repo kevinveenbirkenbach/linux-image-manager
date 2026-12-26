@@ -1,6 +1,7 @@
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass
+from itertools import pairwise
 from pathlib import Path
 
 from lim.core import fsutil, runner, system, ui
@@ -14,7 +15,7 @@ from lim.image.initramfs.update.options import (
 )
 from lim.image.security import package_hooks
 from lim.image.security.tamper import transaction
-from lim.image.security.tang import boot_files
+from lim.image.security.tang import binding, boot_files
 
 ROOT = Path("/")
 BACKUP_PARENT = Path("/var/backups/lim/boot")
@@ -174,9 +175,19 @@ def _update(
         raise
 
 
+def _encrypted_root(root: Path) -> str | None:
+    source = runner.output(["findmnt", "-nvo", "SOURCE", str(root)], check=False)
+    tree = runner.output(["lsblk", "-nrpso", "NAME,TYPE", source], check=False) if source else ""
+    layers = [line.split() for line in tree.splitlines()]
+    below = [device for (_, kind), (device, _) in pairwise(layers) if kind == "crypt"]
+    return below[0] if below else None
+
+
 def check_running_system(options: BootUpdateOptions, root: Path) -> bool:
     _require_mounted_boot(root)
-    return files.report(detect_backend(root), root, boot_dir(root), options)
+    current = files.report(detect_backend(root), root, boot_dir(root), options)
+    device = _encrypted_root(root)
+    return not (device and binding.report_duplicates(device)) and current
 
 
 def update_running_system(

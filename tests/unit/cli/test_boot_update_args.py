@@ -70,3 +70,12 @@ def test_accept_boot_file_is_refused_by_every_other_type(monkeypatch, name):
     with pytest.raises(SystemExit) as excinfo:
         cli.main(["--type", name, *argv])
     assert (len(accepted), excinfo.value.code, seen) == (1, 2, [])
+
+
+@pytest.mark.parametrize("name", ["", "pi"])
+def test_no_other_command_takes_an_unlock_target(monkeypatch, capsys, name):
+    seen = _recording(monkeypatch, "lock")
+    with pytest.raises(SystemExit):
+        cli.main(["--type", "lock", "--auto-confirm", "--unlock-target", name])
+    assert seen == []
+    assert "need --type boot-update" in capsys.readouterr().err

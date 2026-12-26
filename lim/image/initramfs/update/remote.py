@@ -192,12 +192,19 @@ def _session(
         _remove_dir(connection, directory)
 
 
+def _wants_a_reboot(address: str) -> bool:
+    try:
+        return ui.confirm(f"Reboot {address} now?")
+    except EOFError:
+        return False
+
+
 def offer_reboot(connection: Connection, record: dict) -> None:
     ui.info(
         f"Unlock the next boot with: lim --type remote-unlock (record {connection.name}, "
         f"{record.get('target')})"
     )
-    if not ui.confirm(f"Reboot {connection.address} now?"):
+    if not _wants_a_reboot(connection.address):
         ui.info("Not rebooting; the new initramfs takes effect at the next boot.")
         return
     code, _ = runner.stream(ssh_argv(connection, ["sudo", "reboot"], tty=True), with_errors=False)

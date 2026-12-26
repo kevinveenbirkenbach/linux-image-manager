@@ -129,6 +129,7 @@ def retropie_images() -> dict[str, dict[str, str]]:
         version: {
             **release_image("retropie", entry["variant"]),
             "architecture": entry["architecture"],
+            "luks_memory_cost": entry.get("luks_memory_cost"),
         }
         for version, entry in _table("retropie_images").items()
     }

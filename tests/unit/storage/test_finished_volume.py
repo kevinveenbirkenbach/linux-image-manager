@@ -40,8 +40,8 @@ def set_up(answers, request):
     return command
 
 
-@pytest.mark.parametrize("step", ["mount /dev", "chown", "chmod"])
-def test_a_stop_after_the_file_system_is_made_keeps_the_volume(
+@pytest.mark.parametrize("step", ["mkfs.btrfs", "mount /dev", "chown", "chmod"])
+def test_a_stop_once_the_file_system_is_being_made_keeps_the_volume(
     fake_runner, set_up, capsys, stop_during, step
 ):
     stop_during(step)
@@ -52,12 +52,21 @@ def test_a_stop_after_the_file_system_is_made_keeps_the_volume(
     assert 'mount it with "lim --type mount"' in capsys.readouterr().out
 
 
-def test_a_stop_while_the_file_system_is_made_is_undone(fake_runner, set_up, capsys, stop_during):
-    stop_during("mkfs.btrfs")
+def test_a_stop_before_the_file_system_is_made_is_undone(fake_runner, set_up, capsys, stop_during):
+    stop_during("luksOpen")
     with pytest.raises(KeyboardInterrupt):
         set_up()
-    assert fake_runner.find("chmod") == []
+    assert fake_runner.find("mkfs.btrfs") == fake_runner.find("chmod") == []
     assert "Everything this run changed is undone." in capsys.readouterr().out
+
+
+def test_a_new_disk_the_desktop_opened_first_is_used_under_its_name(fake_runner, answers):
+    fake_runner.outputs["-nrpo NAME,TYPE /dev/sdb1"] = "/dev/sdb1 part\n/dev/mapper/desktop crypt"
+    answers(*SINGLE_ANSWERS)
+    single_drive.setup()
+    assert fake_runner.find("mkfs.btrfs", "/dev/mapper/desktop") != []
+    mounted = [part for cmd in fake_runner.find("mount") for part in cmd if "/mapper/" in part]
+    assert set(mounted) == {"/dev/mapper/desktop"}
 
 
 def test_a_failure_counts_more_than_a_stop_that_waited():

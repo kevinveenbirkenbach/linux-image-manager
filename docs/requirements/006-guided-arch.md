@@ -124,7 +124,7 @@ flowchart TD
   and for the disk passphrase.
 - [ ] The build prints `Saved unlock target` and `Pinned the initramfs host
   key`; the unlock record in the user's home names the LUKS UUID of the disk.
-- [ ] `pacman-key --init` and `pacman-key --populate archlinuxarm` run once per
+- [x] `pacman-key --init` and `pacman-key --populate archlinuxarm` run once per
   build, before the first `pacman -S`, in `guided` and in `image`.
 - [ ] pacman's signature check stays on: lim changes neither `SigLevel` in
   `etc/pacman.conf` nor passes a flag that skips the check.
@@ -146,26 +146,26 @@ flowchart TD
   `dropbear` and `encryptssh`, and the user's public key as the authorized key.
 - [ ] The initramfs holds the Ethernet driver of the Raspberry Pi 4, or the
   kernel has it built in, whatever machine built the image.
-- [ ] A HOOKS array other than the one lim knew, for example the systemd hooks,
+- [x] A HOOKS array other than the one lim knew, for example the systemd hooks,
   does not stop the build.
 
 ### Tests
 
 - Unit
-  - [ ] The key helper runs both key steps in order for Arch and Manjaro and
+  - [x] The key helper runs both key steps in order for Arch and Manjaro and
     does nothing for a distribution with apt.
-  - [ ] For an install and for the system update, pacman gets the option of
+  - [x] For an install and for the system update, pacman gets the option of
     decision 3 when it runs emulated, on a kernel without Landlock and in
     version 7.0; it gets none on an aarch64 machine with Landlock, nor when it
     does not know the option.
-  - [ ] The clean-up waits for the end of the agent before the first unmount. It
+  - [x] The clean-up waits for the end of the agent before the first unmount. It
     goes on when the agent does not end and when `gpgconf` hangs. A Ctrl-C stops
     neither lim nor `gpgconf`, and lim starts no program of an image in which
     nothing runs.
-  - [ ] The HOOKS array is replaced for the busybox default, the systemd
+  - [x] The HOOKS array is replaced for the busybox default, the systemd
     default, a drop-in and an array with a parenthesis in a comment. An image
     without an array is refused, and so is an array that only bash can read.
-  - [ ] The transfer of the Arch image leaves the new UUID on the `/boot` line.
+  - [x] The transfer of the Arch image leaves the new UUID on the `/boot` line.
 - Integration
   - [ ] n/a: the flow needs a block device, a mount and a chroot, so it is
     covered one level up with root.

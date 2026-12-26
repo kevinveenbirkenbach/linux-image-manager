@@ -92,23 +92,26 @@ class TestRemoteOptions:
 
 
 @pytest.mark.parametrize(
-    "rotations",
-    [("onion",), ("host_keys",), ("host_keys", "system_host_keys")],
+    "wanted",
+    [
+        ("add_tor_unlock",),
+        ("rotate_onion",),
+        ("rotate_host_keys",),
+        ("rotate_host_keys", "rotate_system_host_keys"),
+    ],
 )
-def test_a_rotation_flag_asks_the_target_for_that_rotation_alone(
-    home, fake_ssh, answers, monkeypatch, rotations
-):
+def test_a_flag_asks_the_target_for_that_change_alone(home, fake_ssh, answers, monkeypatch, wanted):
     pinned_record(home)
     answers("n")
     remote = ["--remote", "pi", "--address", "pi.lan", "--remote-user", "op"]
-    flags = [f"--rotate-{rotation.replace('_', '-')}" for rotation in rotations]
+    flags = [f"--{option.replace('_', '-')}" for option in wanted]
     cli.main(["--type", "boot-update", "--auto-confirm", *remote, *flags])
     (target,) = [argv for argv in fake_ssh.commands() if f"{TEMP_DIR}/main.py" in argv]
     asked = []
     monkeypatch.setattr(cli.system, "ensure_root", lambda: None)
     monkeypatch.setattr(running, "run_running_system", lambda options, _mode: asked.append(options))
     cli.main(target[target.index(f"{TEMP_DIR}/main.py") + 1 :])
-    assert asked == [make_options(**{f"rotate_{rotation}": True for rotation in rotations})]
+    assert asked == [make_options(**dict.fromkeys(wanted, True))]
 
 
 def test_a_tang_binding_is_refused_with_remote():
@@ -118,8 +121,25 @@ def test_a_tang_binding_is_refused_with_remote():
         entry.boot_update(make_options(), mode, tang)
 
 
-def test_remote_flags_need_the_boot_update_type(monkeypatch):
+@pytest.mark.parametrize(
+    "given",
+    [("--remote", "pi"), ("--address", ""), ("--remote-user", ""), ("--running-system",)],
+)
+def test_remote_flags_need_the_boot_update_type(monkeypatch, given):
     monkeypatch.setitem(cli.COMMANDS, "lock", cli.Command(lambda: None, "d", needs_root=False))
     with pytest.raises(SystemExit) as excinfo:
-        cli.main(["--type", "lock", "--auto-confirm", "--remote", "pi"])
+        cli.main(["--type", "lock", "--auto-confirm", *given])
     assert excinfo.value.code == 2
+
+
+@pytest.mark.usefixtures("no_root")
+@pytest.mark.parametrize("name", ["boot-update", "image"])
+def test_an_empty_record_name_is_refused_before_any_question(answers, capsys, name):
+    answers()
+    with pytest.raises(SystemExit) as excinfo:
+        cli.main(["--type", name, "--remote", ""])
+    shown = capsys.readouterr()
+    assert (excinfo.value.code, shown.out) == (2, "")
+    assert shown.err.splitlines()[1:] == [
+        "lim: error: argument --remote: the name is empty; name a saved unlock record."
+    ]

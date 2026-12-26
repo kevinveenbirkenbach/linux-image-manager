@@ -17,7 +17,7 @@ from lim.image.initramfs.update.options import CHECK_FAILED
 @pytest.fixture(autouse=True)
 def no_input(monkeypatch):
     monkeypatch.setattr(
-        "builtins.input", lambda *args: (_ for _ in ()).throw(AssertionError("unexpected prompt"))
+        "builtins.input", lambda *_given: (_ for _ in ()).throw(AssertionError("unexpected prompt"))
     )
 
 

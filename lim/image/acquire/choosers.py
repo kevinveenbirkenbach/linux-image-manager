@@ -71,6 +71,7 @@ def choose_moode(plan: ImagePlan) -> None:
     if not ui.confirm("Is yours a Raspberry Pi 3, 4, 400, 5 or Zero 2 W?"):
         raise LimError("moOde needs a 64-bit Raspberry Pi: 3, 4, 400, 5 or Zero 2 W.")
     plan.architecture = "aarch64"
+    plan.luks_memory_cost = "128000"
     plan.boot_size = "+200M"
     entry = catalog.release_image("moode", "lite")
     plan.image_checksum = entry["checksum"]
@@ -84,6 +85,7 @@ def choose_retropie(plan: ImagePlan) -> None:
     entry = catalog.retropie_images()[version]
     plan.raspberry_pi_version = version
     plan.architecture = entry["architecture"]
+    plan.luks_memory_cost = entry["luks_memory_cost"]
     plan.base_download_url = entry["url"]
     plan.image_checksum = entry["checksum"]
     plan.image_name = entry["image"]

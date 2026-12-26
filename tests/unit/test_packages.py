@@ -29,7 +29,8 @@ def test_multiple_collections_are_concatenated(package_dir):
     assert packages.get_packages("a", "server/luks") == ["one", "two", "three"]
 
 
-def test_missing_collection_raises(package_dir):
+@pytest.mark.usefixtures("package_dir")
+def test_missing_collection_raises():
     with pytest.raises(LimError):
         packages.get_packages("does-not-exist")
 

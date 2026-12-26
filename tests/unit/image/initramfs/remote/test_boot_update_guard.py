@@ -71,7 +71,8 @@ class TestImages:
         fake_runner.outputs["lsinitramfs"] = FULL_LISTING
         guard.require_unlock_entries(backend, root, root / "boot/firmware", tor=True)
 
-    def test_no_image_is_a_failure(self, tmp_path, fake_runner):
+    @pytest.mark.usefixtures("fake_runner")
+    def test_no_image_is_a_failure(self, tmp_path):
         (tmp_path / "boot").mkdir()
         with pytest.raises(LimError, match="No rebuilt initramfs"):
             guard.require_unlock_entries(
@@ -166,7 +167,7 @@ def test_a_restored_private_key_is_never_readable_for_others(tmp_path, monkeypat
 
 class TestLockOutRestore:
     @pytest.fixture
-    def rebuilt(self, tmp_path, fake_runner, monkeypatch):
+    def rebuilt(self, tmp_path, monkeypatch):
         _backend, root = running_root(tmp_path)
         rebuilds_images(monkeypatch)
         return root

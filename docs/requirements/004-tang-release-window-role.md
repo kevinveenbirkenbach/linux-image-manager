@@ -252,7 +252,7 @@ flowchart TD
   of the whole Tang host exposes the keys. A deploy whose TPM setting differs
   from the one the existing keys were made with stops right after the kill
   switch and makes no key.
-- [ ] The deploy refuses an inventory that lists one host as more than one of
+- [x] The deploy refuses an inventory that lists one host as more than one of
   Tang host, server and probe, and names that host.
 - [ ] The firewall rules the role renders contain for each server one rule
   set that lets that server's WireGuard peer reach only its own Tang port,
@@ -289,7 +289,7 @@ flowchart TD
   onions, and any other try counts as a refused recovery request; nothing but
   the tunnel reaches the watcher port. Real connections against the rendered
   rules check this.
-- [ ] The ports of the watcher keep listening while it is stopped and while the
+- [x] The ports of the watcher keep listening while it is stopped and while the
   firewall loads new rules, and a watcher that ends at every start raises an
   alarm; a booted system checks all three.
 - [ ] The deploy registers exactly one public key of the right form per
@@ -394,7 +394,7 @@ flowchart TD
     of an open window on a tamper report or lost flag, and a failed-update
     report that neither closes the window nor sets the lost flag, are
     covered without network.
-  - [ ] The deploy's credential step on a Tang host marked with a TPM2
+  - [x] The deploy's credential step on a Tang host marked with a TPM2
     creates the credentials with `--with-key=host+tpm2` when the TPM is
     visible and fails naming the host when it is not, after the kill switch
     of a lost server has run; a host marked without a TPM gets

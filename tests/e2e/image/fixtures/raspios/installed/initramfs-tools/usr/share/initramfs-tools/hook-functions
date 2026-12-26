@@ -1,0 +1,14 @@
+copy_exec() {
+  [ -f "$1" ] || return 1
+  place=${2:-$1}
+  case "$place" in
+    */) place=$place${1##*/} ;;
+    *) [ ! -d "$DESTDIR$place" ] || place=$place/${1##*/} ;;
+  esac
+  case "$place" in
+    /bin/* | /lib/* | /sbin/*) place=/usr$place ;;
+  esac
+  [ ! -e "$DESTDIR$place" ] || return 0
+  mkdir -p "$DESTDIR${place%/*}"
+  cp -p "$(readlink -f "$1")" "$DESTDIR$place"
+}

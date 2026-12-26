@@ -1,8 +1,13 @@
+import errno
+import os
+from pathlib import Path
+
 import pytest
 
 from lim.core import luks
 from lim.core.errors import LimError
 from lim.storage import single_drive
+from lim.storage.filesystem import Filesystem
 from tests.unit.storage.conftest import FIRST_UUID, SECOND_UUID, SINGLE_UUID, btrfs_says
 from tests.unit.storage.test_names import FIRST, ONE_LEFT
 from tests.unit.storage.test_setup import RAID1_REPORT
@@ -63,6 +68,42 @@ def test_a_key_file_cryptsetup_cannot_test_mounts_and_proves_nothing(fake_runner
     luks.FSTAB_PATH.write_text("/dev/mapper/data /data ext4 ro 0 2\n")
     single_drive.mount()
     assert _mounted_with(fake_runner) == f"ro,{REFUSED}"
+
+
+@pytest.mark.usefixtures("one_disk", "registered")
+def test_a_key_file_on_a_share_that_does_not_answer_proves_nothing(
+    fake_runner, opened, key, monkeypatch
+):
+    opened.add("/dev/sdb1")
+    is_file = Path.is_file
+
+    def look_up(path):
+        if path == key:
+            raise OSError(errno.EHOSTDOWN, os.strerror(errno.EHOSTDOWN))
+        return is_file(path)
+
+    monkeypatch.setattr(Path, "is_file", look_up)
+    luks.FSTAB_PATH.write_text("/dev/mapper/data /data ext4 ro 0 2\n")
+    single_drive.mount()
+    assert _mounted_with(fake_runner) == f"ro,{REFUSED}"
+
+
+@pytest.mark.usefixtures("one_disk", "registered")
+def test_options_of_a_line_removed_meanwhile_are_not_used_as_they_are(
+    fake_runner, opened, monkeypatch
+):
+    assert opened == set()
+    luks.FSTAB_PATH.write_text("/dev/mapper/data /data ext4 suid 0 2\n")
+    mount_options = Filesystem.mount_options
+
+    def read_before_the_line_goes(volume):
+        options = mount_options(volume)
+        luks.FSTAB_PATH.write_text("")
+        return options
+
+    monkeypatch.setattr(Filesystem, "mount_options", read_before_the_line_goes)
+    single_drive.mount()
+    assert _mounted_with(fake_runner) == f"suid,{REFUSED}"
 
 
 @pytest.fixture

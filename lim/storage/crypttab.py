@@ -81,7 +81,7 @@ def opened_by_its_key(row: list[str] | None, luks_path: str) -> bool:
     key = Path("".join((row or [])[2:3]))
     try:
         return key.is_absolute() and key.is_file() and luks.opens_with(luks_path, key)
-    except LimError:
+    except (LimError, OSError):
         return False
 
 

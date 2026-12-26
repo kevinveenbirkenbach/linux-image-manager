@@ -64,7 +64,6 @@ def _pairs(
 
 def _copy_file(source: str | Path, target: str | Path) -> None:
     if not Path(source).is_symlink():
-        # Exception: copy2 creates a private key readable for everyone and sets its mode afterwards.
         Path(target).touch(mode=0o600)
     shutil.copy2(source, target, follow_symlinks=False)
 
@@ -120,6 +119,7 @@ def _prune(live: Path, saved: Path, skip: set[str]) -> None:
 
 def restore_resolver(backup_dir: Path, session: ImageSession) -> None:
     live = session.root_mount_path / RESOLVER_PATH
+    fsutil.refuse_symlinks(session.root_mount_path, live.parent)
     if live.exists() or live.is_symlink():
         live.unlink()
     _copy(backup_dir / "root" / RESOLVER_PATH, live, set())
