@@ -74,7 +74,7 @@ def test_umount_leaves_a_logical_volume_that_is_in_use(lim, without_a_file_syste
 @pytest.mark.usefixtures("group")
 def test_a_refused_mount_locks_the_disk_again(lim, without_a_file_system):
     lim("umount", [select(without_a_file_system)])
-    with pytest.raises(AssertionError, match="lim found no file system on"):
+    with pytest.raises(AssertionError, match="lim found no file system on") as refused:
         lim("mount", [select(without_a_file_system), passphrase_after(OPEN)])
     blockdev.run(["udevadm", "settle"], stdin_text=None)
-    assert blockdev.mappings(without_a_file_system) == []
+    assert blockdev.mappings(without_a_file_system) == [], refused.value

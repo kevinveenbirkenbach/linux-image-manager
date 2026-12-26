@@ -11,6 +11,7 @@ Fixed:
 
 - Disks: a stop while the file system is made keeps the new volume
 - Disks: a failure in a volume group names the disk that is still open
+- Disks: lim locks a disk whose volume group Linux has only just started
 - Disks: *mount* goes on when a key file lies on a disk with read errors
 - Disks: *single* works on when the desktop opened the new disk first
 - Images: lim waits for the partitions of an image it has just written
