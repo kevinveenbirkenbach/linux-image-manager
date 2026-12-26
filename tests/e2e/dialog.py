@@ -5,11 +5,12 @@ import subprocess
 import sys
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 MAIN_PATH = REPO_ROOT / "main.py"
+LAST_QUESTION = "That was the last question"
 POLL_SECONDS = 0.05
 READ_CHUNK = 4096
 
@@ -17,7 +18,7 @@ READ_CHUNK = 4096
 @dataclass(frozen=True)
 class Step:
     marker: str
-    reply: str
+    reply: str = field(repr=False)
 
 
 @dataclass(frozen=True)
@@ -65,6 +66,22 @@ def _await_marker(
     raise AssertionError(f"lim never printed {step.marker!r}:\n{transcript.finish(1)}")
 
 
+def _answer(process: subprocess.Popen, transcript: _Transcript, step: Step) -> None:
+    try:
+        process.stdin.write(f"{step.reply}\n".encode())
+        process.stdin.flush()
+    except BrokenPipeError:
+        told = transcript.finish(1)
+        raise AssertionError(f"lim did not read the answer to {step.marker!r}:\n{told}") from None
+
+
+def _exit_code(process: subprocess.Popen, transcript: _Transcript, deadline: float) -> int:
+    try:
+        return process.wait(max(deadline - time.monotonic(), 1))
+    except subprocess.TimeoutExpired:
+        raise AssertionError(f"lim did not end in time:\n{transcript.text()}") from None
+
+
 def run_lim(
     arguments: list[str],
     *,
@@ -99,10 +116,9 @@ def run_dialog(
     try:
         for step in steps:
             offset = _await_marker(process, transcript, step, offset, deadline)
-            process.stdin.write(f"{step.reply}\n".encode())
-            process.stdin.flush()
+            _answer(process, transcript, step)
         process.stdin.close()
-        returncode = process.wait(max(deadline - time.monotonic(), 1))
+        returncode = _exit_code(process, transcript, deadline)
     except BaseException:
         with contextlib.suppress(ProcessLookupError):
             os.killpg(process.pid, signal.SIGKILL)
@@ -110,4 +126,5 @@ def run_dialog(
         raise
     output = transcript.finish(timeout)
     process.stdout.close()
+    assert "[QUESTION]" not in output.partition(LAST_QUESTION)[2], output
     return Outcome(returncode, output)

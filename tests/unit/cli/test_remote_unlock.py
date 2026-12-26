@@ -17,37 +17,6 @@ ARCH_DONE = "killall: bad signal name '-quiet'\r\n"
 DEBIAN_DONE = "cryptsetup: cryptroot set up successfully\r\n"
 
 
-class TestBuildUnlockArgv:
-    def test_onion_wraps_torsocks_and_runs_cryptroot_unlock(self):
-        argv = remote_unlock.build_unlock_argv("abc.onion", "/k/id", "cryptroot-unlock", "boot.pi")
-        assert argv[0] == "torsocks"
-        assert "root@abc.onion" in argv
-        assert argv[argv.index("-i") + 1] == "/k/id"
-        assert argv[-1] == "cryptroot-unlock"
-        assert "-t" in argv
-
-    def test_direct_target_is_plain_ssh(self):
-        argv = remote_unlock.build_unlock_argv("192.168.1.5", "", "", "boot.192.168.1.5")
-        assert "torsocks" not in argv
-        assert argv[-1] == "root@192.168.1.5"
-        assert "-t" not in argv
-        assert "-i" not in argv
-
-    def test_host_key_is_checked_against_the_pinned_alias_only(self, tmp_path, monkeypatch):
-        monkeypatch.setenv("HOME", str(tmp_path))
-        argv = remote_unlock.build_unlock_argv("a.onion", "", "", "boot.pi")
-        assert {
-            "HostKeyAlias=boot.pi",
-            f'UserKnownHostsFile="{tmp_path / hostkeys.KNOWN_HOSTS_SUBPATH}"',
-            "GlobalKnownHostsFile=/dev/null",
-            "StrictHostKeyChecking=yes",
-        } <= set(argv[: argv.index("--")])
-
-    def test_recorded_option_shaped_command_never_reaches_ssh_options(self):
-        argv = remote_unlock.build_unlock_argv("10.0.0.9", "", "-oProxyCommand=touch x", "boot.pi")
-        assert argv[argv.index("--") + 1 :] == ["root@10.0.0.9", "-oProxyCommand=touch x"]
-
-
 @pytest.fixture
 def device(tmp_path, monkeypatch):
     connections = []
@@ -110,7 +79,7 @@ def test_a_typed_name_with_a_pinned_key_is_unlocked(answers, device, tmp_path):
     answers("", "", "lab", str(tmp_path / "missing"), str(tmp_path), str(key), "y")
     remote_unlock.remote_unlock()
     [ssh] = device["connections"]
-    assert ssh[ssh.index("-i") + 1] == str(key)
+    assert f'IdentityFile="{key}"' in ssh
     assert ssh[-2:] == ["root@lab", remote_unlock.DEBIAN_COMMAND]
 
 

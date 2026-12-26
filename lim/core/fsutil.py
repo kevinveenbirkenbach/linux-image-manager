@@ -14,6 +14,13 @@ def refuse_symlinks(root: Path, path: Path) -> None:
             raise LimError(f"Refusing to write through the special file {current} inside {root}.")
 
 
+def names_a_file(path: Path) -> bool:
+    try:
+        return path.is_file()
+    except OSError:
+        return False
+
+
 def may_be_mounted(path: Path) -> bool:
     try:
         path.lstat()

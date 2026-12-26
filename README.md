@@ -212,7 +212,7 @@ tests/e2e/            # Tor onion unlock end-to-end tests (rootless + QEMU, opt-
 tests/e2e/qemu/       # full virtualized build+boot+unlock harness
 tests/lint/           # architecture guards (e.g. max file length)
 tests/bot/            # tests of the scripts below .github/scripts
-.github/scripts/      # update bot (refresh_pins.py), weekly look at every image address (check_sources.py), installs of the CI jobs (apt-install.sh)
+.github/scripts/      # update bot (refresh_pins.py), weekly look at every image address (check_sources.py), installs of the CI jobs (apt-install.sh), their look for free space (free-space.sh)
 ```
 
 ## Automatic Updates 🤖
@@ -311,6 +311,15 @@ host keys and Tang transport) to `~/.local/share/lim/boot-backups/` on your
 machine or, with `--remote`, to `/var/backups/lim/boot/` on the device. Only
 root can read it. Delete the backup once the device has booted.
 
+**A result that does not arrive:** `lim --type boot-update --remote` reads the
+result of the update from the terminal of the device. If it cannot trust what
+arrived, it records nothing: run the same command again. After a rotation the
+device keeps the result in `/var/lib/lim/boot-update-result.json`, so the next
+run of the same command updates and checks as usual but makes no new keys a
+second time. If ssh then refuses a new host key, run the command without
+`--remote`, `--address` and `--remote-user` and with the disk plugged in: that
+makes new keys and saves them.
+
 ## Tang Unlock and Tamper Check 🔐
 
 `lim --type image` and `lim --type boot-update` bind the encrypted root to a
@@ -330,7 +339,7 @@ cannot detect, and how `--accept-boot-file` accepts a hand edit.
 
 ## Development & Tests 🧪
 
-The unit suite mocks every tool that reads or changes the system, so it runs safely on any machine; a few tests start a small shell or Python script of their own in a temporary folder. The end-to-end tests run the real `lim` and are grouped by pytest markers, so local runs stay fast and CI runs everything except `make test-guided-arch` on every pull request and every push to master:
+The unit suite mocks every tool that reads or changes the system, so it runs safely on any machine; a few tests start a small shell or Python script of their own in a temporary folder. The end-to-end tests run the real `lim` and are grouped by pytest markers, so local runs stay fast and CI runs everything except `make test-guided-arch`, which has a workflow of its own, on every pull request and every push to master:
 
 | Target | Marker | Runs |
 |---|---|---|
@@ -343,6 +352,7 @@ The unit suite mocks every tool that reads or changes the system, so it runs saf
 | `make test-tor` | `e2e_net` | a passphrase over a live onion service |
 | `make test-docker` | `e2e_docker` | pinned host keys against the keys dropbear serves on Arch and Debian |
 | `make test-all` | all | everything your machine can run |
+| Workflow [weekly-image](.github/workflows/cron-weekly-image.yml) | `e2e_root` and `e2e_net` | `make test-guided-arch` on an ARM runner of GitHub, every week, by hand and on a pull request that changes the workflow or the tests of the image builds; a red run names the step of `lim` that failed |
 
 `make check` runs the [Quality](https://github.com/infinito-nexus/quality) checks CI runs (`make quality`, needs the `quality` CLI on your `PATH`) and then `make test`. `make install-hooks` enables the versioned git hooks: *pre-commit* runs `make quality test-unit`, *pre-push* runs `make test`. CI passes `--no-e2e-skips`, so an end-to-end test that would be skipped there fails instead.
 

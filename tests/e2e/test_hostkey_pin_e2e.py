@@ -1,3 +1,4 @@
+import getpass
 import os
 import pwd
 import subprocess
@@ -138,6 +139,27 @@ def test_impostor_is_refused_before_the_passphrase_prompt(tmp_path, operator, un
         assert impostor.passphrase_received() is None
 
 
+@pytest.mark.parametrize(
+    "folder", ["100%d", "100%x", "100%%", "my keys", 'say "hi"', "it's", "back\\slash"]
+)
+def test_the_saved_key_logs_in_whatever_its_folder_is_called(tmp_path, monkeypatch, folder):
+    home = tmp_path / "home"
+    monkeypatch.setenv("HOME", str(home))
+    key = tmp_path / folder / "id"
+    key.parent.mkdir()
+    public_key = ssh_harness.keygen(key, "ed25519")
+    with FakeInitramfs(tmp_path / "real", public_key, "arch") as server:
+        known_hosts = hostkeys.known_hosts_path(home)
+        known_hosts.parent.mkdir(parents=True)
+        known_hosts.write_text(f"boot.pi {server.host_public_key}\n")
+        ssh, *rest = remote_unlock.build_unlock_argv(TARGET, str(key), "", "boot.pi")
+        options = ["-F", "/dev/null", "-p", str(server.port), "-l", getpass.getuser()]
+        options += ["-o", "IdentitiesOnly=yes", "-o", "BatchMode=yes"]
+        env = {"HOME": str(home), "PATH": os.environ["PATH"]}
+        result = ssh_harness.deliver([ssh, *options, *rest], env, f"{UNLOCK_PHRASE}\n")
+        assert server.passphrase_received() == UNLOCK_PHRASE, result.stderr
+
+
 def test_generated_ssh_config_block_pins_the_key(tmp_path, operator):
     config = str(operator["home"] / hostkeys.SSH_CONFIG_SUBPATH)
     typed = f"{UNLOCK_PHRASE}\n"
@@ -172,6 +194,22 @@ def test_unlock_checks_the_host_key_against_the_pinned_alias_only(tmp_path, monk
     assert config["userknownhostsfile"] == str(tmp_path / hostkeys.KNOWN_HOSTS_SUBPATH)
     assert config["globalknownhostsfile"] == "/dev/null"
     assert config["stricthostkeychecking"] == "true"
+
+
+def _identity_files(*options):
+    printed = subprocess.run(
+        [ssh_harness.SSH, "-G", "-F", "/dev/null", *options, "a.onion"],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    return [line for line in printed.splitlines() if line.startswith("identityfile ")]
+
+
+def test_a_saved_key_that_is_gone_leaves_ssh_its_usual_keys(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    argv = remote_unlock.build_unlock_argv("a.onion", str(tmp_path / "gone"), "", "boot.pi")
+    assert _identity_files(*_options_of(argv)) == _identity_files()
 
 
 @pytest.mark.parametrize("address", ["abc.onion", "192.168.1.5"])

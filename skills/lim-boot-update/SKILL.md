@@ -42,9 +42,11 @@ first.
    says that the boot side is updated but saving the record or the pin failed,
    the device already has the new address or keys and this machine does not
    know them. Before the device boots again, the user fixes the cause lim
-   names and runs the same command once more: lim rotates again, then saves
-   and pins the result. When ssh refuses a running device because of its new
-   host key, that run needs the disk plugged in, without `--remote`.
+   names and runs the same command once more. With `--remote` lim then keeps
+   the keys the device already made, if it still has them; on a plugged-in disk
+   it rotates again. Either way it saves and pins the result. When ssh refuses
+   a running device because of its new host key, that run needs the disk
+   plugged in, without `--remote`.
 5. Once the device has booted, tell the user to delete the backup folder lim
    named (as root, on the device after a `--remote` run): it holds the private
    keys of the old boot side.

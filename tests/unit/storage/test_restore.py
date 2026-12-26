@@ -1,10 +1,11 @@
 import os
+from functools import partial
 from pathlib import Path
 
 import pytest
 
 from lim.core import device as device_module
-from lim.core import write_plan
+from lim.core import system, write_plan
 from lim.core.device import Device
 from lim.core.errors import LimError
 from lim.image import backup
@@ -134,3 +135,45 @@ def test_a_stop_after_the_copy_calls_the_backup_complete(monkeypatch, capsys):
         backup.run_restore()
     assert device_module.unfinished() == {"/dev/sdz": backup.RESTORED}
     assert "Left behind: the complete backup" in capsys.readouterr().out
+
+
+def _rewrite_in_place(image: Path) -> None:
+    status = image.stat()
+    image.write_bytes(b"x" * SIZE)
+    os.utime(image, ns=(status.st_atime_ns, status.st_mtime_ns + 1))
+
+
+def _stop(number: int, _image: Path) -> None:
+    os.kill(os.getpid(), number)
+
+
+def _fail_to_copy(_image: Path) -> None:
+    raise LimError('"dd" failed.')
+
+
+INTERRUPTIONS = {
+    **{number.name: partial(_stop, number) for number in system.STOP_SIGNALS},
+    "a failure": _fail_to_copy,
+    "a shorter image": lambda image: os.truncate(image, SIZE - 1),
+    "an image rewritten": _rewrite_in_place,
+}
+
+
+@pytest.mark.usefixtures("planned", "quiet_signals")
+@pytest.mark.parametrize("happens", INTERRUPTIONS.values(), ids=INTERRUPTIONS.keys())
+def test_a_restore_cut_short_names_the_part_and_the_command_to_run_again(
+    image, monkeypatch, capsys, happens
+):
+    run = backup.runner.run
+
+    def while_it_writes(cmd, **options):
+        happens(image)
+        return run(cmd, **options)
+
+    monkeypatch.setattr(backup.runner, "run", while_it_writes)
+    with pytest.raises((LimError, KeyboardInterrupt)):
+        backup.run_restore()
+    said = capsys.readouterr().out
+    assert "/dev/sdz, which may hold only a part of the backup" in said
+    assert 'run "lim --type restore" again' in said
+    assert device_module.unfinished() == {"/dev/sdz": backup.PARTLY_RESTORED}

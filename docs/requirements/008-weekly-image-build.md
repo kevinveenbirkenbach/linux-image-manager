@@ -104,7 +104,7 @@ Each point holds for both images.
 
 ### Workflow
 
-- [ ] `.github/workflows/weekly-image.yml` runs once a week at an odd minute, by
+- [ ] `.github/workflows/cron-weekly-image.yml` runs once a week at an odd minute, by
   hand, and on a pull request that changes the workflow or the tests of these
   builds.
 - [ ] It has the right `contents: read` only, uses no secret and never runs

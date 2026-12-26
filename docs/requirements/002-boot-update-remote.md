@@ -124,6 +124,9 @@ flowchart TD
   when the seal fits its exact text. Any other output of the target, such as
   a message of another account in the middle of the report, changes nothing
   on the operator's machine; lim then says to run the command again.
+- [x] After a rotation the target keeps its result in a file that only root can
+  read. When the report got lost, the next run of the same command makes no new
+  keys as long as the target still has those, and lim saves them.
 
 ### Lock-out guard
 

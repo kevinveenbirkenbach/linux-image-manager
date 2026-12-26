@@ -1,4 +1,4 @@
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 from tests.e2e.image.source import _raspios as raspios
 
@@ -19,16 +19,18 @@ class Call:
     command: str
     code: int
     says: str
-    stdin: str = ""
 
 
 @dataclass(frozen=True)
 class Scenario:
     calls: tuple[Call, ...]
-    files: dict[str, str] = field(default_factory=dict)
-    failing_hook_mode: int | None = None
+    files: dict[str, str]
 
 
+FAILING_HOOKS = {
+    "a-failing-hook-ends-the-build-and-keeps-the-old-file": 0o755,
+    "a-hook-that-is-not-executable-is-skipped": 0o644,
+}
 SCENARIOS = {
     "apt-get-knows-no-package-before-update": Scenario(
         (Call("apt-get install -y tor", 100, "Unable to locate package tor"),), REACHABLE
@@ -108,7 +110,8 @@ SCENARIOS = {
             Call("update-initramfs", 2, "at least one of -c, -u, or -d"),
             Call("update-initramfs -c", 2, "Create mode requires a version argument"),
             Call("update-initramfs -u all", 2, ""),
-        )
+        ),
+        {},
     ),
     "update-initramfs-can-be-disabled": Scenario(
         (Call("update-initramfs -u", 0, "Not updating initramfs."),), DISABLED | ALL_MODULES
@@ -120,16 +123,16 @@ SCENARIOS = {
             Call(f"cat {BCM2712}", 0, "initramfs of the last build"),
         ),
         {**ALL_MODULES, BCM2712.lstrip("/"): "initramfs of the last build\n"},
-        0o755,
     ),
     "a-hook-that-is-not-executable-is-skipped": Scenario(
-        (Call("update-initramfs -c -k all", 0, f"Generating {BCM2712}"),), ALL_MODULES, 0o644
+        (Call("update-initramfs -c -k all", 0, f"Generating {BCM2712}"),), ALL_MODULES
     ),
     "lsinitramfs-needs-an-existing-file": Scenario(
         (
             Call("lsinitramfs", 2, "Usage: lsinitramfs"),
             Call("lsinitramfs /boot/none", 1, "/boot/none: No such file or directory"),
-        )
+        ),
+        {},
     ),
     "dropbearkey-never-overwrites-a-key": Scenario(
         (
@@ -151,7 +154,8 @@ SCENARIOS = {
             Call("ssh-keygen -A", 0, ""),
             Call("cat /etc/ssh/ssh_host_rsa_key.pub", 0, "ssh-rsa AAAA"),
             Call("cat /etc/ssh/ssh_host_ecdsa_key", 0, "stock host key"),
-        )
+        ),
+        {},
     ),
     "tor-checks-its-configuration": Scenario(
         (
@@ -178,16 +182,17 @@ SCENARIOS = {
             Call("usermod -l", 2, ""),
             Call("userdel -r", 2, ""),
             Call("userdel --nosuch", 2, ""),
-            Call("chpasswd --nosuch", 2, "", "pi:secret\n"),
+            Call("sh -c 'echo pi:secret | chpasswd --nosuch'", 2, ""),
             Call("getent passwd --nosuch", 64, ""),
             Call("userdel ghost", 6, "user 'ghost' does not exist"),
-            Call("chpasswd", 1, "", "ghost:secret\n"),
-            Call("chpasswd", 1, "", "pi:\n"),
+            Call("sh -c 'echo ghost:secret | chpasswd'", 1, ""),
+            Call("sh -c 'echo pi: | chpasswd'", 1, ""),
             Call("getent group ghost", 2, ""),
             Call("getent group pi", 0, "pi:x:1000:"),
             Call("mkdir /home/keeper", 0, ""),
             Call("usermod -d /home/keeper -m pi", 12, "directory /home/keeper exists"),
-        )
+        ),
+        {},
     ),
     "systemctl-masks-a-unit-but-no-real-file": Scenario(
         (
@@ -197,6 +202,7 @@ SCENARIOS = {
             Call(f"cp /etc/hostname {UNIT_LINK}", 0, ""),
             Call(MASK, 1, "already exists"),
             Call("systemctl mask --nosuch", 1, ""),
-        )
+        ),
+        {},
     ),
 }

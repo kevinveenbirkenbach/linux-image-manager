@@ -199,7 +199,7 @@ flowchart TD
 
 - [x] A yes/no question takes `y`, `yes`, `n`, `no` and Enter in any case and
   repeats itself after any other answer; a unit test proves it.
-- [ ] When the answers come from a pipe, lim ends with a failure where it would
+- [x] When the answers come from a pipe, lim ends with a failure where it would
   ask a terminal again. It does not show that answer and leaves the next line in
   the pipe; unit tests prove it for every question that repeats itself.
 - [x] A piped line that is no address, but stands where `remote-unlock` asks for
@@ -207,7 +207,7 @@ flowchart TD
 - [x] The question about zeros takes `y`, `yes`, `n`, `no`, Enter and a number of
   blocks, does what each of them says and repeats itself after any other
   answer; unit tests prove it.
-- [ ] A new passphrase and a new password are asked again until both entries are
+- [x] A new passphrase and a new password are asked again until both entries are
   equal and are not shown where lim can hide them; unit tests prove it, also for
   `guided` and for `image`.
 - [x] An unknown disk name, an unknown entry of a list, a hostname with
@@ -224,10 +224,10 @@ flowchart TD
 
 ### Passphrase
 
-- [ ] `guided`, `image`, `single` and `raid1` ask for the new passphrase before
+- [x] `guided`, `image`, `single` and `raid1` ask for the new passphrase before
   they erase anything and pass it to every `cryptsetup` call on standard input;
   unit tests assert that no argument and no output holds it.
-- [ ] lim says so before it reads a secret that it cannot hide; a unit test proves
+- [x] lim says so before it reads a secret that it cannot hide; a unit test proves
   it.
 - [x] A secret comes from the pipe when the other answers do, whole or not at
   all, and what lim does not ask for reaches the program it starts; unit tests
@@ -245,7 +245,7 @@ flowchart TD
   shown on the terminal; a unit test proves it.
 - [x] A second Ctrl+C stops neither the clean-up nor the report; unit tests prove
   both.
-- [ ] After a failure `guided` and `image` print either that no disk was changed
+- [x] After a failure `guided` and `image` print either that no disk was changed
   or which disk is unfinished; `single` and `raid1` print that nothing was
   changed, that everything is undone, or what is left; unit tests prove it.
 - [x] A failure is printed once: before the undo starts in the commands of
@@ -279,7 +279,7 @@ flowchart TD
 
 ### Help
 
-- [ ] `lim --help` starts with how to start, lists every key of `COMMANDS` with
+- [x] `lim --help` starts with how to start, lists every key of `COMMANDS` with
   one sentence and groups the flags by command.
 - [x] The command table in `README.md` holds the same commands as `COMMANDS`,
   checked by a lint test under `tests/lint/`.

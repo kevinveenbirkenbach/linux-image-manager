@@ -1,11 +1,20 @@
+import hashlib
+import json
+import pwd
 import re
+import secrets
 import shlex
 from dataclasses import dataclass
 from pathlib import Path
 
-from lim.core import ui
+from lim.core import statefile, system, ui
 from lim.core.errors import LimError
-from lim.image.initramfs.update.options import BootUpdateMode
+from lim.image.initramfs.update import files
+from lim.image.initramfs.update.options import (
+    BootUpdateMode,
+    BootUpdateOptions,
+    forward_flags,
+)
 from lim.image.security import hostkeys, unlock
 
 USER = re.compile(r"[A-Za-z_][A-Za-z0-9_.-]{0,31}")
@@ -13,6 +22,7 @@ ADDRESS = re.compile(r"[A-Za-z0-9][A-Za-z0-9.:-]{0,252}")
 ALIVE_SECONDS = 30
 ALIVE_MISSES = 2
 CONNECT_SECONDS = 90
+KEPT_RESULT_PATH = Path("var/lib/lim/boot-update-result.json")
 
 
 @dataclass(frozen=True)
@@ -80,6 +90,57 @@ def connect(mode: BootUpdateMode, home: Path) -> tuple[Connection, dict]:
     connection = Connection(name, address, user, known_hosts, pins)
     refuse_unpinned(connection, record)
     return connection, record
+
+
+def _pending_path(entry: pwd.struct_passwd, name: str) -> Path:
+    return unlock.records_dir(Path(entry.pw_dir)) / f"{name}.pending"
+
+
+def request_token(name: str, options: BootUpdateOptions) -> str:
+    if options.check or not options.rotates():
+        return secrets.token_hex(16)
+    entry = pwd.getpwnam(system.real_user())
+    asked = [forward_flags(options, ""), [files.public_key(key) for key in options.authorized_keys]]
+    fingerprint = hashlib.sha256(json.dumps(asked).encode()).hexdigest()
+    path = _pending_path(entry, name)
+    with hostkeys.trust_lock(entry):
+        pending = unlock.read_record(path) or {}
+        token = pending.get(fingerprint) or secrets.token_hex(16)
+        statefile.write_atomic(path, json.dumps({**pending, fingerprint: token}))
+    return token
+
+
+def forget_request(name: str) -> None:
+    entry = pwd.getpwnam(system.real_user())
+    path = _pending_path(entry, name)
+    try:
+        with hostkeys.trust_lock(entry):
+            path.unlink(missing_ok=True)
+    except OSError as exc:
+        ui.warning(
+            f"Could not remove {path}: {exc}. Delete it, or the next run of this command makes no "
+            "new keys."
+        )
+
+
+def keep_result(root: Path, token: str, result: dict) -> None:
+    path = root / KEPT_RESULT_PATH
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        statefile.write_atomic(path, json.dumps({"request": token, "result": result}))
+    except OSError as exc:
+        ui.warning(
+            f"Could not keep the result on this system: {exc}. If it does not arrive, the next "
+            "run makes new keys again."
+        )
+
+
+def kept_result(root: Path, token: str) -> dict | None:
+    stored = unlock.read_record(root / KEPT_RESULT_PATH)
+    if not isinstance(stored, dict) or stored.get("request") != token:
+        return None
+    result = stored.get("result")
+    return result if isinstance(result, dict) else None
 
 
 def _unasked(command: list[str]) -> list[str]:

@@ -87,6 +87,7 @@ def rebuilds_images(monkeypatch):
             later = image.stat().st_mtime_ns + 1
             fresh = image.with_name(f"{image.name}.new")
             fresh.write_bytes(b"new initramfs")
+            fresh.chmod(0o600)
             os.utime(fresh, ns=(later, later))
             fresh.replace(image)
 

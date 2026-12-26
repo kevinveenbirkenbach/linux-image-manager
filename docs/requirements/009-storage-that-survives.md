@@ -245,7 +245,7 @@ flowchart TD
   another disk, twice, or as `PARTUUID=`, `/dev/…` or `UUID="…"` is refused with
   what to change; after that change `lim --type single-boot` keeps its name and
   its folder, and no fstab line without `nofail` is left.
-- [ ] A line with `swap`, `tmp` or `plain` that names the chosen disk is
+- [x] A line with `swap`, `tmp` or `plain` that names the chosen disk is
   refused, alone and beside the right line, and the message does not offer the
   UUID of that disk for it.
 - [x] A line whose key comes from a chip, from a part of a file or from a file
@@ -362,7 +362,7 @@ flowchart TD
 - [x] `lim --type restore` prints the plan and asks for the typed device name;
   a wrong name, an image larger than the device and a mounted device leave the
   device unchanged.
-- [ ] A restore stopped while it writes says that the disk may hold only a part
+- [x] A restore stopped while it writes says that the disk may hold only a part
   of the backup and names the command to run again; so does a restore whose
   image was changed while it ran.
 - [x] An image changed between its check and the first write leaves the device

@@ -94,6 +94,44 @@ def test_a_piped_hostname_with_a_record_takes_no_other_hostname(piped, home, typ
     assert ui.NOT_FROM_A_PIPE in said
 
 
+UNREADABLE = {
+    "a secret": (lambda: ui.ask_secret("Secret:"), "horse\udcff"),
+    "a plain answer": (lambda: ui.ask("Name:"), "horse\ud800"),
+}
+NEW_PASSWORDS = {
+    "of the login user": questions.ask_login_password,
+    "that may be left out": lambda: ui.ask_new_secret("New:", "Again:", required=False),
+}
+
+
+@pytest.mark.parametrize(("question", "line"), UNREADABLE.values(), ids=UNREADABLE.keys())
+def test_a_piped_line_lim_cannot_read_is_not_shown_and_ends_it(piped, question, line):
+    code, said, left = piped(question, line, NEXT)
+    assert (code, left) == (1, f"{NEXT}\n")
+    assert ui.NOT_FROM_A_PIPE in said
+    assert "horse" not in said.replace(NEXT, "")
+
+
+@pytest.mark.parametrize("question", NEW_PASSWORDS.values(), ids=NEW_PASSWORDS.keys())
+def test_two_piped_passwords_that_differ_are_not_asked_again(piped, question):
+    code, said, left = piped(question, REFUSED, NEXT, REST)
+    assert (code, left) == (1, f"{REST}\n")
+    assert ui.NOT_FROM_A_PIPE in said
+    assert not any(secret in said for secret in (REFUSED, NEXT, REST))
+
+
+@pytest.mark.usefixtures("registry")
+def test_a_piped_second_disk_at_boot_that_is_the_first_takes_no_other_line(
+    piped, monkeypatch, fake_runner
+):
+    monkeypatch.setattr(device, "is_block_device", lambda _path: True)
+    fake_runner.success_by_fragment["isLuks /dev/sda"] = True
+    fake_runner.outputs["luksDump"] = "UUID: aaaaaaaa-0000-4000-8000-000000000001"
+    code, said, left = piped(raid1._select_targets, "sda", "sda", NEXT)
+    assert (code, left) == (1, f"{NEXT}\n")
+    assert ui.NOT_FROM_A_PIPE in said
+
+
 @pytest.mark.parametrize("second", [NEXT, "x" * 600])
 def test_a_piped_passphrase_that_does_not_fit_is_not_shown(piped, second):
     first = second if len(second) > luks.MAX_TYPED_BYTES else REFUSED

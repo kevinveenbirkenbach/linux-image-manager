@@ -33,10 +33,23 @@ class _Device:
     unlock_command: str
 
 
+def _identity(key: str) -> list[str]:
+    if not key:
+        return []
+    path = Path(key).expanduser()
+    try:
+        path.stat()
+    except OSError as exc:
+        ui.warning(
+            f"lim leaves out the saved SSH key {path}: {exc.strerror}. ssh tries your usual keys."
+        )
+        return []
+    return ["-o", f"IdentityFile={hostkeys.quoted(path)}"]
+
+
 def build_unlock_argv(target: str, key: str, unlock_command: str, alias: str) -> list[str]:
     ssh = ["ssh", *hostkeys.pinned_options(alias, hostkeys.known_hosts_path(Path.home()))]
-    if key:
-        ssh += ["-i", str(Path(key).expanduser())]
+    ssh += _identity(key)
     if unlock_command:
         ssh += ["-t"]
     ssh += ["--", f"root@{target}"]

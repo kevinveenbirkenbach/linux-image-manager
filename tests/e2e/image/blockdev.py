@@ -102,11 +102,8 @@ def mounted(device: str, mountpoint: Path) -> Iterator[Path]:
 
 @contextlib.contextmanager
 def unlocked(partition: str, passphrase: str, name: str) -> Iterator[str]:
-    subprocess.run(
-        ["cryptsetup", "open", "--type", "luks", "--key-file", "-", partition, name],
-        input=passphrase.encode(),
-        check=True,
-    )
+    argv = ["cryptsetup", "open", "--type", "luks", "--key-file", "-", partition, name]
+    run(argv, passphrase.encode()).check_returncode()
     try:
         yield f"/dev/mapper/{name}"
     finally:

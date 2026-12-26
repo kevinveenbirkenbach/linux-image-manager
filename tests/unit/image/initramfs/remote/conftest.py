@@ -23,6 +23,9 @@ def received_key(tmp_path, monkeypatch):
     path = tmp_path / "answer-key"
     path.write_text(RECEIVED_KEY)
     monkeypatch.setattr(register, "KEY_FILE", path)
+    request = tmp_path / "request-token"
+    request.write_text("request of this test")
+    monkeypatch.setattr(register, "REQUEST_FILE", request)
 
 
 @pytest.fixture

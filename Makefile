@@ -5,8 +5,10 @@ PYTHON := python3
 QUALITY := quality
 PYTEST := $(PYTHON) -m pytest $(PYTEST_FLAGS)
 HEAVY := e2e_root or e2e_fuse or e2e_vm or e2e_net or e2e_docker
+GUIDED_ARCH_TEST := tests/e2e/image/guided/weekly/test_guided_arch_net_e2e.py
 QEMU_TEST := tests/e2e/vm/test_qemu_unlock_e2e.py
 REMOTE_INTEGRATION := tests/integration
+LIMIT_MINUTES := 320
 
 install:
 	chmod +x main.py
@@ -39,7 +41,7 @@ test-e2e-root:
 	sudo env "PATH=$$PATH" $(PYTEST) -m "e2e_root and not e2e_net" -v
 
 test-guided-arch:
-	sudo env "PATH=$$PATH" $(PYTEST) -m "e2e_root and e2e_net" -v -s
+	sudo env "PATH=$$PATH" LIM_E2E_LIMIT_MINUTES=$(LIMIT_MINUTES) $(PYTEST) -m "e2e_root and e2e_net" $(GUIDED_ARCH_TEST) -v -s
 
 test-tor:
 	$(PYTEST) -m "e2e_net and not e2e_vm and not e2e_root" -v
@@ -75,4 +77,4 @@ test-remote-integration:
 	$(PYTEST) -m e2e_docker $(REMOTE_INTEGRATION) -v
 
 test-all:
-	$(PYTEST) -m "" -v -s
+	LIM_E2E_LIMIT_MINUTES=$(LIMIT_MINUTES) $(PYTEST) -m "" -v -s
