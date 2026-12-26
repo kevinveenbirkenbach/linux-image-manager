@@ -65,7 +65,6 @@ def real_home() -> Path:
 
 
 def interrupt(number: int, _frame: FrameType | None) -> None:
-    # Exception: a signal that arrives while an error is handled must not stop the rollback.
     if sys.exc_info()[0] is None:
         raise KeyboardInterrupt(number)
 
@@ -83,14 +82,12 @@ def on_stop(action: Callable[[int, FrameType | None], None] | signal.Handlers) -
         yield
     finally:
         for number, handler in replaced.items():
-            # Exception: ignore_stops() holds until lim ends, so its handler stays in place.
             if signal.getsignal(number) == action:
                 signal.signal(number, handler)
 
 
 @contextlib.contextmanager
 def unstoppable() -> Iterator[None]:
-    # Exception: a terminal signals every command too, and they inherit only an ignored signal.
     with on_stop(signal.SIG_IGN):
         yield
 

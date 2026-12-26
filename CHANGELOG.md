@@ -1,5 +1,35 @@
 # Changelog
 
+## [4.1.3] - 2026-12-26
+
+Changed:
+
+- Boot update: *--check --remote* names keyslots bound twice to one server
+- Options: an empty *--remote* or *--unlock-target* is refused at once
+
+Fixed:
+
+- Disks: a stop while the file system is made keeps the new volume
+- Disks: a failure in a volume group names the disk that is still open
+- Disks: *mount* goes on when a key file lies on a disk with read errors
+- Disks: *single* works on when the desktop opened the new disk first
+- Images: lim waits for the partitions of an image it has just written
+- Images: the finished image keeps its own name servers, also after a stop
+- Images: an encrypted RetroPie or moOde fits into the memory of its board
+- Raspberry Pi: the initramfs is switched on for every model
+- Boot update: new host keys leave no old public halves behind
+- Remote update and unlock: a key in a folder with a space in its name works
+- Remote update and unlock: an onion address may end with a dot
+- Remote update: no answer to the question about a reboot counts as no
+
+Upgrade notes:
+
+- *~/.ssh/config*: an old block with such a path stays until lim pins again
+
+Contributors:
+
+- [Kevin Veen-Birkenbach](https://veen.world): disks, images, remote runs
+
 ## [4.1.2] - 2026-12-26
 
 Fixed:
@@ -35,7 +65,8 @@ Contributors:
 
 Changed:
 
-- Scripts: lim ends with 1, not 0, when a disk stays mounted or unlocked
+- Scripts: lim ends with 1 when *guided*, *image*, *chroot* or *boot-update*
+  leaves the disk mounted or unlocked
 - Scripts: *boot-update --check* ends with 2 in that case
 - Disks: *raid1-boot* asks about the old line of a disk that was replaced
 - Remote update: the login must get a terminal, also when nobody watches
@@ -47,7 +78,7 @@ Fixed:
 
 - Disks: *umount* closes empty disks and those with a volume group too
 - Disks: a stop right after formatting keeps the new volume
-- Disks: after *fdisk* lim waits until Linux knows the new partitions
+- Disks: after *fdisk* lim waits for the new partitions, at most 30 seconds
 - Images: a refused disk leaves no empty image folder behind
 - Tamper check: works on a Debian 13 that has *sqv* but no *gpgv*
 - Tang unlock: the tries come as often as configured

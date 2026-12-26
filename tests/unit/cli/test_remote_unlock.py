@@ -38,7 +38,7 @@ class TestBuildUnlockArgv:
         argv = remote_unlock.build_unlock_argv("a.onion", "", "", "boot.pi")
         assert {
             "HostKeyAlias=boot.pi",
-            f"UserKnownHostsFile={tmp_path / hostkeys.KNOWN_HOSTS_SUBPATH}",
+            f'UserKnownHostsFile="{tmp_path / hostkeys.KNOWN_HOSTS_SUBPATH}"',
             "GlobalKnownHostsFile=/dev/null",
             "StrictHostKeyChecking=yes",
         } <= set(argv[: argv.index("--")])

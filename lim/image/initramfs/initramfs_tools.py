@@ -19,6 +19,8 @@ INITRAMFS_CONF_PATH = "etc/initramfs-tools/initramfs.conf"
 INITRAMFS_UMASK_LINE = "UMASK=0077"
 _TOUCHES_UMASK = re.compile(r"(?!\s*#).*\bUMASK\b")
 REGENERATE_HOST_KEYS_UNIT = "regenerate_ssh_host_keys.service"
+EVERY_MODEL = "[all]"
+USE_INITRAMFS = "auto_initramfs=1"
 
 
 def _create_or_update(root: Path) -> None:
@@ -26,6 +28,17 @@ def _create_or_update(root: Path) -> None:
         chroot_run(root, ["update-initramfs", "-c", "-k", "all"])
         return
     chroot_run(root, ["update-initramfs", "-u", "-k", "all"])
+
+
+def _enable_for_every_model(config_txt: Path) -> None:
+    text = config_txt.read_text()
+    section = EVERY_MODEL
+    for line in map(str.strip, text.splitlines()):
+        if line.startswith("["):
+            section = line
+        elif (section, line) == (EVERY_MODEL, USE_INITRAMFS):
+            return
+    config_txt.write_text(f"{text.rstrip()}\n{EVERY_MODEL}\n{USE_INITRAMFS}\n")
 
 
 class InitramfsToolsBackend(InitramfsBackend):
@@ -104,6 +117,7 @@ class InitramfsToolsBackend(InitramfsBackend):
                 key = key_dir / f"dropbear_{kind}_host_key"
                 fsutil.refuse_symlinks(root, key)
                 key.unlink(missing_ok=True)
+                key.with_name(f"{key.name}.pub").unlink(missing_ok=True)
                 chroot_run(root, ["dropbearkey", "-t", kind, "-f", f"/{key.relative_to(root)}"])
 
     def package_family(self) -> str:
@@ -158,7 +172,6 @@ class InitramfsToolsBackend(InitramfsBackend):
     def create_initramfs(self, root: Path) -> None:
         ui.info("Regenerating the Debian initramfs (update-initramfs)...")
         _create_or_update(root)
-        # Exception: update-initramfs -u skips a kernel that has no initramfs yet, and exits 0.
         kernels = [path.name.removeprefix("vmlinuz-") for path in root.glob("boot/vmlinuz-*")]
         bare = [
             name
@@ -184,7 +197,7 @@ class InitramfsToolsBackend(InitramfsBackend):
 
         if config_txt.is_file():
             ui.info(f"Enabling an initramfs in {config_txt}...")
-            fsutil.ensure_line_in_file("auto_initramfs=1", config_txt)
+            _enable_for_every_model(config_txt)
 
         ui.info(f"Configuring {cmdline_txt}...")
         text = cmdline_txt.read_text().strip()

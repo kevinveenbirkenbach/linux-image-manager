@@ -25,6 +25,25 @@ def test_an_entry_that_lacks_a_field_is_named(answers, monkeypatch, broken):
         choosers.choose_linux_image(ImagePlan())
 
 
+@pytest.mark.parametrize(
+    ("table", "name", "choose"),
+    [
+        ("raspios_images", "lite64", choosers.choose_raspios),
+        ("retropie_images", "3", choosers.choose_retropie),
+    ],
+)
+def test_a_catalog_older_than_the_memory_limit_still_works(
+    answers, monkeypatch, table, name, choose
+):
+    entry = dict(catalog._load()[table][name])
+    del entry["luks_memory_cost"]
+    monkeypatch.setitem(catalog._load(), table, {name: entry})
+    answers(name)
+    plan = ImagePlan()
+    choose(plan)
+    assert plan.luks_memory_cost is None
+
+
 def test_every_offered_image_is_asked_once_with_its_own_trust_anchor():
     sources = {name: item for item in check_sources.all_sources() for name in item.name.split(", ")}
     for name, plan in check_sources.offered_images(()):

@@ -83,7 +83,7 @@ def _refuse_shared_host_keys(options: BootUpdateOptions, backend: InitramfsBacke
     raise LimError(
         "This image's initramfs dropbear uses the system's OpenSSH host keys, so "
         "--rotate-host-keys would also replace the host keys sshd presents on the running "
-        "system and every SSH client of it would see a host key mismatch. Add "
+        "system, and each SSH client that knows the old key would see a host key mismatch. Add "
         "--rotate-system-host-keys to rotate both on purpose."
     )
 

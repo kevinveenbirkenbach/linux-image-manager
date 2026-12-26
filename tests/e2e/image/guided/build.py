@@ -1,8 +1,8 @@
 import json
 from dataclasses import dataclass
-from pathlib import Path
 
 from lim.image.security import hostkeys, unlock
+from tests.e2e.dialog import Step
 from tests.e2e.fixtures import account
 from tests.e2e.image import answers
 from tests.e2e.image.guided import leftovers
@@ -19,12 +19,12 @@ class Order:
     timeout: float
 
 
-def run_guided(order: Order, public_key: Path) -> str:
+def run_guided(order: Order, steps: list[Step]) -> str:
     with leftovers.ended(order.target):
         outcome = account.run_lim_as(
             order.operator,
             order.arguments,
-            steps=answers.guided_arch(order.target, str(public_key)),
+            steps=steps,
             env=order.env,
             timeout=order.timeout,
         )

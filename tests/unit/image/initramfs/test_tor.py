@@ -102,12 +102,14 @@ class TestMkinitcpioHooksLine:
         )
         return path
 
-    def test_tor_hook_between_netconf_and_dropbear(self, tmp_path, plan, fake_runner):
+    @pytest.mark.usefixtures("fake_runner")
+    def test_tor_hook_between_netconf_and_dropbear(self, tmp_path, plan):
         path = self._mkinitcpio_conf(tmp_path)
         MkinitcpioBackend().configure_initramfs(plan, tmp_path)
         assert "netconf tor dropbear encryptssh" in path.read_text()
 
-    def test_no_tor_hook_when_disabled(self, tmp_path, plan, fake_runner):
+    @pytest.mark.usefixtures("fake_runner")
+    def test_no_tor_hook_when_disabled(self, tmp_path, plan):
         plan.tor_unlock = False
         path = self._mkinitcpio_conf(tmp_path)
         MkinitcpioBackend().configure_initramfs(plan, tmp_path)

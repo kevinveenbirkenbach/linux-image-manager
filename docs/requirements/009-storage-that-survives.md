@@ -96,7 +96,9 @@ wrong names afterwards.
    as desktops do, because a disk from another machine must not bring programs
    with the rights of root. A LUKS UUID can be copied too, so the line of a
    registered disk gets `nosuid,nodev` added unless the key file in crypttab
-   opens the disk, for a RAID1 both disks. The fstab line may name the mapper or
+   opens the disk, for a RAID1 both disks. When one disk of a RAID1 is missing,
+   lim tests the other one alone, because only that one is mounted by the
+   command with `degraded` it prints. The fstab line may name the mapper or
    the UUID of the file system, also quoted or as a link below `/dev/disk`. It
    counts only when it names the mapper of the chosen disk or crypttab knows
    that disk, and for a RAID1 only when crypttab knows the other disk too,
@@ -224,55 +226,55 @@ flowchart TD
 
 ### Names
 
-- [ ] After `lim --type single-boot` of two disks, which then swap their
+- [x] After `lim --type single-boot` of two disks, which then swap their
   device names, each key file still opens its own disk, and
   `lim --type mount` shows the files of each disk under the folder it had
   before.
-- [ ] Registering a second disk that has the device name of the first leaves
+- [x] Registering a second disk that has the device name of the first leaves
   the key file of the first byte for byte as it was, and no name occurs twice
   in `/etc/crypttab`.
-- [ ] A disk an older lim registered as `encrypteddrive-sda` keeps the mapper
+- [x] A disk an older lim registered as `encrypteddrive-sda` keeps the mapper
   name, the folder, the key file and the number of key slots when
   `lim --type single-boot` runs again; only the options are added, and lim
   prints both lines before and after.
-- [ ] A crypttab line with the UUID of another disk is left alone, also while a
+- [x] A crypttab line with the UUID of another disk is left alone, also while a
   link of that disk in `/dev/disk/by-uuid` still points to the new disk.
-- [ ] Two disks an older lim gave the same name are refused with the crypttab
+- [x] Two disks an older lim gave the same name are refused with the crypttab
   line to remove; `/etc/crypttab` stays unchanged.
-- [ ] A disk registered by hand without a key file, with the key file of
+- [x] A disk registered by hand without a key file, with the key file of
   another disk, twice, or as `PARTUUID=`, `/dev/…` or `UUID="…"` is refused with
   what to change; after that change `lim --type single-boot` keeps its name and
   its folder, and no fstab line without `nofail` is left.
 - [ ] A line with `swap`, `tmp` or `plain` that names the chosen disk is
   refused, alone and beside the right line, and the message does not offer the
   UUID of that disk for it.
-- [ ] A line whose key comes from a chip, from a part of a file or from a file
+- [x] A line whose key comes from a chip, from a part of a file or from a file
   that is erased after the start is left as it is, and lim names the option.
-- [ ] A disk that holds a volume group instead of a file system is not
+- [x] A disk that holds a volume group instead of a file system is not
   registered, and `lim --type umount` still closes it.
-- [ ] A copy of an open disk (same LUKS UUID) is refused with a message that
+- [x] A copy of an open disk (same LUKS UUID) is refused with a message that
   calls it a copy, also when a desktop opened the original under a name of its
   own; a name that is still open for another disk or for one that was pulled
   out is refused with the command that closes it.
-- [ ] `lim --type umount` leaves the mount of another device alone whose file
+- [x] `lim --type umount` leaves the mount of another device alone whose file
   system has the same UUID, also when that disk was made with this UUID or
   claims to be the second disk of a RAID1. Where btrfs tells the two apart,
   `mount` and the registration refuse such a disk and name the way out.
-- [ ] A mount that another user made under the name of the disk is neither
+- [x] A mount that another user made under the name of the disk is neither
   unmounted nor named as the folder of the disk.
-- [ ] A disk crypttab does not know is never mounted on the folder of an fstab
+- [x] A disk crypttab does not know is never mounted on the folder of an fstab
   line that names the UUID of its file system or another disk, neither alone nor
   as part of a RAID1, whichever of its disks is chosen; lim warns and uses a
   folder of its own with `nosuid,nodev`, or mounts nothing when that folder
   belongs to such a line.
-- [ ] A disk with the LUKS UUID of a registered one that the key file in crypttab
+- [x] A disk with the LUKS UUID of a registered one that the key file in crypttab
   does not open is mounted with `nosuid,nodev`, whatever its line says; the
   registered disk keeps the options of its line.
-- [ ] A disk without encryption is never taken for the second disk of an
+- [x] A disk without encryption is never taken for the second disk of an
   encrypted RAID1.
-- [ ] A btrfs label that imitates the disk list of `btrfs filesystem show`
+- [x] A btrfs label that imitates the disk list of `btrfs filesystem show`
   brings no other disk into `mount` or `umount`.
-- [ ] A LUKS header whose UUID field holds a path or a shell command is
+- [x] A LUKS header whose UUID field holds a path or a shell command is
   refused before a name is made of it.
 
 ### Missing disk
@@ -284,48 +286,48 @@ flowchart TD
   disks is missing.
 - [ ] With all disks present, every data disk is mounted before
   `local-fs.target` is reached.
-- [ ] `lim --type mount` on the disk that is left prints exactly one line
+- [x] `lim --type mount` on the disk that is left prints exactly one line
   about the RAID1; the `mount -o degraded` command in it, run as printed,
   shows the files.
-- [ ] After the disk that was missing came back and `btrfs scrub` ran, a second
+- [x] After the disk that was missing came back and `btrfs scrub` ran, a second
   scrub finds no error and the files written in between can be read.
-- [ ] After `btrfs replace` onto a new disk, `lim --type raid1-boot` keeps the
+- [x] After `btrfs replace` onto a new disk, `lim --type raid1-boot` keeps the
   mount folder and leaves one btrfs line for it in `/etc/fstab`.
 
 ### Cancelled and second run
 
-- [ ] `single-boot`, `raid1-boot` and `mount`, cancelled after each command
+- [x] `single-boot`, `raid1-boot` and `mount`, cancelled after each command
   they run and failed instead of each command they run, leave
   `/etc/crypttab`, `/etc/fstab`, `/etc/luks-keys`, the key slots, the open
   mappings, the mounts and the folders as they were.
-- [ ] `SIGINT`, `SIGTERM` and `SIGHUP` during `cryptsetup luksAddKey` leave
+- [x] `SIGINT`, `SIGTERM` and `SIGHUP` during `cryptsetup luksAddKey` leave
   the same state.
-- [ ] `single` and `raid1`, stopped at each step until the file system is
+- [x] `single` and `raid1`, stopped at each step until the file system is
   made, leave no mapping, no mount and no LUKS header after the commands they
   printed were run, say so when the old content of the disk is gone, and run
   again without a further step.
-- [ ] Stopped after that, they name `lim --type mount`, which mounts the new
+- [x] Stopped after that, they name `lim --type mount`, which mounts the new
   volume with mode 0700 for the user.
-- [ ] `lim --type single-boot | tee log`, stopped with `Ctrl + C`, is undone
+- [x] `lim --type single-boot | tee log`, stopped with `Ctrl + C`, is undone
   although `tee` ends first; what lim says then goes to the error output.
-- [ ] Two signals at once, and a signal right after an error, do not stop the
+- [x] Two signals at once, and a signal right after an error, do not stop the
   undo.
-- [ ] A second lim that starts while one of these commands runs is refused and
+- [x] A second lim that starts while one of these commands runs is refused and
   changes nothing.
-- [ ] `raid1` refuses a disk together with a partition of the same disk, and
+- [x] `raid1` refuses a disk together with a partition of the same disk, and
   `raid1-boot` a disk together with the partition that holds its volume.
-- [ ] A disk swapped in while `cryptsetup` asks for the passphrase is not
+- [x] A disk swapped in while `cryptsetup` asks for the passphrase is not
   wiped by the undo, and one swapped in before the undo of `single-boot` keeps
   its key slots.
-- [ ] A key file that a new crypttab line names is still there after the undo,
+- [x] A key file that a new crypttab line names is still there after the undo,
   and lim names it.
-- [ ] An older key file that somebody puts back while `cryptsetup` asks keeps its
+- [x] An older key file that somebody puts back while `cryptsetup` asks keeps its
   slot and gets no second one; the registration fails and leaves the slots as
   they were. When the new key file is removed after its slot was added, the undo
   still removes the slot.
-- [ ] A dangling link at `/etc/crypttab` or `/etc/fstab` is still there after
+- [x] A dangling link at `/etc/crypttab` or `/etc/fstab` is still there after
   the undo, and the file lim made behind it is gone.
-- [ ] A second `single-boot`, a second `raid1-boot` (also with the disks named
+- [x] A second `single-boot`, a second `raid1-boot` (also with the disks named
   in the other order), a second `mount` and a second `umount` change nothing.
 - [ ] `lim --type mount` of a disk whose fstab line says `ro` mounts it read
   only on the folder of that line, whether the line names the mapper, `UUID=`,
@@ -333,20 +335,20 @@ flowchart TD
   as `UUID=`, `PARTUUID=` or a link below `by-uuid`, `by-partuuid` or `by-id`. A
   line with its mapper goes before one that a copy shares, and in crypttab the
   `UUID=` of the disk before a `PARTUUID=` that two disks share.
-- [ ] An fstab line with the label of the chosen disk is neither used by `mount`
+- [x] An fstab line with the label of the chosen disk is neither used by `mount`
   nor changed by `single-boot`; both print the line and the `UUID=` to write.
   After that change the line is kept and used. A disk with a line of its own is
   registered beside such a line.
-- [ ] `single-boot` on a mounted disk exits 0, and a file open on that disk is
+- [x] `single-boot` on a mounted disk exits 0, and a file open on that disk is
   still writable.
-- [ ] `single` and `raid1` refuse a disk that holds a LUKS volume, and its
+- [x] `single` and `raid1` refuse a disk that holds a LUKS volume, and its
   checksum stays the same.
-- [ ] `single-boot` refuses one half of a RAID1, and `raid1-boot` refuses two
+- [x] `single-boot` refuses one half of a RAID1, and `raid1-boot` refuses two
   single disks; both leave the state as it was.
 
 ### Backup and restore
 
-- [ ] `lim --type backup` refuses an existing image, an unfinished
+- [x] `lim --type backup` refuses an existing image, an unfinished
   `.img.part`, a missing folder, a folder with too little free space and a
   mounted disk; no file appears or changes.
 - [ ] A backup stopped at any step leaves neither an image nor a `.img.part`.
@@ -354,33 +356,33 @@ flowchart TD
   byte as it is, and a file that another program puts in the place of the
   `.img.part` neither gets the name of the backup nor is removed. Both hold on a
   file system without hard links too.
-- [ ] After backup, changed files and `lim --type restore`, the checksum of
+- [x] After backup, changed files and `lim --type restore`, the checksum of
   the device equals the checksum of the image, and the files of the day of the
   backup can be read.
-- [ ] `lim --type restore` prints the plan and asks for the typed device name;
+- [x] `lim --type restore` prints the plan and asks for the typed device name;
   a wrong name, an image larger than the device and a mounted device leave the
   device unchanged.
 - [ ] A restore stopped while it writes says that the disk may hold only a part
   of the backup and names the command to run again; so does a restore whose
   image was changed while it ran.
-- [ ] An image changed between its check and the first write leaves the device
+- [x] An image changed between its check and the first write leaves the device
   unchanged; when another file takes its name there, lim writes the image it
   checked.
-- [ ] While `lim --type restore` writes, mounting a partition of the device
+- [x] While `lim --type restore` writes, mounting a partition of the device
   fails; after the command it works again.
-- [ ] A restore after which Linux keeps the old partitions says so.
+- [x] A restore after which Linux keeps the old partitions says so.
 
 ### Tests
 
 - Unit
-  - [ ] `tests/unit/storage/` covers names, tables, undo, registration, backup
+  - [x] `tests/unit/storage/` covers names, tables, undo, registration, backup
     and restore, `tests/unit/test_luks.py` the key files; they run without root
     and touch no file below `/etc`.
 - Integration
   - [ ] n/a: the parts between unit and loop device are cryptsetup, btrfs and
     systemd themselves, and only the root tests have them.
 - E2E
-  - [ ] `make test-e2e-root` runs `tests/e2e/storage/` on loop devices:
+  - [x] `make test-e2e-root` runs `tests/e2e/storage/` on loop devices:
     swapped names, missing disk, a run stopped at every step, two runs in a
     row, backup and restore compared by checksum.
   - [ ] Each of these tests fails when its fix is taken out.

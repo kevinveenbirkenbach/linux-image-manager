@@ -34,6 +34,12 @@ def _release(device: str) -> None:
 def loop_device(backing: Path, size: int) -> Iterator[str]:
     with backing.open("wb") as handle:
         handle.truncate(size)
+    with attached_loop(backing) as device:
+        yield device
+
+
+@contextlib.contextmanager
+def attached_loop(backing: Path) -> Iterator[str]:
     attached: list[str] = []
     try:
         for _ in range(PROBE_ATTEMPTS):
@@ -49,13 +55,21 @@ def loop_device(backing: Path, size: int) -> Iterator[str]:
             _release(device)
 
 
-def detach_backed_by(path: Path) -> None:
+def copy_sparse(source: Path, target: Path) -> None:
+    subprocess.run(["cp", "--sparse=always", str(source), str(target)], check=True)
+
+
+def loops_on(path: Path) -> list[str]:
     listing = run(
         ["losetup", "--list", "--noheadings", "--output", "NAME", "--associated", str(path)],
         None,
     )
-    for line in listing.stdout.decode().splitlines():
-        _release(line.strip())
+    return listing.stdout.decode().split()
+
+
+def detach_backed_by(path: Path) -> None:
+    for device in loops_on(path):
+        _release(device)
 
 
 def is_untouched(device: str) -> bool:
@@ -71,13 +85,19 @@ def uuid(device: str) -> str:
 
 
 @contextlib.contextmanager
-def mounted(device: str, mountpoint: Path) -> Iterator[Path]:
+def mounted_with(options: str, device: str, mountpoint: Path) -> Iterator[Path]:
     mountpoint.mkdir(parents=True, exist_ok=True)
-    subprocess.run(["mount", "-o", "ro", device, str(mountpoint)], check=True)
+    subprocess.run(["mount", "-o", options, device, str(mountpoint)], check=True)
     try:
         yield mountpoint
     finally:
         run(["umount", str(mountpoint)], None)
+
+
+@contextlib.contextmanager
+def mounted(device: str, mountpoint: Path) -> Iterator[Path]:
+    with mounted_with("ro", device, mountpoint) as folder:
+        yield folder
 
 
 @contextlib.contextmanager

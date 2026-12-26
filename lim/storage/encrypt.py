@@ -44,14 +44,15 @@ def encrypt(disk: PluggedDisk, path: str, passphrase: str, undo: Undo) -> None:
     runner.run(["cryptsetup", "luksFormat", path], input_text=f"{passphrase}\n", sudo=True)
 
 
-def keep_new_volume(names: list[str], undo: Undo) -> None:
+def make_volume(flags: list[str], mapper_paths: list[str], undo: Undo) -> None:
     ready = 'an encrypted, empty volume that is not mounted; mount it with "lim --type mount"'
     with stop_waits():
-        restrict_volume_root(f"{MAPPER_FOLDER}{names[0]}", undo)
+        runner.run(["mkfs.btrfs", *flags, *mapper_paths], sudo=True)
+        restrict_volume_root(mapper_paths[0], undo)
         undo.keep_the_result()
         undo.report(lambda: ready, ready)
-        for name in names:
-            close_on_undo(name, undo)
+        for path in mapper_paths:
+            close_on_undo(path.removeprefix(MAPPER_FOLDER), undo)
 
 
 def mount_new_volume(mapper_path: str, mount_path: str, undo: Undo) -> None:

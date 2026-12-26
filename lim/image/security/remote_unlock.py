@@ -78,7 +78,7 @@ def _names_a_host(typed: str) -> bool:
 def _saved_device(name: str, record: dict) -> _Device:
     _refuse_unpinned(name, name, TO_A_NEW_KEY)
     saved = record["target"]
-    typed = ui.ask(f"Address of the device (Enter for {saved}):")
+    typed = unlock.without_end_dot(ui.ask(f"Address of the device (Enter for {saved}):"))
     if not (ui.at_a_terminal() or typed in ("", name) or _names_a_host(typed)):
         raise LimError(ui.NOT_FROM_A_PIPE)
     return _Device(name, typed or saved, record.get("key", ""), record.get("unlock_command", ""))
@@ -101,6 +101,7 @@ def _ask_key() -> str:
 def _typed_device(advice: str) -> _Device:
     while not (address := ui.ask("Address of the device, an onion address, an IP or a name:")):
         ui.ask_again("lim needs the address.")
+    address = unlock.without_end_dot(address)
     _refuse_unpinned(address, address if ui.at_a_terminal() else "the address", advice)
     key = _ask_key()
     debian = ui.confirm("Does the device run Raspberry Pi OS or another Debian?")

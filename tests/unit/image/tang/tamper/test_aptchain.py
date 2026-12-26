@@ -90,8 +90,9 @@ def test_a_signed_by_keyring_that_is_missing_yields_nothing(tmp_path, lists, gpg
     assert gpgv.seen == []
 
 
+@pytest.mark.usefixtures("lists")
 @pytest.mark.parametrize("content", [None, _signed("0" * 64)])
-def test_a_bad_signature_or_an_unlisted_index_yields_nothing(tmp_path, lists, gpgv, content):
+def test_a_bad_signature_or_an_unlisted_index_yields_nothing(tmp_path, gpgv, content):
     gpgv(content)
     assert aptchain.signed_packages(tmp_path) == set()
 

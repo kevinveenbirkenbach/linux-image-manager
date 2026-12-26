@@ -179,7 +179,7 @@ def test_written_file_is_sha256sum_compatible(boot, tmp_path):
     assert target.stat().st_mode & 0o777 == 0o644
 
 
-def test_write_leaves_no_temporary_file_and_replaces_the_old_one(boot, tmp_path):
+def test_write_leaves_no_temporary_file_and_replaces_the_old_one(tmp_path):
     target = tmp_path / "boot-files.sha256"
     hashes.write(target, {"a": sha(b"1")})
     hashes.write(target, {"b": sha(b"2")})

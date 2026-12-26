@@ -166,6 +166,23 @@ def test_an_answer_of_lvm_that_lim_cannot_read_closes_nothing(fake_runner, repor
 
 
 @pytest.mark.usefixtures("opened")
+@pytest.mark.parametrize("tool", ["pvs", "lvs"])
+def test_a_failed_question_to_lvm_names_the_error_and_the_open_disk(fake_runner, monkeypatch, tool):
+    output = fake_runner.output
+
+    def fail(cmd, **options):
+        if cmd[0] == tool:
+            raise LimError(f"Command failed with code 5: {tool}")
+        return output(cmd, **options)
+
+    monkeypatch.setattr(runner, "output", fail)
+    said = f"^Command failed with code 5: {tool}\n{MAPPER} stays open, because LVM does not say"
+    with pytest.raises(LimError, match=said):
+        common.close_mapping("disk")
+    assert _closing(fake_runner) == []
+
+
+@pytest.mark.usefixtures("opened")
 def test_a_group_that_linux_does_not_close_says_that_the_disk_stays_open(fake_runner):
     fake_runner.failures.add("vgchange")
     with pytest.raises(LimError, match=f"^{MAPPER} stays open, because the volume group data on"):

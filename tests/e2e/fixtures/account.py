@@ -32,21 +32,26 @@ def throwaway() -> Iterator[str]:
         sudo(["userdel", "--remove", name], None)
 
 
-def lim_argv(user: str, env: dict[str, str], arguments: list[str]) -> list[str]:
+def python_argv(user: str, env: dict[str, str], command: list[str]) -> list[str]:
     assignments = {**env, "SUDO_USER": user, "HOME": str(HOME_BASE / user)}
     return [
         *root_prefix(),
         "env",
         *(f"{key}={value}" for key, value in assignments.items()),
         sys.executable,
-        str(MAIN_PATH),
-        *arguments,
+        *command,
     ]
+
+
+def run_python_as(
+    user: str, command: list[str], *, steps: list[Step], env: dict[str, str], timeout: float
+) -> Outcome:
+    return run_dialog(
+        python_argv(user, env, command), steps=steps, env={"PATH": env["PATH"]}, timeout=timeout
+    )
 
 
 def run_lim_as(
     user: str, arguments: list[str], *, steps: list[Step], env: dict[str, str], timeout: float
 ) -> Outcome:
-    return run_dialog(
-        lim_argv(user, env, arguments), steps=steps, env={"PATH": env["PATH"]}, timeout=timeout
-    )
+    return run_python_as(user, [str(MAIN_PATH), *arguments], steps=steps, env=env, timeout=timeout)

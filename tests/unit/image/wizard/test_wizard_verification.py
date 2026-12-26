@@ -34,9 +34,8 @@ class TestGuidedImageVerification:
         plan.image_folder = tmp_path
         return plan
 
-    def test_pinned_digest_mismatch_aborts_before_transfer(
-        self, tmp_path, fake_runner, monkeypatch
-    ):
+    @pytest.mark.usefixtures("fake_runner")
+    def test_pinned_digest_mismatch_aborts_before_transfer(self, tmp_path, monkeypatch):
         transfers = []
         monkeypatch.setattr(transfer, "transfer_image", lambda *a, **_k: transfers.append(a))
         plan = self._plan(tmp_path, hashlib.sha256(b"pinned image").hexdigest())
@@ -44,9 +43,8 @@ class TestGuidedImageVerification:
             wizard._execute(plan, self._answers(tmp_path))
         assert transfers == []
 
-    def test_unanchored_image_without_waiver_aborts_before_transfer(
-        self, tmp_path, fake_runner, monkeypatch
-    ):
+    @pytest.mark.usefixtures("fake_runner")
+    def test_unanchored_image_without_waiver_aborts_before_transfer(self, tmp_path, monkeypatch):
         transfers = []
         monkeypatch.setattr(transfer, "transfer_image", lambda *a, **_k: transfers.append(a))
         plan = self._plan(tmp_path, None)

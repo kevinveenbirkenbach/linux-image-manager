@@ -164,8 +164,9 @@ def test_a_name_in_use_is_told_from_a_copy(fake_runner, answers, backing, uuid, 
     )
     fake_runner.outputs["luksDump /dev/sdq1"] = f"UUID: {uuid}"
     answers("sdb")
-    with pytest.raises(LimError, match=re.escape(refusal)):
+    with pytest.raises(LimError, match=re.escape(refusal)) as refused:
         single_drive.mount()
+    assert (f"cryptsetup close {name}" in str(refused.value)) == (uuid != SINGLE_UUID)
 
 
 @pytest.mark.usefixtures("one_disk")

@@ -1,0 +1,6 @@
+[Unit]
+Description=Stand-in of the unit that replaces the SSH host keys at the first start
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/ssh-keygen -A

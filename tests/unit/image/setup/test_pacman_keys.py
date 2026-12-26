@@ -55,4 +55,5 @@ def test_image_makes_the_keys_before_the_update_and_the_first_install(order):
     seen = order(raspberry, "_configure_hostname", "_update_system", KEYS, INSTALL, ENCRYPT)
     plan = ImagePlan(distribution="arch", root_filesystem="btrfs", encrypt_system=True)
     raspberry.configure_raspberry_image(plan, MagicMock(), MagicMock(), NO_TANG)
-    assert seen[-4:] == [KEYS, "_update_system", INSTALL, ENCRYPT]
+    steps = [KEYS, "_update_system", INSTALL, ENCRYPT]
+    assert [step for step in seen if step in steps] == steps

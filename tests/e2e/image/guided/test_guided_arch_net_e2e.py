@@ -1,6 +1,6 @@
 import pytest
 
-from tests.e2e.image import blockdev, prerequisites, stage
+from tests.e2e.image import answers, blockdev, prerequisites, stage
 from tests.e2e.image.guided import build, disk
 from tests.e2e.image.guided.initramfs import Initramfs
 from tests.e2e.image.source.signing import lim_home
@@ -33,7 +33,7 @@ def order(operator, card):
 
 
 def test_todays_arch_image_becomes_an_unlockable_disk(order, public_key, tmp_path):
-    print(build.run_guided(order, public_key))
+    print(build.run_guided(order, answers.guided_arch(order.target, str(public_key))))
     with disk.opened(order.target, tmp_path) as finished:
         disk.assert_found_by_uuid(finished)
         [modules] = (finished.root / "usr/lib/modules").iterdir()

@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from lim.image.initramfs.update import backup
-from tests.e2e.dialog import MAIN_PATH, Step, run_lim
+from tests.e2e.dialog import MAIN_PATH, run_lim
 from tests.e2e.image import answers, blockdev, prerequisites, stage
 from tests.e2e.image.source import artifacts
 
@@ -36,13 +36,10 @@ def _flash_arch(world, target, folder, tools):
 
 def _boot_update(world, target, home, flags):
     home.mkdir(exist_ok=True)
-    name = target.removeprefix("/dev/")
-    typed = [] if "--check" in flags else [Step("Type the device name", name)]
-    steps = [Step("its device name", name), *typed, Step("luksOpen", answers.LUKS_PHRASE)]
     return run_lim(
         world.lim_arguments(["--type", "boot-update", *flags]),
         main_path=MAIN_PATH,
-        steps=steps,
+        steps=answers.boot_update(target, flags),
         env={**world.lim_env(), "HOME": str(home)},
         timeout=FLOW_TIMEOUT,
     )

@@ -1,0 +1,7 @@
+dtparam=audio=on
+camera_auto_detect=1
+auto_initramfs=1
+arm_64bit=1
+[cm5]
+dtoverlay=dwc2,dr_mode=host
+[all]

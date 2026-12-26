@@ -18,8 +18,6 @@ PATHS_LIMIT = 16384
 
 
 def _capped(paths: list[str]) -> list[str]:
-    # Exception: the watcher refuses a line over 64 KiB, so a boot partition flooded with files
-    # would keep its tamper report from marking the server as lost.
     sizes = accumulate(len(json.dumps(path)) for path in paths)
     kept = [path for path, size in zip(paths, sizes, strict=True) if size <= PATHS_LIMIT]
     return kept if len(kept) == len(paths) else [*kept, f"and {len(paths) - len(kept)} more"]

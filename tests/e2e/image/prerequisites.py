@@ -40,6 +40,10 @@ def root_tools() -> pytest.MarkDecorator:
     )
 
 
+def ssh_client() -> pytest.MarkDecorator:
+    return pytest.mark.skipif(bool(_missing(("ssh",))), reason="needs ssh (openssh-client)")
+
+
 def _runs_a_pi_4_image() -> bool:
     return crossarch.runs_natively("aarch64") or crossarch.qemu_binfmt_enabled("aarch64")
 

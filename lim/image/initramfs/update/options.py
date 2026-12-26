@@ -58,10 +58,17 @@ class BootUpdateMode:
         return any(value is not None for value in (self.remote, self.address, self.remote_user))
 
 
+def _record_name(typed: str) -> str:
+    if not typed:
+        raise argparse.ArgumentTypeError("the name is empty; name a saved unlock record.")
+    return typed
+
+
 def _add_remote_arguments(parser: argparse.ArgumentParser) -> None:
     remote = parser.add_argument_group("remote boot-update options")
     remote.add_argument(
         "--remote",
+        type=_record_name,
         metavar="NAME",
         help="Saved unlock record of a running system to update over SSH instead of a disk.",
     )
