@@ -1,5 +1,21 @@
 # Changelog
 
+## [4.1.2] - 2026-12-26
+
+Fixed:
+
+- Boot update: only root can read the boot files, also on disks of old lims
+
+Upgrade notes:
+
+- Disks written before 3.0.0: run *boot-update* and restart the device
+- Until that update *boot-update --check* calls such a disk outdated
+- Then replace the old keys with the options that *boot-update* names
+
+Contributors:
+
+- [Kevin Veen-Birkenbach](https://veen.world): boot update, tests
+
 ## [4.1.1] - 2026-12-25
 
 Fixed:

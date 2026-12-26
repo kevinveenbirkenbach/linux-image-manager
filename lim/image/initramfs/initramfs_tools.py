@@ -143,6 +143,17 @@ class InitramfsToolsBackend(InitramfsBackend):
         hostkeys.generate_system_keys(root)
         chroot_run(root, ["systemctl", "mask", REGENERATE_HOST_KEYS_UNIT])
 
+    def private_image_config(self, root: Path) -> dict[Path, str]:
+        path = root / INITRAMFS_CONF_PATH
+        fsutil.refuse_symlinks(root, path)
+        if not path.is_file():
+            return {}
+        text = fsutil.read_exact(path)
+        settings = [line for line in text.splitlines() if line.startswith("UMASK=")]
+        if settings[-1:] == [INITRAMFS_UMASK_LINE]:
+            return {path: text}
+        return {path: "\n".join([text.removesuffix("\n"), INITRAMFS_UMASK_LINE, ""])}
+
     def create_initramfs(self, root: Path) -> None:
         ui.info("Regenerating the Debian initramfs (update-initramfs)...")
         _create_or_update(root)

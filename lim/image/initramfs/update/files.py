@@ -5,6 +5,7 @@ from lim.core import fsutil, ui
 from lim.core.errors import LimError
 from lim.image.initramfs.base import InitramfsBackend
 from lim.image.initramfs.update.options import CHECK_OUTDATED, BootUpdateOptions
+from lim.image.security import boot_rights
 
 CURRENT = "current"
 CHANGED = "changed"
@@ -66,6 +67,10 @@ def desired_files(
             DesiredFile(target, source.read_bytes())
             for source, target, _ in backend.tor_files(root)
         ]
+    desired += [
+        DesiredFile(target, text.encode(errors="surrogateescape"))
+        for target, text in boot_rights.private_config(backend, root).items()
+    ]
     keys = authorized_keys_content(backend, root, options)
     if keys is not None:
         desired.append(DesiredFile(backend.authorized_keys_path(root), keys))

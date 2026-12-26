@@ -9,7 +9,7 @@ from lim.image import crossarch
 from lim.image.initramfs import InitramfsBackend, detect_backend, keygen
 from lim.image.initramfs.update import backup, files, guard, records, register
 from lim.image.initramfs.update.options import BootUpdateOptions
-from lim.image.security import unlock
+from lim.image.security import boot_rights, unlock
 from lim.image.security.tang import binding, boot_files
 from lim.image.security.tang import flow as tang_flow
 from lim.image.security.tang.options import TangOptions
@@ -104,6 +104,7 @@ def apply_steps(
 ) -> str:
     root = session.root_mount_path
     onion = ""
+    boot_rights.close(backend, root, Path(session.boot_bind_target()))
     if options.authorized_keys:
         files.write_authorized_keys(backend, root, options)
     if refreshes_tor(options, backend, root):
