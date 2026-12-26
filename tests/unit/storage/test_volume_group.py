@@ -199,7 +199,24 @@ def test_a_group_that_linux_does_not_close_says_that_the_disk_stays_open(fake_ru
     fake_runner.failures.add("vgchange")
     with pytest.raises(LimError, match=f"^{MAPPER} stays open, because the volume group data on"):
         common.close_mapping("disk")
-    assert _closing(fake_runner) == [CLOSE_GROUP, CLOSE_GROUP]
+    assert _closing(fake_runner) == [CLOSE_GROUP]
+
+
+@pytest.mark.usefixtures("opened")
+@pytest.mark.parametrize("tool", ["lsblk", "pvs", "lvs"])
+def test_a_question_that_fails_once_is_not_hidden(fake_runner, monkeypatch, tool):
+    output = fake_runner.output
+    failures = [LimError(f"Command failed with code 5: {tool}")]
+
+    def fail_once(cmd, **options):
+        if cmd[0] == tool and failures:
+            raise failures.pop()
+        return output(cmd, **options)
+
+    monkeypatch.setattr(runner, "output", fail_once)
+    with pytest.raises(LimError, match=f"^Command failed with code 5: {tool}"):
+        common.close_mapping("disk")
+    assert _closing(fake_runner) == []
 
 
 def test_a_disk_that_cryptsetup_does_not_close_is_named(fake_runner):

@@ -64,6 +64,7 @@ def close(mapper_path: str) -> None:
         return
     _refuse_other_layers(mapper_path, above)
     system.require_tools("lvs", "pvs", "vgchange")
+    runner.wait_for_partitions()
     try:
         ((uuid, group),) = _report(mapper_path, "pvs", "vg_uuid,vg_name", mapper_path)
         members = f"vg_uuid={uuid}"

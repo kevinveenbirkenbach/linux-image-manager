@@ -1,4 +1,3 @@
-import contextlib
 import re
 import shlex
 import tempfile
@@ -107,9 +106,8 @@ def close_mapping(name: str) -> None:
     if not runner.succeeds(["cryptsetup", "status", name], sudo=True):
         return
     mapper_path = f"{MAPPER_FOLDER}{name}"
-    with contextlib.suppress(LimError):
-        if _locked(name, mapper_path):
-            return
+    if _locked(name, mapper_path):
+        return
     runner.wait_for_partitions()
     if not _locked(name, mapper_path):
         raise LimError(
