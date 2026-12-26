@@ -34,12 +34,15 @@ def over_tor(address: str) -> bool:
     return address.lower().rstrip(".").endswith(".onion")
 
 
+def without_end_dot(address: str) -> str:
+    return address.rstrip(".") if over_tor(address) else address
+
+
 def _names(directory: Path) -> set[str]:
     return {path.stem for path in directory.glob("*.json")}
 
 
 def saved_as(directory: Path, name: str) -> str | None:
-    # Exception: ssh ignores the case of a host alias, so pi would also trust the keys of PI.
     same = sorted(other for other in _names(directory) if other.casefold() == name.casefold())
     return name if name in same else next(iter(same), None)
 

@@ -26,16 +26,18 @@ def group(without_a_file_system, tmp_path):
         pytest.skip(f"needs {', '.join(missing)}")
     name = f"lim-e2e-{without_a_file_system.device.name}"
     opened = blockdev.mapper_path(OPENED)
-    for argv in (
-        ["pvcreate", opened],
-        ["vgcreate", name, opened],
-        ["lvcreate", "--name", "data", "--size", "16M", "--yes", name],
-        ["mkfs.btrfs", "--mixed", f"/dev/{name}/data"],
-    ):
-        blockdev.run(argv, stdin_text=None)
-    yield name
-    blockdev.attempt(["umount", str(tmp_path / "data")])
-    blockdev.attempt(["vgchange", "--activate", "n", name])
+    try:
+        for argv in (
+            ["pvcreate", opened],
+            ["vgcreate", name, opened],
+            ["lvcreate", "--name", "data", "--size", "16M", "--yes", name],
+            ["mkfs.btrfs", "--mixed", f"/dev/{name}/data"],
+        ):
+            blockdev.run(argv, stdin_text=None)
+        yield name
+    finally:
+        blockdev.attempt(["umount", str(tmp_path / "data")])
+        blockdev.attempt(["vgchange", "--activate", "n", name])
 
 
 def test_umount_closes_a_disk_without_a_file_system(lim, without_a_file_system):

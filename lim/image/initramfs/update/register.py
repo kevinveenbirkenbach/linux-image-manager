@@ -99,9 +99,6 @@ def answer(key: str, data: dict) -> None:
 
 
 def answered(output: str, key: str) -> object:
-    # Exception: other accounts of the target may write into its terminal at any moment (wall,
-    # write), even into the middle of the answer, so only a text with the right seal is read, and
-    # a flood of false marks ends in "no answer" instead of hours of checking.
     for match in islice(ANSWER.finditer(output), MAX_MARKS):
         text = output[match.end() : match.end() + int(match[2])]
         if hmac.compare_digest(match[1], _seal(key, text)):

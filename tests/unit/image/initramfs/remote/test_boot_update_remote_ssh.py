@@ -31,7 +31,7 @@ class TestSshArgv:
         assert argv[:2] == ["torsocks", "ssh"]
         assert "StrictHostKeyChecking=yes" in argv
         assert f"HostKeyAlias={hostkeys.system_host_key_alias('pi')}" in argv
-        assert f"UserKnownHostsFile={hostkeys.known_hosts_path(tmp_path)}" in argv
+        assert f'UserKnownHostsFile="{hostkeys.known_hosts_path(tmp_path)}"' in argv
         assert argv[argv.index("--") + 1] == f"op@{KEPT_ONION}"
         assert "-i" not in argv
 
@@ -40,7 +40,7 @@ class TestSshArgv:
         argv = remote_target.ssh_argv(_connection(tmp_path, address), ["true"], tty=False)
         assert {
             "GlobalKnownHostsFile=/dev/null",
-            f"UserKnownHostsFile={hostkeys.known_hosts_path(tmp_path)}",
+            f'UserKnownHostsFile="{hostkeys.known_hosts_path(tmp_path)}"',
             "StrictHostKeyChecking=yes",
         } <= set(argv[: argv.index("--")])
 

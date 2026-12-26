@@ -58,12 +58,11 @@ def setup() -> None:
 
         encrypt.encrypt(disk, partition_path, passphrase, undo)
         target = identify(device, partition_path)
-        open_new_mapping(target, undo, passphrase)
+        mapper_path = open_new_mapping(target, undo, passphrase)
 
         ui.info("Creating the Btrfs file system...")
-        runner.run(["mkfs.btrfs", target.mapper_path], sudo=True)
-        encrypt.keep_new_volume([target.mapper_name], undo)
-        encrypt.mount_new_volume(target.mapper_path, target.mount_path, undo)
+        encrypt.make_volume([], [mapper_path], undo)
+        encrypt.mount_new_volume(mapper_path, target.mount_path, undo)
 
     ui.success(f"{disk.path} is encrypted and mounted on {target.mount_path}.")
     ui.info(BEFORE_UNPLUGGING)
@@ -82,15 +81,15 @@ def _missing_disk(
 
 
 def _options(volume: filesystem.Filesystem, disks: dict[str, list[str] | None]) -> list[str]:
-    options = volume.mount_options()
-    if not volume.in_fstab() or all(opened_by_its_key(row, path) for path, row in disks.items()):
+    options, restricted = volume.mount_options(), [*filesystem.UNREGISTERED_OPTIONS]
+    if options == restricted or all(opened_by_its_key(row, path) for path, row in disks.items()):
         return options
     ui.warning(
         "lim could not open every disk of this file system with a key file from "
         f"{luks.CRYPTTAB_PATH}. Another disk can carry the same UUID, so lim adds nosuid,nodev to "
         f"the options of the line in {luks.FSTAB_PATH}: no program on it gets the rights of root."
     )
-    return [*options, *filesystem.UNREGISTERED_OPTIONS]
+    return [*options, *restricted]
 
 
 def _others(

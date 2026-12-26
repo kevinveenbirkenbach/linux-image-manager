@@ -187,16 +187,16 @@ flowchart TD
   `lim-select-device`, `lim-unlock`, `lim-rescue` and `lim-boot-update`,
   each as `skills/<name>/SKILL.md` whose front matter carries `name` and
   `description`.
-- [ ] Every skill another skill calls by name exists under `skills/`,
+- [x] Every skill another skill calls by name exists under `skills/`,
   checked by a lint test under `tests/lint/`.
-- [ ] `make install-skills` is a Makefile target; after it, `ls -l
+- [x] `make install-skills` is a Makefile target; after it, `ls -l
   ~/.agents/skills/lim-setup-device ~/.claude/skills/lim-setup-device` shows
   symbolic links into the repository's `skills/` directory.
-- [ ] A second `make install-skills` run exits 0 and leaves the links
+- [x] A second `make install-skills` run exits 0 and leaves the links
   unchanged.
-- [ ] Every `lim --type <command>` named in `skills/` is a key of `COMMANDS` in
+- [x] Every `lim --type <command>` named in `skills/` is a key of `COMMANDS` in
   `lim/cli.py`, checked by a lint test under `tests/lint/`.
-- [ ] The README names `make install-skills` and the steps to add a hardware
+- [x] The README names `make install-skills` and the steps to add a hardware
   profile.
 
 ### Hardware profiles
@@ -209,23 +209,23 @@ flowchart TD
 - [ ] Unlocking an encrypted Raspberry Pi OS disk takes at most a quarter of
   the memory of a 512 MB board, because the kernel, the initramfs and Tor need
   room too; a unit test checks every Raspberry Pi OS image of the catalog.
-- [ ] The loader lives in `lim/core/profiles.py`, and `lim/` holds no more than
+- [x] The loader lives in `lim/core/profiles.py`, and `lim/` holds no more than
   12 entries.
-- [ ] Every profile names architecture, partition layout, the lim command it
+- [x] Every profile names architecture, partition layout, the lim command it
   uses and the proposed answers; a profile missing one of these fields fails
   the profile unit test.
-- [ ] A profile whose command is `guided` or `image` also names distribution
+- [x] A profile whose command is `guided` or `image` also names distribution
   and catalog reference; a profile whose command is `raid1` needs neither.
 - [ ] The x86 mini-PC profile names `image` and the RAID1 server profile names
   `raid1`.
-- [ ] Every catalog reference in a profile resolves to an existing key of
+- [x] Every catalog reference in a profile resolves to an existing key of
   `lim/distributions.yml` (for example `arch_rpi_images` `"4"` or
   `raspios_images` `lite64`); an unknown key fails the profile unit test.
-- [ ] `lim --type profiles` lists every profile name, exits 0 and needs no
+- [x] `lim --type profiles` lists every profile name, exits 0 and needs no
   root.
-- [ ] `lim --type guided --profile <name>` pre-selects the choices of that
+- [x] `lim --type guided --profile <name>` pre-selects the choices of that
   profile in guided; an unknown profile name exits non-zero.
-- [ ] No file under `skills/` parses YAML, checked by a lint test under
+- [x] No file under `skills/` parses YAML, checked by a lint test under
   `tests/lint/`.
 
 ### Device safety in lim
@@ -233,7 +233,7 @@ flowchart TD
 - [ ] lim refuses the disk holding the running `/` mount, including every
   `/dev/disk/by-id/` alias of it, for every command that selects a device; a
   unit test proves it with a fake `lsblk` and `findmnt` output.
-- [ ] Every command with a plan step also refuses a device in use: one with a
+- [x] Every command with a plan step also refuses a device in use: one with a
   mounted partition or mapper, or one the kernel refuses to open exclusively
   because swap, LUKS, LVM, RAID, btrfs or ZFS holds it. This covers what the
   root-disk check cannot name: a ZFS root, the further disks of a btrfs root
@@ -249,7 +249,7 @@ flowchart TD
   boot partition'; a unit test asserts it.
 - [ ] `backup`, `chroot` and `mount` print no plan and ask for no typed name;
   a unit test asserts it.
-- [ ] A typed name that differs from the device name aborts with a non-zero
+- [x] A typed name that differs from the device name aborts with a non-zero
   exit and nothing written; a unit test asserts that no write function is
   called.
 - [ ] The typed name confirms one plugged-in disk, not a device path: right
@@ -259,7 +259,7 @@ flowchart TD
   taken into use since then. Unit tests prove it for every erasing command,
   and a root end-to-end test of `single` proves that a disk swapped in while
   lim asks for the name keeps its data.
-- [ ] From the typed name until lim ends no other disk gets the name of the
+- [x] From the typed name until lim ends no other disk gets the name of the
   confirmed one, because lim keeps that disk open; a root end-to-end test of
   the plan step shows it on a loop device. Not covered: a card swapped in its
   reader while `cryptsetup` itself asks for a passphrase.
@@ -271,7 +271,7 @@ flowchart TD
 - [ ] The skill identifies the device through `lim-select-device`, which asks
   for a `/dev/disk/by-id/` path, answers a kernel name such as `/dev/sda`
   with the matching by-id paths and asks again.
-- [ ] Neither skill implements the plan step or the root-disk refusal; both
+- [x] Neither skill implements the plan step or the root-disk refusal; both
   stay in lim.
 - [ ] For a profile whose command is `guided` the skill prints
   `lim --type guided --profile <name>` and does not run it itself.
@@ -287,7 +287,7 @@ flowchart TD
 
 - [ ] `lim-unlock` hands over `lim --type remote-unlock` for a saved record and
   lists the saved names in `~/.config/lim/unlocks/` when the name is unknown.
-- [ ] `lim-rescue` names `lim --type chroot` as its only lim command, read at
+- [x] `lim-rescue` names `lim --type chroot` as its only lim command, read at
   acceptance; a lint test pinning that text is a text-presence test, which
   the repository's quality check refuses.
 - [ ] After `lim --type chroot` ends, `lsblk` lists no LUKS mapper and no
@@ -306,7 +306,7 @@ flowchart TD
 ### Tests
 
 - Unit
-  - [ ] Profile schema, the image-field rule and catalog-key resolution are
+  - [x] Profile schema, the image-field rule and catalog-key resolution are
     covered by unit tests in `tests/unit/catalog/test_profiles.py`, next to the
     tests of the catalog the profiles resolve against (pick 1e269bcc: no
     `tests/unit` subpackage mirrors `lim/core`, and `tests/unit` is at the
@@ -317,7 +317,7 @@ flowchart TD
     tests with a fake `lsblk` and `findmnt` output, placed in existing test
     files or `tests/unit` subpackages; no new file sits at the top level of
     `tests/unit`.
-  - [ ] The `COMMANDS` check of every skill and the no-YAML-parsing check live
+  - [x] The `COMMANDS` check of every skill and the no-YAML-parsing check live
     under `tests/lint/` as repository-shape lint and run without root.
 - Integration
   - [ ] A rootless test drives `lim --type profiles` and

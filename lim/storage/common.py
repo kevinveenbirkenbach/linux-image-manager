@@ -1,6 +1,5 @@
 import re
 import shlex
-import shutil
 import tempfile
 from dataclasses import dataclass
 from functools import partial
@@ -16,7 +15,6 @@ from lim.storage.undo import Undo
 MAPPER_FOLDER = "/dev/mapper/"
 NAME_PREFIX = "encrypteddrive-"
 MOUNT_ROOT = Path("/media")
-UDEV_SECONDS = 30
 
 
 @dataclass(frozen=True)
@@ -184,8 +182,7 @@ def open_new_mapping(target: StorageTarget, undo: Undo, passphrase: str) -> str:
 
 def run_fdisk(disk_path: str, answers: str, flags: list[str]) -> None:
     runner.run(["fdisk", *flags, disk_path], input_text=answers, sudo=True)
-    if shutil.which("udevadm"):
-        runner.run(["udevadm", "settle", f"--timeout={UDEV_SECONDS}"], sudo=True, check=False)
+    runner.wait_for_partitions()
 
 
 def _clear_staging(volume: Path) -> None:

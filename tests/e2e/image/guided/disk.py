@@ -14,15 +14,15 @@ class Disk:
     boot: Path
     root: Path
 
-    def _table(self, name: str) -> list[list[str]]:
+    def table(self, name: str) -> list[list[str]]:
         lines = (self.root / "etc" / name).read_text().splitlines()
         return [line.split() for line in lines if line.strip() and not line.startswith("#")]
 
     def mount_sources(self) -> dict[str, str]:
-        return {fields[1]: fields[0] for fields in self._table("fstab")}
+        return {fields[1]: fields[0] for fields in self.table("fstab")}
 
     def mapping_sources(self) -> dict[str, str]:
-        return {fields[0]: fields[1] for fields in self._table("crypttab")}
+        return {fields[0]: fields[1] for fields in self.table("crypttab")}
 
     def hooks(self) -> list[str]:
         _, (path, array) = mkinitcpio_hooks.effective_hooks(self.root)
@@ -37,15 +37,23 @@ class Disk:
 
 
 @contextlib.contextmanager
-def opened(device: str, workdir: Path) -> Iterator[Disk]:
+def _opened(device: str, workdir: Path, options: str) -> Iterator[Disk]:
     luks = f"{device}p2"
     mapper_name = f"lim-e2e-check-{device.removeprefix('/dev/')}"
     with (
-        blockdev.mounted(f"{device}p1", workdir / "finished-boot") as boot,
+        blockdev.mounted_with(options, f"{device}p1", workdir / "finished-boot") as boot,
         blockdev.unlocked(luks, answers.LUKS_PHRASE, mapper_name) as mapper,
-        blockdev.mounted(mapper, workdir / "finished-root") as root,
+        blockdev.mounted_with(options, mapper, workdir / "finished-root") as root,
     ):
         yield Disk(blockdev.uuid(f"{device}p1"), blockdev.uuid(luks), boot, root)
+
+
+def opened(device: str, workdir: Path) -> contextlib.AbstractContextManager[Disk]:
+    return _opened(device, workdir, "ro")
+
+
+def opened_for_writing(device: str, workdir: Path) -> contextlib.AbstractContextManager[Disk]:
+    return _opened(device, workdir, "rw")
 
 
 def assert_found_by_uuid(disk: Disk) -> None:

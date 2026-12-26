@@ -2,6 +2,7 @@ import contextlib
 import hashlib
 import os
 import pwd
+import uuid
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -14,11 +15,13 @@ from tests.e2e.fixtures import account
 from tests.e2e.image import blockdev
 from tests.e2e.image.source import artifacts
 from tests.e2e.image.source.mirror import Mirror
-from tests.e2e.image.source.signing import SigningKey
+from tests.e2e.image.source.signing import GpgHome, SigningKey, lim_home
 
 PREFIX = "lim-e2e-"
 ARCH_RPI_VERSION = "4"
 MANJARO_RELEASE = "25"
+RASPIOS_VARIANT = "lite64"
+RETROPIE_VERSION = "4"
 LUKS_MEMORY_COST = "32000"
 
 
@@ -79,7 +82,23 @@ class World:
             "image": self.disk_image,
             "checksum": self.disk_checksum,
         }
+        entries["raspios_images"][RASPIOS_VARIANT] = {
+            **entries["raspios_images"][RASPIOS_VARIANT],
+            "source_url": f"{self.mirror.url}{self.disk_image}",
+            "image": self.disk_image,
+            "sha256": self.disk_checksum,
+            "luks_memory_cost": LUKS_MEMORY_COST,
+        }
+        entries["retropie_images"][RETROPIE_VERSION]["architecture"] = "aarch64"
         path = self.workdir / "catalog.yml"
+        path.write_text(yaml.safe_dump(entries))
+        return path
+
+    def pins(self) -> Path:
+        entries = yaml.safe_load(config.PINS_PATH.read_text())
+        for image in entries["retropie"]["images"].values():
+            image.update(image=self.disk_image, sha256=self.disk_checksum)
+        path = self.workdir / "pins.yml"
         path.write_text(yaml.safe_dump(entries))
         return path
 
@@ -114,6 +133,36 @@ class World:
 
     def downloaded(self) -> list[str]:
         return [path.lstrip("/") for path in self.mirror.requests if path.startswith(f"/{PREFIX}")]
+
+
+@contextlib.contextmanager
+def signing_key(name: str) -> Iterator[SigningKey]:
+    home = GpgHome(f"lim-{name}-")
+    try:
+        yield SigningKey(home, f"lim e2e {name} <{name}@lim.invalid>")
+    finally:
+        home.close()
+
+
+@contextlib.contextmanager
+def opened_world(signer: SigningKey, workdir: Path) -> Iterator[World]:
+    lim_gnupg = lim_home()
+    mirror = Mirror()
+    mirror.start()
+    try:
+        world = World(
+            mirror,
+            signer,
+            lim_gnupg.path,
+            workdir,
+            uuid.uuid4().hex[:12],
+            hashlib.sha256(b"").hexdigest(),
+        )
+        world.publish_key()
+        yield world
+    finally:
+        mirror.stop()
+        lim_gnupg.close()
 
 
 def publish_rootfs(world: World, folder: Path, tools: list[Path]) -> None:

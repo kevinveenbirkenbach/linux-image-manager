@@ -1,4 +1,5 @@
 import os
+import shutil
 import signal
 from pathlib import Path
 
@@ -80,7 +81,7 @@ def test_single_drive_setup_command_sequence(fake_runner, answers, staging, medi
 @pytest.mark.usefixtures("block_devices", "staging")
 @pytest.mark.parametrize("udevadm", ["/usr/bin/udevadm", None], ids=["with-udev", "without-udev"])
 def test_every_fdisk_run_is_followed_by_a_wait_for_udev(fake_runner, answers, monkeypatch, udevadm):
-    monkeypatch.setattr(common.shutil, "which", lambda _tool: udevadm)
+    monkeypatch.setattr(shutil, "which", lambda _tool: udevadm)
     answers(*SINGLE_ANSWERS)
     single_drive.setup()
     waits = [["udevadm", "settle", "--timeout=30"]] * (udevadm is not None)

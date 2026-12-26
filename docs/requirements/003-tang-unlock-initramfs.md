@@ -159,14 +159,14 @@ flowchart TD
   of Tor's SOCKS port with `socks5h`, and the built initramfs contains the
   Tor client binary and the onion client authorization key, checked by its
   content list.
-- [ ] A `--tang-transport-config` file that group or others can read is
+- [x] A `--tang-transport-config` file that group or others can read is
   refused before any write: lim exits non-zero naming the file and its mode.
   So is a file that names a JSON key twice. After a successful bind lim
   deletes that file.
-- [ ] A direct Tang URL outside the allowed IPs of the WireGuard config, or
+- [x] A direct Tang URL outside the allowed IPs of the WireGuard config, or
   for `tor` not the onion address of the Tor config, is refused before any
   write.
-- [ ] The relay URL of `--tang-relay-url` is checked on its own, never
+- [x] The relay URL of `--tang-relay-url` is checked on its own, never
   against the WireGuard or Tor rule: its host must be a literal IP address
   equal to the site probe's relay address in the transport config. A
   hostname, a URL with user info, or any other address is refused before
@@ -174,7 +174,7 @@ flowchart TD
 
 ### Binding
 
-- [ ] Binding needs no Tang connection: `--tang-adv FILE` takes the
+- [x] Binding needs no Tang connection: `--tang-adv FILE` takes the
   advertisement that the role of requirement 004 exports for this server at
   deploy, and lim passes it to `clevis luks bind` as `adv`, so binding works
   while the release window is closed; `--tang-url` without `--tang-adv` exits
@@ -396,8 +396,8 @@ flowchart TD
     within the configured timeout.
   - [ ] With Tang unreachable at boot and reachable a minute later, the guest
     unlocks by itself through the retry.
-  - [ ] With a Tang container that refuses every recovery request, standing
+  - [x] With a Tang container that refuses every recovery request, standing
     in for the closed release window of requirement 004, the guest stays at
     the dropbear prompt.
-  - [ ] The QEMU guest boots with one boot file changed on the disk image,
+  - [x] The QEMU guest boots with one boot file changed on the disk image,
     and a fake watcher receives the tamper report naming that file.

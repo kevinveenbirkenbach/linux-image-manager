@@ -197,29 +197,29 @@ flowchart TD
 
 ### Questions
 
-- [ ] A yes/no question takes `y`, `yes`, `n`, `no` and Enter in any case and
+- [x] A yes/no question takes `y`, `yes`, `n`, `no` and Enter in any case and
   repeats itself after any other answer; a unit test proves it.
 - [ ] When the answers come from a pipe, lim ends with a failure where it would
   ask a terminal again. It does not show that answer and leaves the next line in
   the pipe; unit tests prove it for every question that repeats itself.
-- [ ] A piped line that is no address, but stands where `remote-unlock` asks for
+- [x] A piped line that is no address, but stands where `remote-unlock` asks for
   one, is not shown and reaches no program; a unit test proves it.
-- [ ] The question about zeros takes `y`, `yes`, `n`, `no`, Enter and a number of
+- [x] The question about zeros takes `y`, `yes`, `n`, `no`, Enter and a number of
   blocks, does what each of them says and repeats itself after any other
   answer; unit tests prove it.
 - [ ] A new passphrase and a new password are asked again until both entries are
   equal and are not shown where lim can hide them; unit tests prove it, also for
   `guided` and for `image`.
-- [ ] An unknown disk name, an unknown entry of a list, a hostname with
+- [x] An unknown disk name, an unknown entry of a list, a hostname with
   characters it may not have, a key file that does not exist and a private key
   are each asked again; unit tests prove it.
-- [ ] `image` takes `linux` in any case and never reads an empty answer as another
+- [x] `image` takes `linux` in any case and never reads an empty answer as another
   operating system; a unit test proves it.
-- [ ] `guided`, `image`, `single` and `chroot` ask again when the name is a
+- [x] `guided`, `image`, `single` and `chroot` ask again when the name is a
   partition and not a whole disk; a unit test proves it.
 - [ ] `guided`, `image`, `single` and `raid1` ask no question after "That was the
   last question"; unit tests and the root end-to-end tests prove it.
-- [ ] `--auto-confirm` skips only the Enter that starts a command. The typed
+- [x] `--auto-confirm` skips only the Enter that starts a command. The typed
   name of the disk is still asked.
 
 ### Passphrase
@@ -229,7 +229,7 @@ flowchart TD
   unit tests assert that no argument and no output holds it.
 - [ ] lim says so before it reads a secret that it cannot hide; a unit test proves
   it.
-- [ ] A secret comes from the pipe when the other answers do, whole or not at
+- [x] A secret comes from the pipe when the other answers do, whole or not at
   all, and what lim does not ask for reaches the program it starts; unit tests
   prove both.
 - [ ] `single` with a full overwrite finishes; a root end-to-end test proves it
@@ -237,42 +237,42 @@ flowchart TD
 
 ### Failures
 
-- [ ] No failure, Ctrl+C, end of input, closed pipe or missing standard stream
+- [x] No failure, Ctrl+C, end of input, closed pipe or missing standard stream
   ends in a Python traceback; unit tests prove each.
-- [ ] `SIGINT`, `SIGTERM` and `SIGHUP` each end a command with their own sentence;
+- [x] `SIGINT`, `SIGTERM` and `SIGHUP` each end a command with their own sentence;
   a unit test proves it.
-- [ ] A pipe that closes while lim works stops no clean-up, and the failure is
+- [x] A pipe that closes while lim works stops no clean-up, and the failure is
   shown on the terminal; a unit test proves it.
-- [ ] A second Ctrl+C stops neither the clean-up nor the report; unit tests prove
+- [x] A second Ctrl+C stops neither the clean-up nor the report; unit tests prove
   both.
 - [ ] After a failure `guided` and `image` print either that no disk was changed
   or which disk is unfinished; `single` and `raid1` print that nothing was
   changed, that everything is undone, or what is left; unit tests prove it.
-- [ ] A failure is printed once: before the undo starts in the commands of
+- [x] A failure is printed once: before the undo starts in the commands of
   requirement 009, and after the clean-up in the others; unit tests prove it.
-- [ ] The clean-up unmounts only folders that are mounted.
+- [x] The clean-up unmounts only folders that are mounted.
 
 ### Single commands
 
-- [ ] `guided` saves the full path of the SSH key when the user typed `~/` or a
+- [x] `guided` saves the full path of the SSH key when the user typed `~/` or a
   relative path; a unit test proves it.
-- [ ] `remote-unlock` ends with 1 and a sentence after a refused connection, after
+- [x] `remote-unlock` ends with 1 and a sentence after a refused connection, after
   a connection that was cut and after a passphrase the device did not take, for
   both kinds of images; a unit test proves the exit code, end-to-end tests
   against a local `sshd` prove the rest.
-- [ ] `remote-unlock` asks again for a number that is not in the list, and refuses
+- [x] `remote-unlock` asks again for a number that is not in the list, and refuses
   a typed address without a pinned host key before the next question; unit tests
   prove both.
-- [ ] `chroot` copies no qemu into an image this machine runs by itself and
+- [x] `chroot` copies no qemu into an image this machine runs by itself and
   offers to install it for one it cannot run; unit tests prove both.
-- [ ] `chroot` ends with 0 after a failed last command and after a Ctrl+C in its
+- [x] `chroot` ends with 0 after a failed last command and after a Ctrl+C in its
   shell; unit tests prove both.
-- [ ] `raid1` never accepts one disk twice; a unit test proves it.
-- [ ] `umount` closes a RAID1 whose disks are partitions; a unit test proves it.
-- [ ] A missing tool is named before the first question about a disk in `single`,
+- [x] `raid1` never accepts one disk twice; a unit test proves it.
+- [x] `umount` closes a RAID1 whose disks are partitions; a unit test proves it.
+- [x] A missing tool is named before the first question about a disk in `single`,
   `raid1`, `mount`, `single-boot` and `raid1-boot`; a disk without Btrfs needs no
   `btrfs` tool; unit tests prove both.
-- [ ] A download writes one line into a pipe or a log and its bar only on a
+- [x] A download writes one line into a pipe or a log and its bar only on a
   terminal; a unit test proves it.
 - [ ] `backup` still refuses an existing file and an unfinished one; the tests of
   requirement 009 prove it.
@@ -281,7 +281,7 @@ flowchart TD
 
 - [ ] `lim --help` starts with how to start, lists every key of `COMMANDS` with
   one sentence and groups the flags by command.
-- [ ] The command table in `README.md` holds the same commands as `COMMANDS`,
+- [x] The command table in `README.md` holds the same commands as `COMMANDS`,
   checked by a lint test under `tests/lint/`.
 - [ ] The security notes in `README.md` and `lim --help` claim what they claimed
   before.
@@ -293,7 +293,7 @@ flowchart TD
     `tests/unit/cli/test_storage_dialogues.py`, image commands in
     `tests/unit/image/setup/`; they check behaviour, not a wording.
 - Integration
-  - [ ] `tests/integration/test_guided_profile_integration.py` runs `guided` up
+  - [x] `tests/integration/test_guided_profile_integration.py` runs `guided` up
     to a wrong typed name and asserts that lim says that no disk was changed.
 - E2E
   - [ ] The scripted dialogues in `tests/e2e/storage/` and `tests/e2e/image/`

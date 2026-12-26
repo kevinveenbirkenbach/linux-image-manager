@@ -39,7 +39,6 @@ _TAG_FILE = 1
 _TAG_CPU_ARCH = 6
 _STRING_TAGS = (4, 5)
 _TAG_COMPATIBILITY = 32
-# Exception: v6T2 (8) sits between v6KZ and v7 but needs Thumb-2, which the ARM1176 lacks.
 _ARMV6_CPU_ARCHS = frozenset((0, 1, 2, 3, 4, 5, 6, 7, 9))
 
 _BINFMT_INSTALLERS = {

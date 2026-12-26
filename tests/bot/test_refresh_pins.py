@@ -49,7 +49,7 @@ def pin(tag, sha256):
 @pytest.fixture
 def latest(monkeypatch):
     def serve(answer):
-        monkeypatch.setattr(refresh_pins, "github", lambda path, token: answer)
+        monkeypatch.setattr(refresh_pins, "github", lambda _path, _token: answer)
 
     return serve
 
@@ -79,13 +79,13 @@ class TestRefreshRelease:
 class TestRefreshRetroflag:
     def test_moved_branch_with_the_same_script_keeps_the_pin(self, latest, monkeypatch, tmp_path):
         latest({"sha": "new"})
-        monkeypatch.setattr(refresh_pins, "hash_url", lambda url, workdir: DIGEST)
+        monkeypatch.setattr(refresh_pins, "hash_url", lambda _url, _workdir: DIGEST)
         current = {"commit": "old", "sha256": DIGEST}
         assert refresh_pins.refresh_retroflag(current, "token", tmp_path) is current
 
     def test_changed_script_moves_the_pin(self, latest, monkeypatch, tmp_path):
         latest({"sha": "new"})
-        monkeypatch.setattr(refresh_pins, "hash_url", lambda url, workdir: "b" * 64)
+        monkeypatch.setattr(refresh_pins, "hash_url", lambda _url, _workdir: "b" * 64)
         refreshed = refresh_pins.refresh_retroflag(
             {"commit": "old", "sha256": DIGEST}, "token", tmp_path
         )
@@ -104,7 +104,7 @@ class TestRefreshAlarm:
             monkeypatch.setattr(
                 refresh_pins,
                 "_gpg",
-                lambda arguments, gnupg: refresh_pins.subprocess.CompletedProcess(
+                lambda arguments, _gnupg: refresh_pins.subprocess.CompletedProcess(
                     arguments, 0, packets if "--list-packets" in arguments else status, ""
                 ),
             )
@@ -190,12 +190,12 @@ class TestGpg:
 
 class TestRefresh:
     def test_unreachable_source_keeps_its_pin_and_the_rest_refreshes(self, monkeypatch, tmp_path):
-        def unreachable(*arguments):
+        def unreachable(*_given):
             raise OSError("offline")
 
         monkeypatch.setattr(refresh_pins, "refresh_alarm", unreachable)
-        monkeypatch.setattr(refresh_pins, "refresh_retroflag", lambda *arguments: "fresh")
-        monkeypatch.setattr(refresh_pins, "refresh_release", lambda *arguments: "fresh")
+        monkeypatch.setattr(refresh_pins, "refresh_retroflag", lambda *_given: "fresh")
+        monkeypatch.setattr(refresh_pins, "refresh_release", lambda *_given: "fresh")
         current = dict.fromkeys(
             ("alarm_signature_not_before", "retroflag", *refresh_pins.RELEASE_ASSETS), "stale"
         )

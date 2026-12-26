@@ -9,6 +9,7 @@ from lim.core import fsutil, luks, readonly, runner, system, ui
 from lim.core.device import Device
 from lim.core.errors import LimError
 from lim.image import crossarch
+from lim.image.acquire.resolver import BorrowedResolver
 
 CHROOT_BINDS = ("dev", "sys", "proc", "dev/pts")
 QEMU_SOURCE = Path("/usr/bin/qemu-arm-static")
@@ -34,6 +35,7 @@ class ImageSession:
         self.boot_partition_uuid: str | None = None
         self.root_partition_uuid: str | None = None
         self.mounted_binds: list[tuple[str, str]] = []
+        self.resolver: BorrowedResolver | None = None
         self.stays_open = False
 
     def make_working_folder(self) -> None:
@@ -151,13 +153,8 @@ class ImageSession:
             )
 
     def copy_resolv_conf(self) -> None:
-        fsutil.refuse_symlinks(self.root_mount_path, self.root_mount_path / "etc")
-        etc = f"{self.root_mount_path}/etc/"
-        copied = runner.run(
-            ["cp", "--remove-destination", "/etc/resolv.conf", etc], sudo=True, check=False
-        )
-        if copied.returncode != 0:
-            ui.warning("/etc/resolv.conf was not copied, so the image may find no network.")
+        self.resolver = BorrowedResolver(self.root_mount_path)
+        self.resolver.borrow()
 
     def _end_pacman_agent(self) -> None:
         root = self.root_mount_path
@@ -190,6 +187,8 @@ class ImageSession:
         root = self.root_mount_path
         if root is not None:
             self._end_pacman_agent()
+            if self.resolver is not None:
+                self.resolver.give_back()
             for _, target in reversed(self.mounted_binds):
                 self._umount(target, lazy=target.startswith(f"{root}/dev"))
             self.mounted_binds = []

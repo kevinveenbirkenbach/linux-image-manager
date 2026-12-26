@@ -174,7 +174,8 @@ def _command_arguments(
         parser.error("--profile needs --type guided.")
     if args.type == "boot-update":
         return (options, mode, tang), {}
-    if any(astuple(options)) or any(astuple(mode)):
+    named = options.unlock_target is not None or mode.remote_requested()
+    if any(astuple(options)) or mode.running_system or named:
         parser.error("boot-update options need --type boot-update.")
     if args.type == "image":
         return (tang,), {}
