@@ -6,6 +6,8 @@ from lim.image.initramfs.base import InitramfsBackend
 FSTAB_PATH = "etc/fstab"
 BOOT_MASK_OPTIONS = ("fmask=0177", "dmask=0077")
 _MASK_OPTION_PREFIXES = ("umask=", "fmask=", "dmask=")
+_OWNED_BY_ROOT = ("uid=0", "uid=root")
+_MOUNTED_BY_ANYONE = ("user", "users")
 _OPTIONS_FIELD = 3
 _OTHERS = 0o077
 
@@ -24,15 +26,21 @@ def _keeps_others_out(masks: list[str]) -> bool:
     return names in ({"umask"}, {"fmask", "dmask"}) and all(mask.endswith("77") for mask in masks)
 
 
+def _gives_away(option: str) -> bool:
+    foreign = option.startswith("uid=") and option not in _OWNED_BY_ROOT
+    return foreign or option in _MOUNTED_BY_ANYONE
+
+
 def _restricted(line: str) -> str:
     if not _is_boot_mount(line):
         return line
     fields = line.split()
     options = fields[_OPTIONS_FIELD].split(",")
     masks = [option for option in options if option.startswith(_MASK_OPTION_PREFIXES)]
-    if _keeps_others_out(masks):
+    given_away = [option for option in options if _gives_away(option)]
+    if _keeps_others_out(masks) and not given_away:
         return line
-    kept = [option for option in options if option not in masks]
+    kept = [option for option in options if option not in (*masks, *given_away)]
     fields[_OPTIONS_FIELD] = ",".join([*kept, *BOOT_MASK_OPTIONS])
     return "  ".join(fields)
 
@@ -57,12 +65,13 @@ def private_config(backend: InitramfsBackend, root: Path) -> dict[Path, str]:
     return {**mounts, **backend.private_image_config(root)}
 
 
-def _close_images(root: Path) -> bool:
-    found = [path for path in (root / "boot").glob("initrd.img*") if not path.is_symlink()]
-    readable = [path for path in found if path.is_file() and path.stat().st_mode & _OTHERS]
-    for path in readable:
-        path.chmod(0o600)
-    return bool(readable)
+def open_images(root: Path, boot_mount: Path) -> list[Path]:
+    folder = root / "boot"
+    if boot_mount == folder:
+        return []
+    fsutil.refuse_symlinks(root, folder)
+    found = [path for path in sorted(folder.glob("initrd.img*")) if not path.is_symlink()]
+    return [path for path in found if path.is_file() and path.stat().st_mode & _OTHERS]
 
 
 def _rotation_flags(backend: InitramfsBackend, root: Path) -> list[str]:
@@ -80,8 +89,10 @@ def close(backend: InitramfsBackend, root: Path, boot_mount: Path) -> None:
     for path, text in changed.items():
         ui.info(f"Closing the initramfs to other accounts in {path}...")
         fsutil.write_exact(path, text)
-    closed = boot_mount != root / "boot" and _close_images(root)
-    if changed or closed:
+    images = open_images(root, boot_mount)
+    for path in images:
+        path.chmod(0o600)
+    if changed or images:
         ui.warning(
             "Until now every account on this system could read the keys of its remote unlock. "
             "The new rights count from its next start. After that, replace the keys: run "

@@ -17,6 +17,7 @@ _DROPBEAR_KEY_KINDS = ("ed25519", "ecdsa", "rsa")
 _RETAINED_SUFFIXES = (".bak", ".dpkg-bak", ".dpkg-old", ".old-dkms")
 INITRAMFS_CONF_PATH = "etc/initramfs-tools/initramfs.conf"
 INITRAMFS_UMASK_LINE = "UMASK=0077"
+_TOUCHES_UMASK = re.compile(r"(?!\s*#).*\bUMASK\b")
 REGENERATE_HOST_KEYS_UNIT = "regenerate_ssh_host_keys.service"
 
 
@@ -149,7 +150,7 @@ class InitramfsToolsBackend(InitramfsBackend):
         if not path.is_file():
             return {}
         text = fsutil.read_exact(path)
-        settings = [line for line in text.splitlines() if line.startswith("UMASK=")]
+        settings = [line for line in text.splitlines() if _TOUCHES_UMASK.match(line)]
         if settings[-1:] == [INITRAMFS_UMASK_LINE]:
             return {path: text}
         return {path: "\n".join([text.removesuffix("\n"), INITRAMFS_UMASK_LINE, ""])}

@@ -129,7 +129,7 @@ class TestCheck:
     def test_current_image_reports_current(self, tmp_path):
         backend = InitramfsToolsBackend()
         self._install_tor(backend, tmp_path)
-        assert files.report(backend, tmp_path, _options()) is True
+        assert files.report(backend, tmp_path, tmp_path / "boot", _options()) is True
 
     def test_changed_and_missing_files_are_reported(self, tmp_path, capsys):
         backend = InitramfsToolsBackend()
@@ -137,7 +137,7 @@ class TestCheck:
         tor = backend.tor_files(tmp_path)
         tor[0][1].write_text("old hook\n")
         tor[1][1].unlink()
-        assert files.report(backend, tmp_path, _options()) is False
+        assert files.report(backend, tmp_path, tmp_path / "boot", _options()) is False
         out = capsys.readouterr().out
         assert "changed  /etc/initramfs-tools/hooks/tor" in out
         assert "missing  /etc/initramfs-tools/scripts/init-premount/tor" in out

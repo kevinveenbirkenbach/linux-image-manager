@@ -47,7 +47,7 @@ class TestUpdateImage:
             boot_update.update_image(make_options(), session, backend, NO_TANG)
         assert [digest(path) for path in watched] == before
         assert (root / keygen.ONION_STAGING_DIR / "hostname").read_text() == onion
-        assert files.report(backend, root, make_options()) is True
+        assert files.report(backend, root, root / "boot", make_options()) is True
         assert len(fake_runner.find("update-initramfs", "-u")) == 2
 
     @pytest.mark.usefixtures("fake_runner")

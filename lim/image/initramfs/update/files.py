@@ -6,6 +6,7 @@ from lim.core.errors import LimError
 from lim.image.initramfs.base import InitramfsBackend
 from lim.image.initramfs.update.options import CHECK_OUTDATED, BootUpdateOptions
 from lim.image.security import boot_rights
+from lim.image.security.tang import hashes
 
 CURRENT = "current"
 CHANGED = "changed"
@@ -84,12 +85,15 @@ def state(root: Path, desired: DesiredFile) -> str:
     return CURRENT if installed == desired.content else CHANGED
 
 
-def report(backend: InitramfsBackend, root: Path, options: BootUpdateOptions) -> bool:
+def report(
+    backend: InitramfsBackend, root: Path, boot_mount: Path, options: BootUpdateOptions
+) -> bool:
     states = [
         (desired.target, state(root, desired)) for desired in desired_files(backend, root, options)
     ]
+    states += [(image, CHANGED) for image in boot_rights.open_images(root, boot_mount)]
     for target, current in states:
-        ui.info(f"{current:<8} /{target.relative_to(root)}")
+        ui.info(f"{current:<8} /{hashes.escaped(str(target.relative_to(root)))}")
     return all(current == CURRENT for _, current in states)
 
 
