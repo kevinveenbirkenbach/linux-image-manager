@@ -176,7 +176,7 @@ def _update(
 
 def check_running_system(options: BootUpdateOptions, root: Path) -> bool:
     _require_mounted_boot(root)
-    return files.report(detect_backend(root), root, options)
+    return files.report(detect_backend(root), root, boot_dir(root), options)
 
 
 def update_running_system(
@@ -185,7 +185,7 @@ def update_running_system(
     _require_mounted_boot(root)
     target = RunningSystem(root, boot_dir(root))
     backend = detect_backend(root)
-    files.report(backend, root, options)
+    files.report(backend, root, target.boot_mount_path, options)
     run.refuse_unsafe(options, backend, root)
     sshd = sshd_unit() if options.rotate_system_host_keys else None
     _install_packages(options, target, backend)

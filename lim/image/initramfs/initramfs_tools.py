@@ -17,6 +17,7 @@ _DROPBEAR_KEY_KINDS = ("ed25519", "ecdsa", "rsa")
 _RETAINED_SUFFIXES = (".bak", ".dpkg-bak", ".dpkg-old", ".old-dkms")
 INITRAMFS_CONF_PATH = "etc/initramfs-tools/initramfs.conf"
 INITRAMFS_UMASK_LINE = "UMASK=0077"
+_TOUCHES_UMASK = re.compile(r"(?!\s*#).*\bUMASK\b")
 REGENERATE_HOST_KEYS_UNIT = "regenerate_ssh_host_keys.service"
 
 
@@ -142,6 +143,17 @@ class InitramfsToolsBackend(InitramfsBackend):
         ui.info("Generating the sshd host keys and keeping them at first boot...")
         hostkeys.generate_system_keys(root)
         chroot_run(root, ["systemctl", "mask", REGENERATE_HOST_KEYS_UNIT])
+
+    def private_image_config(self, root: Path) -> dict[Path, str]:
+        path = root / INITRAMFS_CONF_PATH
+        fsutil.refuse_symlinks(root, path)
+        if not path.is_file():
+            return {}
+        text = fsutil.read_exact(path)
+        settings = [line for line in text.splitlines() if _TOUCHES_UMASK.match(line)]
+        if settings[-1:] == [INITRAMFS_UMASK_LINE]:
+            return {path: text}
+        return {path: "\n".join([text.removesuffix("\n"), INITRAMFS_UMASK_LINE, ""])}
 
     def create_initramfs(self, root: Path) -> None:
         ui.info("Regenerating the Debian initramfs (update-initramfs)...")

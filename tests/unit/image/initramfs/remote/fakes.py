@@ -68,8 +68,10 @@ def running_root(tmp_path):
     firmware = root / "boot/firmware"
     shutil.move(session.boot_mount_path, firmware)
     (firmware / "config.txt").write_text("auto_initramfs=1\n")
-    (root / "boot/initrd.img-6.6-v8").write_bytes(b"old initrd")
-    os.utime(root / "boot/initrd.img-6.6-v8", ns=(1, 1))
+    image = root / "boot/initrd.img-6.6-v8"
+    image.write_bytes(b"old initrd")
+    image.chmod(0o600)
+    os.utime(image, ns=(1, 1))
     (root / "etc/ssh/ssh_host_ed25519_key.pub").write_text(f"{SYSTEM_KEY}\n")
     key_dir = root / "etc/dropbear/initramfs"
     (key_dir / "dropbear_ed25519_host_key").write_bytes(b"dropbear host key")

@@ -102,6 +102,9 @@ class InitramfsBackend(ABC):
     def boot_config_paths(self, _root: Path) -> tuple[str, ...]:
         return ()
 
+    def private_image_config(self, _root: Path) -> dict[Path, str]:
+        return {}
+
     def tor_files_installed(self, root: Path) -> bool:
         return any(target.exists() for _, target, _ in self.tor_files(root))
 

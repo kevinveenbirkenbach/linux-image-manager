@@ -292,6 +292,12 @@ read it and impersonate the onion service, so treat the address as
 non-secret. Access control remains the SSH public key
 (`/etc/dropbear/root_key`), exactly as with the direct unlock.
 
+**Who can read the boot files:** on the running device only root can read the
+initramfs and the boot partition. On a disk that `lim` wrote before 3.0.0 every
+account there could. `lim --type boot-update` closes that and names the options
+that replace the old keys, because those may be known. Restart the device first,
+then run it again with these options.
+
 **Boot update trusts the image:** `lim --type boot-update` rebuilds the initramfs
 inside the image, so it runs the image's own `update-initramfs` or
 `mkinitcpio`, `dropbearkey` and package manager as root in a chroot on your

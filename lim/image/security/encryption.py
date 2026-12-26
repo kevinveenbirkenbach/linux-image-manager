@@ -1,45 +1,16 @@
 from pathlib import Path
 
 from lim import packages
-from lim.core import fsutil, ui
+from lim.core import ui
 from lim.image.initramfs import get_backend
 from lim.image.initramfs.update import guard
 from lim.image.plan import ImagePlan
 from lim.image.security import package_hooks
+from lim.image.security.boot_rights import FSTAB_PATH, restrict_boot_mount
 from lim.image.security.tang import flow as tang_flow
 from lim.image.security.tang.options import TangOptions
 from lim.image.session import ImageSession
 from lim.packages import install_packages
-
-BOOT_MASK_OPTIONS = ("fmask=0177", "dmask=0077")
-_MASK_OPTION_PREFIXES = ("umask=", "fmask=", "dmask=")
-_OPTIONS_FIELD = 3
-
-
-def restrict_boot_mount(fstab_path: Path) -> None:
-    lines = fstab_path.read_text().splitlines()
-    restricted = False
-    for index, line in enumerate(lines):
-        fields = line.split()
-        if (
-            line.lstrip().startswith("#")
-            or len(fields) <= _OPTIONS_FIELD
-            or not fsutil.is_vfat_boot_entry(fields)
-        ):
-            continue
-        options = [
-            option
-            for option in fields[_OPTIONS_FIELD].split(",")
-            if not option.startswith(_MASK_OPTION_PREFIXES)
-        ]
-        fields[_OPTIONS_FIELD] = ",".join([*options, *BOOT_MASK_OPTIONS])
-        lines[index] = "  ".join(fields)
-        restricted = True
-    if not restricted:
-        ui.warning(f"{fstab_path} mounts no vfat /boot partition; nothing to restrict.")
-        return
-    ui.info(f"Restricting the boot partition mount to root in {fstab_path}...")
-    fstab_path.write_text("".join(f"{line}\n" for line in lines))
 
 
 def configure_encryption(
@@ -60,7 +31,7 @@ def configure_encryption(
         onion_address = backend.install_tor_unlock(plan.distribution, root)
 
     backend.register_encrypted_root(plan, session, root)
-    restrict_boot_mount(root / "etc/fstab")
+    restrict_boot_mount(root / FSTAB_PATH)
     backend.configure_initramfs(plan, root)
     if tang.binds():
         with packages.deferred_initramfs_builds(root):

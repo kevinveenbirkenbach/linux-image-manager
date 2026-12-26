@@ -32,6 +32,14 @@ def written_at(path: Path) -> int | None:
         return None
 
 
+def read_exact(path: Path) -> str:
+    return path.read_bytes().decode(errors="surrogateescape")
+
+
+def write_exact(path: Path, text: str) -> None:
+    path.write_bytes(text.encode(errors="surrogateescape"))
+
+
 def replace_in_file(search: str, replace: str, path: str | Path) -> None:
     path = Path(path)
     text = path.read_text()

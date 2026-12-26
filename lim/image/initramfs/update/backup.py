@@ -7,6 +7,7 @@ from typing import TypeVar
 
 from lim.core import fsutil, ui
 from lim.core.errors import LimError
+from lim.image.security import boot_rights
 from lim.image.security.tang import hashes
 from lim.image.session import ImageSession
 
@@ -16,6 +17,7 @@ HASH_STORE_PATH = hashes.HASH_FILE.parent.relative_to("/").as_posix()
 ROOT_PATHS = (
     "etc/dropbear",
     "etc/dropbear-initramfs",
+    boot_rights.FSTAB_PATH,
     "etc/initcpio",
     "etc/initramfs-tools",
     HASH_STORE_PATH,

@@ -5,6 +5,8 @@ from lim.core import fsutil, ui
 from lim.core.errors import LimError
 from lim.image.initramfs.base import InitramfsBackend
 from lim.image.initramfs.update.options import CHECK_OUTDATED, BootUpdateOptions
+from lim.image.security import boot_rights
+from lim.image.security.tang import hashes
 
 CURRENT = "current"
 CHANGED = "changed"
@@ -66,6 +68,10 @@ def desired_files(
             DesiredFile(target, source.read_bytes())
             for source, target, _ in backend.tor_files(root)
         ]
+    desired += [
+        DesiredFile(target, text.encode(errors="surrogateescape"))
+        for target, text in boot_rights.private_config(backend, root).items()
+    ]
     keys = authorized_keys_content(backend, root, options)
     if keys is not None:
         desired.append(DesiredFile(backend.authorized_keys_path(root), keys))
@@ -79,12 +85,15 @@ def state(root: Path, desired: DesiredFile) -> str:
     return CURRENT if installed == desired.content else CHANGED
 
 
-def report(backend: InitramfsBackend, root: Path, options: BootUpdateOptions) -> bool:
+def report(
+    backend: InitramfsBackend, root: Path, boot_mount: Path, options: BootUpdateOptions
+) -> bool:
     states = [
         (desired.target, state(root, desired)) for desired in desired_files(backend, root, options)
     ]
+    states += [(image, CHANGED) for image in boot_rights.open_images(root, boot_mount)]
     for target, current in states:
-        ui.info(f"{current:<8} /{target.relative_to(root)}")
+        ui.info(f"{current:<8} /{hashes.escaped(str(target.relative_to(root)))}")
     return all(current == CURRENT for _, current in states)
 
 

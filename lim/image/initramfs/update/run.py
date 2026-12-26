@@ -9,7 +9,7 @@ from lim.image import crossarch
 from lim.image.initramfs import InitramfsBackend, detect_backend, keygen
 from lim.image.initramfs.update import backup, files, guard, records, register
 from lim.image.initramfs.update.options import BootUpdateOptions
-from lim.image.security import unlock
+from lim.image.security import boot_rights, unlock
 from lim.image.security.tang import binding, boot_files
 from lim.image.security.tang import flow as tang_flow
 from lim.image.security.tang.options import TangOptions
@@ -104,6 +104,7 @@ def apply_steps(
 ) -> str:
     root = session.root_mount_path
     onion = ""
+    boot_rights.close(backend, root, Path(session.boot_bind_target()))
     if options.authorized_keys:
         files.write_authorized_keys(backend, root, options)
     if refreshes_tor(options, backend, root):
@@ -195,7 +196,8 @@ def _check(options: BootUpdateOptions, session: ImageSession) -> None:
     session.decrypt_root_read_only()
     session.mount_partitions_read_only()
     root = session.root_mount_path
-    current = files.report(detect_backend(root), root, options)
+    boot_mount = Path(session.boot_bind_target())
+    current = files.report(detect_backend(root), root, boot_mount, options)
     duplicates = binding.report_duplicates(session.root_partition_path)
     if current and duplicates:
         ui.info("The boot files are current; the doubled Clevis keyslots above are what is left.")
@@ -222,7 +224,7 @@ def _run_on(session: ImageSession, options: BootUpdateOptions, tang: TangOptions
     root = session.root_mount_path
     backend = detect_backend(root)
     crossarch.ensure_ready(crossarch.image_architecture(root))
-    files.report(backend, root, options)
+    files.report(backend, root, Path(session.boot_bind_target()), options)
     update_image(options, session, backend, tang)
 
 
