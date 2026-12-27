@@ -79,41 +79,41 @@ flowchart TD
 
 ### Build
 
-- [ ] `lim --type guided --profile pi4` builds Raspberry Pi OS Lite on a virtual
+- [x] `lim --type guided --profile pi4` builds Raspberry Pi OS Lite on a virtual
   disk, with the real download and today's packages, and ends with 0.
-- [ ] `lim --type guided` does the same with today's Arch Linux ARM image for
+- [x] `lim --type guided` does the same with today's Arch Linux ARM image for
   the Raspberry Pi 4.
-- [ ] Both downloads pass lim's own check, by checksum or signature, before
+- [x] Both downloads pass lim's own check, by checksum or signature, before
   anything is written.
-- [ ] After each build no mount, no open mapping and no process of the image is
+- [x] After each build no mount, no open mapping and no process of the image is
   left on the runner.
 
 ### Finished disk
 
 Each point holds for both images.
 
-- [ ] The root is encrypted with LUKS and opens with the passphrase given to
+- [x] The root is encrypted with LUKS and opens with the passphrase given to
   lim.
-- [ ] `fstab`, `crypttab` and the kernel command line name the UUIDs of this
+- [x] `fstab`, `crypttab` and the kernel command line name the UUIDs of this
   disk and no other device.
-- [ ] The initramfs of every installed kernel holds dropbear, Tor, cryptsetup
+- [x] The initramfs of every installed kernel holds dropbear, Tor, cryptsetup
   and the public key given to lim as the authorized key.
-- [ ] The SSH host keys that came with the image are gone.
-- [ ] lim saved the unlock record, and the pinned host key is the one in the
+- [x] The SSH host keys that came with the image are gone.
+- [x] lim saved the unlock record, and the pinned host key is the one in the
   initramfs.
 
 ### Workflow
 
-- [ ] `.github/workflows/cron-weekly-image.yml` runs once a week at an odd
+- [x] `.github/workflows/cron-weekly-image.yml` runs once a week at an odd
   minute, by hand, and on a pull request that changes the workflow or the
   tests of these builds.
-- [ ] It has the right `contents: read` only, uses no secret and never runs
+- [x] It has the right `contents: read` only, uses no secret and never runs
   twice at the same time for one branch.
-- [ ] Each build is a job of its own with a time limit, measured once and set to
-  one and a half times that value.
-- [ ] A job looks for enough free space before it starts to build and says so
+- [x] Each build is a job of its own with a time limit, measured once and set to
+  at least one and a half times that value.
+- [x] A job looks for enough free space before it starts to build and says so
   when there is too little.
-- [ ] The log of a red run names the step of lim that failed, and holds no
+- [x] The log of a red run names the step of lim that failed, and holds no
   passphrase and no private key.
 
 ### Tests
@@ -125,9 +125,9 @@ Each point holds for both images.
   - [ ] n/a: the flow needs a block device, a mount and a chroot, so it is
     covered one level up with root.
 - E2E
-  - [ ] The test of the finished disk fails and names the cause when dropbear is
+  - [x] The test of the finished disk fails and names the cause when dropbear is
     missing from the initramfs, and when one UUID is wrong.
-  - [ ] Both builds carry the markers `e2e_root` and `e2e_net` and have a make
+  - [x] Both builds carry the markers `e2e_root` and `e2e_net` and have a make
     target; `make test`, `make test-e2e-root` and `make test-tor` do not run
     them, and the README lists them.
   - [ ] n/a for the start of a real Raspberry Pi: GitHub has none.

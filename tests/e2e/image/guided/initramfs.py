@@ -1,3 +1,4 @@
+import re
 from dataclasses import dataclass
 from fnmatch import filter as matching
 from pathlib import Path
@@ -9,13 +10,14 @@ ED25519 = b"\0\0\0\x0bssh-ed25519"
 ED25519_LENGTH = 32
 PI_NETWORK_DRIVERS = ("genet", "broadcom")
 CPIO_START = b"070701"
-CPIO_END = b"TRAILER!!!\0"
+CPIO_END = re.compile(rb"0000000[bB]0{8}TRAILER!!!\0")
 
 
 def archives(initramfs: bytes) -> list[bytes]:
     found = [initramfs]
     while found[-1].startswith(CPIO_START):
-        rest = found[-1].partition(CPIO_END)[2].lstrip(b"\0")
+        _, *behind = CPIO_END.split(found[-1], maxsplit=1)
+        rest = b"".join(behind).lstrip(b"\0")
         if not rest:
             break
         found.append(rest)
@@ -58,10 +60,12 @@ class Initramfs:
 
     def assert_opens(self, luks_uuid: str, crypttabs: tuple[str, ...]) -> None:
         names = self.names()
+        root = [f"linux-image-manager-{luks_uuid}", f"UUID={luks_uuid}"]
         for table in crypttabs:
             assert table in names, f"{self.image.name} lacks {table}"
-            opened = self.content(table).decode().split()
-            assert f"UUID={luks_uuid}" in opened, f"{self.image.name} opens another disk: {opened}"
+            rows = [line.split() for line in self.content(table).decode().splitlines()]
+            opened = [row[:2] for row in rows if row and not row[0].startswith("#")]
+            assert opened == [root], f"{self.image.name} opens another disk: {opened}"
 
     def assert_reaches_the_network_of_a_pi_4(self) -> None:
         built_in = (self.modules / "modules.builtin").read_text().split()
