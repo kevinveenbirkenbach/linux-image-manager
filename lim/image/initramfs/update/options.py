@@ -1,5 +1,5 @@
 import argparse
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 CHECK_OUTDATED = 1
@@ -41,6 +41,14 @@ class BootUpdateOptions:
             or self.rotate_host_keys
             or self.replace_authorized_keys
             or bool(self.accept_boot_files)
+        )
+
+    def rotates(self) -> bool:
+        return self.rotate_onion or self.rotate_host_keys
+
+    def without_rotations(self) -> "BootUpdateOptions":
+        return replace(
+            self, rotate_onion=False, rotate_host_keys=False, rotate_system_host_keys=False
         )
 
     def pins_only(self) -> bool:

@@ -1,7 +1,7 @@
 import re
 from pathlib import Path
 
-from lim.core import luks, system, ui
+from lim.core import fsutil, luks, system, ui
 from lim.image.acquire.transfer import MKFS_FORCE_FLAG_BY_FILESYSTEM
 from lim.image.plan import ImagePlan
 from lim.image.security.unlock import HOSTNAME
@@ -12,9 +12,12 @@ LOGIN_NAME = re.compile(r"[a-z_][a-z0-9_-]{0,31}")
 
 
 def _public_key_problem(path: Path) -> str | None:
-    if not path.is_file():
+    if not fsutil.names_a_file(path):
         return f"There is no file {path}."
-    text = path.read_text(errors="replace")
+    try:
+        text = path.read_text(errors="replace")
+    except OSError as exc:
+        return f"lim cannot read {path}: {exc.strerror}."
     if "PRIVATE KEY" in text:
         return f"{path} is the private key. lim needs the public one; its name ends in .pub."
     if not PUBLIC_KEY.search(text):

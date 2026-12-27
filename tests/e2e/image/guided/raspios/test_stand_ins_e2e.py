@@ -36,12 +36,12 @@ def test_a_stand_in_keeps_the_rules_of_the_real_program(chroot, name):
     scenario = rules.SCENARIOS[name]
     for path, content in scenario.files.items():
         (chroot / path).write_text(content)
-    if scenario.failing_hook_mode is not None:
-        raspios.add_failing_hook(chroot, scenario.failing_hook_mode)
+    if name in rules.FAILING_HOOKS:
+        raspios.add_failing_hook(chroot, rules.FAILING_HOOKS[name])
     for call in scenario.calls:
         done = subprocess.run(
             ["chroot", str(chroot), "/usr/bin/env", SEARCH_PATH, *shlex.split(call.command)],
-            input=call.stdin,
+            stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,

@@ -9,6 +9,7 @@ from lim.core.errors import LimError
 from lim.storage.undo import Undo
 
 DISK_LINKS = Path("/dev/disk")
+LINE_END = re.compile(r"([\n\r\0])")
 OPTIONS = 3
 SURVIVES_CRYPTTAB = "nofail"
 SURVIVES_FSTAB = "nofail,x-systemd.before=local-fs.target,x-systemd.device-timeout=90s"
@@ -18,12 +19,13 @@ ONLY_FOR_THE_START = {"defaults", "auto", "noauto", "nofail"}
 CAN_DESTROY_DATA = {"plain", "swap", "tmp"}
 
 
+def _fields(line: str) -> list[str]:
+    return re.findall(r"[^ \t\n\v\f\r\0]+", line)
+
+
 def rows(text: str) -> list[list[str]]:
-    return [
-        line.split()
-        for line in text.split("\n")
-        if line.strip() and not line.lstrip().startswith("#")
-    ]
+    found = [_fields(line) for line in LINE_END.split(text)]
+    return [row for row in found if row and not row[0].startswith("#")]
 
 
 def read(path: Path) -> str:
@@ -34,17 +36,29 @@ def read(path: Path) -> str:
 
 
 def _unquoted(field: str) -> str:
-    return re.sub(r"""(^|=)(["'])(.*)\2$""", r"\1\3", field)
+    return re.sub(r"""^([^=]*=)?(["'])(.*)\2$""", r"\1\3", field)
 
 
 def crypttab_source(row: list[str]) -> str:
-    return _unquoted("".join(row[1:2])).replace(f"{DISK_LINKS}/by-uuid/", "UUID=")
+    source = _unquoted("".join(row[1:2]))
+    if not source.startswith("/"):
+        return source
+    path, folder = os.path.normpath(source), f"{DISK_LINKS}/by-uuid/"
+    return f"UUID={path.removeprefix(folder)}" if path.startswith(folder) else path
+
+
+def _escaped(match: re.Match[str]) -> str:
+    return "".join(f"\\x{byte:02x}" for byte in match[0].encode(errors="surrogateescape"))
+
+
+def _as_link_name(value: str) -> str:
+    return re.sub(r"[^a-zA-Z0-9_#+.:=@\x80-\ud7ff\ue000-\U0010ffff-]", _escaped, value)
 
 
 def named_device(source: str) -> str:
     tag, _, value = source.partition("=")
     if value and not source.startswith("/"):
-        source = str(DISK_LINKS / f"by-{tag.lower()}" / value)
+        source = str(DISK_LINKS / f"by-{tag.lower()}" / _as_link_name(value))
     return os.path.realpath(source)
 
 
@@ -138,11 +152,8 @@ def upgraded(text: str, row: list[str], wanted: list[str], options: str) -> str:
         return text
     ui.info(f"Changing the line : {' '.join(row)}")
     ui.info(f"to                : {' '.join(fields)}")
-    lines = text.split("\n")
-    return "\n".join(
-        " ".join(fields) + "\r" * line.endswith("\r") if line.split() == row else line
-        for line in lines
-    )
+    lines = LINE_END.split(text)
+    return "".join(" ".join(fields) if _fields(line) == row else line for line in lines)
 
 
 def appended(text: str, line: str) -> str:

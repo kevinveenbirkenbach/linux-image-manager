@@ -1,5 +1,21 @@
 # Changelog
 
+## [4.1.4] - 2026-12-26
+
+Fixed:
+
+- Dialogues: writing an own image asks again when its name is too long
+- Dialogues: a public key whose name is too long is asked again
+- Dialogues: a public key that lim may not read is asked again
+- Disks: *single-boot* and *raid1-boot* refuse more lines that format a disk
+- Remote update: a rotation whose result got lost is not done a second time
+- Remote unlock: a key in a folder with a percent sign in its name works
+- Remote unlock: a saved key that is gone is named, ssh tries its usual ones
+
+Contributors:
+
+- [Kevin Veen-Birkenbach](https://veen.world): dialogues, disks, remote runs
+
 ## [4.1.3] - 2026-12-26
 
 Changed:

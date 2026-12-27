@@ -1,0 +1,51 @@
+name: 💿 weekly-image
+run-name: ${{ github.event_name == 'schedule' && '⏰ Weekly' || 'Extra' }} build of the real images
+
+on:
+  schedule:
+    - cron: "41 2 * * 2"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/scripts/apt-install.sh
+      - .github/scripts/free-space.sh
+      - .github/workflows/cron-weekly-image.yml
+      - Makefile
+      - tests/conftest.py
+      - tests/e2e/dialog.py
+      - tests/e2e/fixtures/account.py
+      - tests/e2e/image/**
+
+permissions:
+  contents: read
+
+concurrency:
+  group: weekly-image-${{ github.event.pull_request.head.label || format('{0}:{1}', github.repository_owner, github.ref_name) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  PYTEST_FLAGS: --no-e2e-skips
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { image: arch, minutes: 180, gigabytes: 8 }
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: ${{ matrix.minutes }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: bash .github/scripts/free-space.sh /tmp ${{ matrix.gigabytes }}
+      - run: bash .github/scripts/free-space.sh /home ${{ matrix.gigabytes }}
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.x"
+      - run: >-
+          bash .github/scripts/apt-install.sh cryptsetup fdisk util-linux rsync dosfstools
+          e2fsprogs mtools libarchive-tools wget gnupg dirmngr xz-utils openssh-client
+      - run: pip install pytest pyyaml
+      - run: make test-guided-${{ matrix.image }} PYTHON=python LIMIT_MINUTES=${{ matrix.minutes }}

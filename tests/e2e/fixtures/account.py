@@ -3,6 +3,7 @@ import os
 import secrets
 import subprocess
 import sys
+import tempfile
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -33,7 +34,12 @@ def throwaway() -> Iterator[str]:
 
 
 def python_argv(user: str, env: dict[str, str], command: list[str]) -> list[str]:
-    assignments = {**env, "SUDO_USER": user, "HOME": str(HOME_BASE / user)}
+    assignments = {
+        **env,
+        "SUDO_USER": user,
+        "HOME": str(HOME_BASE / user),
+        "TMPDIR": tempfile.gettempdir(),
+    }
     return [
         *root_prefix(),
         "env",

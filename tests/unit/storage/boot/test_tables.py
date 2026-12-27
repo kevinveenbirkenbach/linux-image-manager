@@ -41,6 +41,12 @@ def test_a_crypttab_line_without_options_gets_them():
     assert tables.upgraded("data UUID=1 /key", row, row, "nofail") == "data UUID=1 /key nofail"
 
 
+def test_a_line_after_a_lone_carriage_return_is_upgraded_too():
+    row = tables.rows("# note\rdata UUID=1 /key luks\r\n")[0]
+    changed = tables.upgraded("# note\rdata UUID=1 /key luks\r\n", row, row, "nofail")
+    assert changed == "# note\rdata UUID=1 /key luks,nofail\r\n"
+
+
 def test_an_order_of_the_user_does_not_replace_the_order_before_local_fs():
     options = "nofail,x-systemd.before=smbd.service,x-systemd.device-timeout=5"
     row = ["/dev/mapper/data", "/media/data", "btrfs", options, "0", "2"]

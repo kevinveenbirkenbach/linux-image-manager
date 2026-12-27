@@ -11,6 +11,9 @@ Raspberry Pi OS (Debian 13, trixie) does, so that lim can work on it without the
 `DEBIAN/` holds what dpkg reads from a real package: `control`, `conffiles`, `postinst` and
 `triggers`.
 
+The programs end in `.sh` here, so that every check of shell files reads them. The image gets them
+without that ending.
+
 ## The programs and the rules they keep
 
 A program refuses an option it does not know. The rules below come from the page and the source

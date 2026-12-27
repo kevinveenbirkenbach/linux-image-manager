@@ -29,6 +29,7 @@ OTHER_SPELLINGS = [
     f'UUID="{SINGLE_UUID}"',
     f"{{links}}/by-uuid/{SINGLE_UUID}",
     "PARTUUID=part",
+    "{links}/by-partuuid/part",
     "{links}/by-id/usb",
 ]
 NO_PROOF = [

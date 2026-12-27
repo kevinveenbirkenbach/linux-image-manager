@@ -6,8 +6,15 @@ from pathlib import Path
 
 from lim.core import fsutil, runner, system, ui
 from lim.core.errors import LimError
-from lim.image.initramfs import InitramfsBackend, detect_backend
-from lim.image.initramfs.update import backup, files, guard, register, run
+from lim.image.initramfs import InitramfsBackend, detect_backend, keygen
+from lim.image.initramfs.update import (
+    backup,
+    files,
+    guard,
+    register,
+    remote_target,
+    run,
+)
 from lim.image.initramfs.update.options import (
     CHECK_OUTDATED,
     BootUpdateMode,
@@ -204,12 +211,38 @@ def update_running_system(
         return _update(options, target, backend, backup_parent, sshd)
 
 
+def _still_to_do(options: BootUpdateOptions, root: Path, token: str) -> BootUpdateOptions:
+    kept = remote_target.kept_result(root, token) if options.rotates() else None
+    if kept is None:
+        return options
+    hostname = root / keygen.ONION_STAGING_DIR / "hostname"
+    onion = hostname.read_text().strip() if kept.get("onion") and hostname.is_file() else ""
+    if asdict(register.result_of(detect_backend(root), root, onion)) != kept:
+        ui.warning("The keys changed since the run whose result got lost, so new ones are made.")
+        return options
+    ui.warning(
+        "An earlier run of this command made its new keys already, but its result did not arrive, "
+        "so this run keeps those keys. Run the command once more if you want new ones."
+    )
+    return options.without_rotations()
+
+
+def _update_once(
+    options: BootUpdateOptions, root: Path, backup_parent: Path, token: str
+) -> register.BootResult:
+    result = update_running_system(_still_to_do(options, root, token), root, backup_parent)
+    if options.rotates():
+        remote_target.keep_result(root, token, asdict(result))
+    return result
+
+
 def run_running_system(options: BootUpdateOptions, mode: BootUpdateMode) -> None:
     _refuse_flags(options, mode)
     run.validate(options)
     key = register.received_key()
     if not options.check:
-        register.answer(key, asdict(update_running_system(options, ROOT, BACKUP_PARENT)))
+        token = register.received_request()
+        register.answer(key, asdict(_update_once(options, ROOT, BACKUP_PARENT, token)))
         return
     current = check_running_system(options, ROOT)
     register.answer(key, register.check_state(current=current))

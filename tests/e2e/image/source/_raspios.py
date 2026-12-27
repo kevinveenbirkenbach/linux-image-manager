@@ -71,7 +71,7 @@ def _overlay(source: Path, tree: Path) -> None:
         relative = path.relative_to(source)
         if path.is_dir() or relative.parts[0] == "DEBIAN":
             continue
-        target = tree / relative
+        target = tree / (relative.with_suffix("") if path.suffix == ".sh" else relative)
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(path.read_bytes())
         target.chmod(0o755 if os.access(path, os.X_OK) else 0o644)
@@ -95,6 +95,8 @@ def _install_packages(tree: Path, busybox: Path) -> None:
         _register(package, tree / "var/lib/dpkg/info")
     archive = tree / "var/lib/stand-in/archive"
     shutil.copytree(RASPIOS / "archive", archive)
+    for program in sorted(archive.rglob("*.sh")):
+        program.rename(program.with_suffix(""))
     shutil.copyfile(busybox, tree / MACHINE)
     (tree / MACHINE).chmod(0o755)
     (tree / "usr/bin/env").hardlink_to(tree / MACHINE)
@@ -175,7 +177,7 @@ def root_tree(tree: Path, initramfs: bytes) -> Path:
 def add_failing_hook(tree: Path, mode: int) -> None:
     hook = tree / FAILING_HOOK
     hook.parent.mkdir(parents=True, exist_ok=True)
-    hook.write_bytes((RASPIOS / "failing-hook").read_bytes())
+    hook.write_bytes((RASPIOS / "failing-hook.sh").read_bytes())
     hook.chmod(mode)
 
 

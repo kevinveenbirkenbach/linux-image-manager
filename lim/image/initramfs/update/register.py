@@ -13,18 +13,20 @@ from lim.image.initramfs import keygen
 from lim.image.initramfs.base import InitramfsBackend
 from lim.image.initramfs.update import records
 from lim.image.initramfs.update.options import BootUpdateOptions
-from lim.image.initramfs.update.remote_target import offline_pin_run
+from lim.image.initramfs.update.remote_target import forget_request, offline_pin_run
 from lim.image.security import hostkeys, unlock
 from lim.image.session import ImageSession
 
 UNLOCK_COMMANDS = ("", "cryptroot-unlock")
 CHECK_STATES = {True: "current", False: "outdated"}
 KEY_FILE = config.REPOSITORY_PATH / "answer-key"
+REQUEST_FILE = config.REPOSITORY_PATH / "request-token"
 ANSWER = re.compile(r"lim:([0-9a-f]{64}):([0-9]{1,5}):")
 MAX_MARKS = 1000
 RUN_AGAIN = (
-    "Run the same command again before that system reboots; if ssh then refuses a new host key, "
-    "run it without --remote and with the disk plugged in here."
+    "Run the same command again before that system reboots; it makes no new keys a second time if "
+    "the update there was complete. If ssh then refuses a new host key, run it without --remote "
+    "and with the disk plugged in here: that makes new keys and saves them."
 )
 
 
@@ -87,6 +89,10 @@ def received_key() -> str:
     if not KEY_FILE.is_file():
         raise LimError("--running-system works only in the package that --remote sends.")
     return KEY_FILE.read_text()
+
+
+def received_request() -> str:
+    return REQUEST_FILE.read_text()
 
 
 def _seal(key: str, text: str) -> str:
@@ -186,6 +192,7 @@ def register(options: BootUpdateOptions, selected: tuple[str, dict], result: Boo
     )
     keys = unlock.PinKeys(result.host_keys, result.system_host_keys)
     unlock.store_and_pin(entry, name, record, keys)
+    forget_request(name)
     return True
 
 

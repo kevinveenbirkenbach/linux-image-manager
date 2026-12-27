@@ -1,5 +1,5 @@
 from lim import catalog
-from lim.core import system, ui
+from lim.core import fsutil, system, ui
 from lim.core.errors import LimError
 from lim.core.profiles import ImageSource
 from lim.image.plan import ImagePlan
@@ -164,6 +164,6 @@ def choose_local_image(plan: ImagePlan) -> None:
     while True:
         typed = ui.ask("Name of the image file:")
         plan.image_name = str(system.user_path(typed)) if typed.startswith("~") else typed
-        if plan.image_path.is_file():
+        if fsutil.names_a_file(plan.image_path):
             return
         ui.ask_again(f"There is no file {plan.image_path}. Copy the image there, or type a name.")

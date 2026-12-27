@@ -75,13 +75,14 @@ def _skip_cache(info: tarfile.TarInfo) -> tarfile.TarInfo | None:
     return None if "__pycache__" in info.name.split("/") else info
 
 
-def package_archive(keys: tuple[Path, ...], answer_key: str) -> bytes:
+def package_archive(keys: tuple[Path, ...], answer_key: str, request: str) -> bytes:
     buffer = io.BytesIO()
     texts = {f"keys/{index}.pub": files.public_key(key) for index, key in enumerate(keys)}
     with tarfile.open(fileobj=buffer, mode="w") as archive:
         archive.add(MAIN_SCRIPT, arcname="main.py")
         archive.add(config.PACKAGE_ROOT, arcname="lim", filter=_skip_cache)
-        for name, text in {register.KEY_FILE.name: answer_key, **texts}.items():
+        secret = {register.KEY_FILE.name: answer_key, register.REQUEST_FILE.name: request}
+        for name, text in {**secret, **texts}.items():
             data = text.encode()
             info = tarfile.TarInfo(name)
             info.size = len(data)
@@ -227,7 +228,8 @@ def update_remote(options: BootUpdateOptions, mode: BootUpdateMode) -> None:
     home = Path(pwd.getpwnam(system.real_user()).pw_dir)
     connection, record = remote_target.connect(mode, home)
     answer_key = secrets.token_hex(32)
-    archive = package_archive(options.authorized_keys, answer_key)
+    request = remote_target.request_token(connection.name, options)
+    archive = package_archive(options.authorized_keys, answer_key, request)
     _session(connection, record, options, archive, answer_key)
     if not options.check:
         offer_reboot(connection, record)

@@ -92,6 +92,7 @@ def _volume_of(keys: dict[StorageTarget, Path], undo: Undo) -> Filesystem:
     closed = [target for target in keys if open_name(target.luks_path) is None]
     mapper_paths = [open_mapping(target, undo, key) for target, key in keys.items()]
     volumes = [filesystem.to_mount(mapper_path) for mapper_path in mapper_paths]
+    crypttab.refuse_formatting(keys)
     volume = volumes[0]
     if not volume.complete or set(mapper_paths) != set(volume.paths):
         chosen = ", ".join(target.device.path for target in keys)
@@ -161,6 +162,7 @@ def _tell_what_the_next_start_does(name: str, keys: dict, volume: Filesystem) ->
 
 
 def register(targets: list[StorageTarget], name: str) -> None:
+    crypttab.refuse_formatting(targets)
     with undone_on_failure() as undo:
         keys = {target: _ensure_key(target, undo) for target in targets}
         volume = _volume_of(keys, undo)

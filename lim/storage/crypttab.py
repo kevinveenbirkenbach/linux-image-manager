@@ -1,13 +1,19 @@
+import os
 import shlex
 from collections.abc import Iterable
 from itertools import pairwise
 from pathlib import Path
 from typing import NoReturn
 
-from lim.core import luks
+from lim.core import luks, runner
 from lim.core.errors import LimError
 from lim.storage import tables
-from lim.storage.common import MAPPER_FOLDER, NAME_PREFIX, StorageTarget, own_name
+from lim.storage.common import (
+    MAPPER_FOLDER,
+    NAME_PREFIX,
+    StorageTarget,
+    own_name,
+)
 
 ELSEWHERE = "If it belongs to another disk, write the UUID or PARTUUID of that disk there."
 KEY_FROM_ELSEWHERE = {
@@ -83,6 +89,38 @@ def opened_by_its_key(row: list[str] | None, luks_path: str) -> bool:
         return key.is_absolute() and key.is_file() and luks.opens_with(luks_path, key)
     except (LimError, OSError):
         return False
+
+
+def _links_after_the_start(target: StorageTarget) -> list[str]:
+    name, uuid = target.mapper_name, target.uuid.replace("-", "")
+    by_uuid = [f"dm-uuid-CRYPT-LUKS{version}-{uuid}-{name}" for version in (1, 2)]
+    return [f"{tables.DISK_LINKS}/by-id/{link}" for link in (f"dm-name-{name}", *by_uuid)]
+
+
+def _devices_of(target: StorageTarget) -> set[str]:
+    below, above = (
+        runner.output(["lsblk", flags, "NAME,TYPE", target.luks_path])
+        for flags in ("-nrpso", "-nrpo")
+    )
+    lines = [*below.splitlines(), *above.splitlines()]
+    layers = [line.split()[0] for line in lines]
+    own = [target.luks_path, target.mapper_path]
+    paths = [*own, *_links_after_the_start(target), *layers]
+    return {os.path.realpath(path) for path in paths}
+
+
+def _names_a_layer(row: list[str], target: StorageTarget, devices: set[str]) -> bool:
+    source = tables.crypttab_source(row)
+    return source == f"UUID={target.uuid}" or tables.named_device(source) in devices
+
+
+def refuse_formatting(targets: Iterable[StorageTarget]) -> None:
+    rows = tables.rows(tables.read(luks.CRYPTTAB_PATH))
+    for target in targets:
+        devices = _devices_of(target)
+        for row in rows:
+            if _names_a_layer(row, target, devices):
+                _refuse_what_destroys(target, row)
 
 
 def key_path(target: StorageTarget) -> Path:

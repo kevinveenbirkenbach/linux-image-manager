@@ -60,7 +60,7 @@ def pins(known_hosts: Path, name: str) -> list[str]:
     return _pinned(known_hosts, _aliases(name))
 
 
-def _quoted(path: str | Path) -> str:
+def quoted(path: str | Path) -> str:
     text = str(path).replace("\\", "\\\\").replace('"', '\\"').replace("%", "%%")
     return f'"{text}"'
 
@@ -69,7 +69,7 @@ def pinned_options(alias: str, known_hosts: Path) -> list[str]:
     settings = (
         "StrictHostKeyChecking=yes",
         f"HostKeyAlias={alias}",
-        f"UserKnownHostsFile={_quoted(known_hosts)}",
+        f"UserKnownHostsFile={quoted(known_hosts)}",
         "GlobalKnownHostsFile=/dev/null",
         "KnownHostsCommand=none",
         "VerifyHostKeyDNS=no",
@@ -100,12 +100,12 @@ def config_block(alias: str, target: str, identity_file: str, known_hosts: Path)
         f"  HostName {target}",
         "  User root",
         f"  HostKeyAlias {alias}",
-        f"  UserKnownHostsFile {_quoted(known_hosts)}",
+        f"  UserKnownHostsFile {quoted(known_hosts)}",
         "  GlobalKnownHostsFile /dev/null",
         "  StrictHostKeyChecking yes",
     ]
     if identity_file:
-        lines.append(f"  IdentityFile {_quoted(identity_file)}")
+        lines.append(f"  IdentityFile {quoted(identity_file)}")
     return "\n".join(lines) + "\n"
 
 
