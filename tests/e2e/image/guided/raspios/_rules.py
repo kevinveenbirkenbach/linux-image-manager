@@ -92,6 +92,7 @@ SCENARIOS = {
             Call("apt-get install -y cryptsetup-initramfs", 0, "deferring update"),
             Call(f"lsinitramfs {V8}", 0, "usr/sbin/cryptsetup"),
             Call(f"lsinitramfs -l {V8}", 0, "cryptroot/crypttab"),
+            Call(f"lsinitramfs -l {V8}", 0, " 1 root root "),
             Call(f"lsinitramfs {BCM2712}", 1, "No such file or directory"),
         ),
         REACHABLE | ALL_MODULES,

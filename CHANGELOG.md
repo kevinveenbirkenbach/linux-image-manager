@@ -1,5 +1,25 @@
 # Changelog
 
+## [4.1.6] - 2026-12-27
+
+Changed:
+
+- Remote update: a second run for a device is refused while one works
+
+Fixed:
+
+- Raspberry Pi OS: a build or remote update needs the disk in the initramfs
+- Boot update: a kill leaves *cmdline.txt*, *HOOKS* and unlock keys whole
+- Guided image: old partition signatures of the disk are cleared
+- Images: package installs and initramfs builds no longer get *TMPDIR*
+- Disks: a line of *fstab* ends where *mount* ends it
+- Disks: a key folder that exists keeps its rights
+- Remote unlock: a key path you enter may not hold *${*; ssh would misread it
+
+Contributors:
+
+- [Kevin Veen-Birkenbach](https://veen.world): boot update, images, disks
+
 ## [4.1.5] - 2026-12-26
 
 Changed:

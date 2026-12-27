@@ -14,5 +14,7 @@ for initramfs in "$@"; do
     exit 1
   fi
   gzip -t "$initramfs" || exit 1
-  gzip -dc "$initramfs" | cpio "$list" 2> /dev/null | sed -E 's#(^| )\./#\1#'
+  gzip -dc "$initramfs" | cpio "$list" 2> /dev/null |
+    sed -E -e 's#^([^ ]{10}) 0/0 #\1 1 root root #' \
+      -e 's#^([^ ]{10}) ([^ /]+)/([^ ]+) #\1 1 \2 \3 #' -e 's#(^| )\./#\1#'
 done
