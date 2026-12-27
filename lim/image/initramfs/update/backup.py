@@ -1,3 +1,4 @@
+import errno
 import shutil
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
@@ -10,6 +11,7 @@ from lim.core.errors import LimError
 from lim.image.security import boot_rights
 from lim.image.security.tang import hashes
 from lim.image.session import ImageSession
+from lim.storage import tables
 
 BACKUPS_SUBPATH = ".local/share/lim/boot-backups"
 RESOLVER_PATH = "etc/resolv.conf"
@@ -26,6 +28,7 @@ ROOT_PATHS = (
     "etc/tor",
 )
 FIRMWARE_MOUNT = "firmware"
+_CANNOT_SWAP = (errno.ENOSPC, errno.EDQUOT, errno.EBUSY)
 
 Result = TypeVar("Result")
 
@@ -125,13 +128,27 @@ def restore_resolver(backup_dir: Path, session: ImageSession) -> None:
     _copy(backup_dir / "root" / RESOLVER_PATH, live, set())
 
 
+def _put_back(saved: Path, live: Path, skip: set[str]) -> None:
+    if not (live.is_file() and saved.is_file()):
+        _copy(saved, live, skip)
+        return
+    try:
+        tables.replace_file(live, saved.read_bytes())
+    except OSError as exc:
+        if exc.errno not in _CANNOT_SWAP:
+            raise
+        _copy(saved, live, skip)
+    else:
+        shutil.copystat(saved, live)
+
+
 def restore(backup_dir: Path, session: ImageSession, extra: tuple[str, ...]) -> None:
     ui.warning(f"Restoring the boot side from {backup_dir}...")
     _refuse_linked_parents(session, extra)
     for live, saved, skip in _pairs(backup_dir, session, extra):
         if live.exists() or live.is_symlink():
             _prune(live, saved, skip)
-        _copy(saved, live, skip)
+        _put_back(saved, live, skip)
 
 
 def _restore_or_fail(prepared: Prepared, session: ImageSession, failure: BaseException) -> None:

@@ -117,6 +117,9 @@ class MkinitcpioBackend(InitramfsBackend):
             for suffix in ("", ".pub")
         )
 
+    def host_key_paths(self) -> tuple[str, ...]:
+        return self.shared_host_key_paths()
+
     def package_family(self) -> str:
         return "arch"
 

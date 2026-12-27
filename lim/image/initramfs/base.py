@@ -96,6 +96,9 @@ class InitramfsBackend(ABC):
     @abstractmethod
     def initramfs_images(self, root: Path, boot: Path) -> list[Path]: ...
 
+    @abstractmethod
+    def host_key_paths(self) -> tuple[str, ...]: ...
+
     def shared_host_key_paths(self) -> tuple[str, ...]:
         return ()
 

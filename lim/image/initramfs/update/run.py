@@ -6,7 +6,7 @@ from lim.core import device as device_module
 from lim.core import fsutil, system, ui, write_plan
 from lim.core.errors import LimError
 from lim.image import crossarch
-from lim.image.initramfs import InitramfsBackend, detect_backend, keygen
+from lim.image.initramfs import InitramfsBackend, detect_backend, keygen, old_keys
 from lim.image.initramfs.update import backup, files, guard, records, register
 from lim.image.initramfs.update.options import BootUpdateOptions
 from lim.image.security import boot_rights, unlock
@@ -190,6 +190,7 @@ def update_image(
 
     change.commit(lambda: _finish(prepared, session, tang, record))
     ui.success(f"Boot side updated; the previous state is kept in {prepared.backup_dir}.")
+    old_keys.advise(backend, root)
 
 
 def _check(options: BootUpdateOptions, session: ImageSession) -> None:
@@ -197,7 +198,9 @@ def _check(options: BootUpdateOptions, session: ImageSession) -> None:
     session.mount_partitions_read_only()
     root = session.root_mount_path
     boot_mount = Path(session.boot_bind_target())
-    current = files.report(detect_backend(root), root, boot_mount, options)
+    backend = detect_backend(root)
+    current = files.report(backend, root, boot_mount, options)
+    old_keys.advise(backend, root)
     duplicates = binding.report_duplicates(session.root_partition_path)
     if current and duplicates:
         ui.info("The boot files are current; the doubled Clevis keyslots above are what is left.")

@@ -219,8 +219,8 @@ tests/bot/            # tests of the scripts below .github/scripts
 
 - **Dependabot** bumps the GitHub Actions weekly and opens Python security updates; PyYAML is an open version range, so new releases need no bump.
 - **refresh-pins** (weekly) moves *lim/pins.yml* to the newest upstream release of moOde, RetroPie, Manjaro ARM and the RetroFlag shutdown script, with their sha256 digests, and raises the Arch Linux ARM signature floors after verifying the new signature.
-- **auto-merge** squash-merges these bot pull requests once the *tests* workflow passes on their exact head, and only while every commit on them is authored by the bot and carries a GitHub-verified signature; a pushed human or unsigned commit leaves the pull request to a reviewed merge.
-- Trust: this is a deliberate maintainer decision. A new upstream release or RetroFlag script reaches the default branch without a human review; the sha256 pins then guarantee that every user gets exactly the content upstream published, and the RetroFlag script is only copied into the image, never run on the build host. Releases are cut by the maintainer after a security audit of the merged pins.
+- Nothing merges by itself: these pull requests wait for the maintainer like every other one.
+- The sha256 pins guarantee that every user gets exactly the content upstream published. The RetroFlag script is only copied into the image, never run on the build host. Releases are cut by the maintainer after a security audit of the merged pins.
 - CI runs the newest Python 3, and the QEMU test builds Debian *stable*; the runner image stays pinned.
 - **check_sources.py** asks for every file `lim --type image` offers, without downloading an image, and ends red with one line per dead file. The first word says why: *refused* (the server answers with an error), *unreachable* (no usable answer), *untrusted* (a bad certificate) or *wrong* (a web page, a tiny file, another checksum at the publisher or a malformed address). Run it by hand with Python 3.11 or newer: `PYTHONPATH=. python3 .github/scripts/check_sources.py`.
 - Still pinned by hand: TorBox, Android-x86, new Manjaro GNOME versions and Raspberry Pi OS. Every image of the list has a sha256 or a pinned signing key; a unit test holds that rule.
@@ -297,7 +297,15 @@ non-secret. Access control remains the SSH public key
 initramfs and the boot partition. On a disk that `lim` wrote before 3.0.0 every
 account there could. `lim --type boot-update` closes that and names the options
 that replace the old keys, because those may be known. Restart the device first,
-then run it again with these options.
+then run it again with these options. Until the old keys were replaced, every
+later update names the options again, and so does `--check`. Releases 4.1.2 to
+4.1.4 named them only in the run that closed the files. If one of them closed
+yours, replace the keys now, because later runs cannot know it.
+
+If somebody may have copied the old keys, replace them with the disk plugged in,
+not with `--remote`. Over SSH `lim` recognises the device by a host key it saved
+earlier, and on Arch that is one of the old keys: whoever holds a copy could pose
+as the device and give you new keys of their own.
 
 **Boot update trusts the image:** `lim --type boot-update` rebuilds the initramfs
 inside the image, so it runs the image's own `update-initramfs` or

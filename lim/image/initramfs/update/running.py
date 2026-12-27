@@ -6,7 +6,7 @@ from pathlib import Path
 
 from lim.core import fsutil, runner, system, ui
 from lim.core.errors import LimError
-from lim.image.initramfs import InitramfsBackend, detect_backend, keygen
+from lim.image.initramfs import InitramfsBackend, detect_backend, old_keys
 from lim.image.initramfs.update import (
     backup,
     files,
@@ -20,7 +20,7 @@ from lim.image.initramfs.update.options import (
     BootUpdateMode,
     BootUpdateOptions,
 )
-from lim.image.security import package_hooks
+from lim.image.security import boot_rights, package_hooks
 from lim.image.security.tamper import transaction
 from lim.image.security.tang import binding, boot_files
 
@@ -84,13 +84,13 @@ def _apply_and_guard(
     refresh: boot_files.Refresh,
 ) -> str:
     root, boot = target.root_mount_path, target.boot_mount_path
-    onion = run.apply_steps(
-        options,
-        target,
-        backend,
-        prepared.tor_packages,
-        lambda: guard.rebuild(backend, root, boot, refresh, changes_unlock=True),
-    )
+
+    def rebuild() -> None:
+        guard.rebuild(backend, root, boot, refresh, changes_unlock=True)
+        if boot_rights.boot_mounts(root):
+            old_keys.note_while_open(backend, root, boot)
+
+    onion = run.apply_steps(options, target, backend, prepared.tor_packages, rebuild)
     tor = run.refreshes_tor(options, backend, root)
     guard.require_unlock_entries(backend, root, boot, tor=tor)
     boot_files.take_over(root, boot, refresh)
@@ -211,26 +211,14 @@ def update_running_system(
         return _update(options, target, backend, backup_parent, sshd)
 
 
-def _still_to_do(options: BootUpdateOptions, root: Path, token: str) -> BootUpdateOptions:
-    kept = remote_target.kept_result(root, token) if options.rotates() else None
-    if kept is None:
-        return options
-    hostname = root / keygen.ONION_STAGING_DIR / "hostname"
-    onion = hostname.read_text().strip() if kept.get("onion") and hostname.is_file() else ""
-    if asdict(register.result_of(detect_backend(root), root, onion)) != kept:
-        ui.warning("The keys changed since the run whose result got lost, so new ones are made.")
-        return options
-    ui.warning(
-        "An earlier run of this command made its new keys already, but its result did not arrive, "
-        "so this run keeps those keys. Run the command once more if you want new ones."
-    )
-    return options.without_rotations()
-
-
 def _update_once(
     options: BootUpdateOptions, root: Path, backup_parent: Path, token: str
 ) -> register.BootResult:
-    result = update_running_system(_still_to_do(options, root, token), root, backup_parent)
+    def result_now(onion: str) -> dict:
+        return asdict(register.result_of(detect_backend(root), root, onion))
+
+    left = remote_target.still_to_do(options, root, token, result_now)
+    result = update_running_system(left, root, backup_parent)
     if options.rotates():
         remote_target.keep_result(root, token, asdict(result))
     return result
@@ -240,11 +228,13 @@ def run_running_system(options: BootUpdateOptions, mode: BootUpdateMode) -> None
     _refuse_flags(options, mode)
     run.validate(options)
     key = register.received_key()
-    if not options.check:
+    if options.check:
+        current = check_running_system(options, ROOT)
+        register.answer(key, register.check_state(current=current))
+    else:
         token = register.received_request()
         register.answer(key, asdict(_update_once(options, ROOT, BACKUP_PARENT, token)))
-        return
-    current = check_running_system(options, ROOT)
-    register.answer(key, register.check_state(current=current))
+        current = True
+    old_keys.advise(detect_backend(ROOT), ROOT)
     if not current:
         raise SystemExit(CHECK_OUTDATED)

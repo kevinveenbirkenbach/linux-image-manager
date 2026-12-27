@@ -1,3 +1,4 @@
+import locale
 import os
 import re
 import tempfile
@@ -163,12 +164,12 @@ def appended(text: str, line: str) -> str:
 
 
 @system.finish_first()
-def _write(path: Path, text: str) -> None:
+def replace_file(path: Path, content: bytes) -> None:
     target = path.resolve()
     descriptor, copy = tempfile.mkstemp(dir=target.parent, prefix=".lim-")
     try:
-        with os.fdopen(descriptor, "w", errors="surrogateescape", newline="") as handle:
-            handle.write(text)
+        with os.fdopen(descriptor, "wb") as handle:
+            handle.write(content)
             if target.exists():
                 status = target.stat()
                 os.fchown(handle.fileno(), status.st_uid, status.st_gid)
@@ -181,6 +182,11 @@ def _write(path: Path, text: str) -> None:
     except BaseException:
         Path(copy).unlink(missing_ok=True)
         raise
+
+
+def _write(path: Path, text: str) -> None:
+    encoding = locale.getpreferredencoding(do_setlocale=False)
+    replace_file(path, text.encode(encoding, "surrogateescape"))
 
 
 def change(path: Path, edit: Callable[[str], str], undo: Undo) -> None:
