@@ -85,10 +85,14 @@ def _apply_and_guard(
 ) -> str:
     root, boot = target.root_mount_path, target.boot_mount_path
 
-    def rebuild() -> None:
-        guard.rebuild(backend, root, boot, refresh, changes_unlock=True)
+    def note_open_keys() -> None:
         if boot_rights.boot_mounts(root):
             old_keys.note_while_open(backend, root, boot)
+
+    def rebuild() -> None:
+        note_open_keys()
+        guard.rebuild(backend, root, boot, refresh, changes_unlock=True)
+        note_open_keys()
 
     onion = run.apply_steps(options, target, backend, prepared.tor_packages, rebuild)
     tor = run.refreshes_tor(options, backend, root)

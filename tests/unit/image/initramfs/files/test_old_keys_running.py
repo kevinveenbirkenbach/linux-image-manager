@@ -1,3 +1,4 @@
+import multiprocessing
 import os
 import secrets
 from types import SimpleNamespace
@@ -27,6 +28,14 @@ from tests.unit.image.initramfs.remote.fakes import (
 )
 
 BOTH = ["--rotate-host-keys", "--rotate-onion"]
+KILLED = 137
+
+
+def _show_the_rights_of_the_mount(backend, root):
+    mask = os.umask(0)
+    os.umask(mask)
+    for image in backend.initramfs_images(root, running.boot_dir(root)):
+        image.chmod(0o666 & ~mask)
 
 
 def _mount_decides_the_rights(monkeypatch):
@@ -34,10 +43,7 @@ def _mount_decides_the_rights(monkeypatch):
 
     def rebuild_on_the_mount(backend, root):
         rebuild(backend, root)
-        mask = os.umask(0)
-        os.umask(mask)
-        for image in backend.initramfs_images(root, running.boot_dir(root)):
-            image.chmod(0o666 & ~mask)
+        _show_the_rights_of_the_mount(backend, root)
 
     monkeypatch.setattr(InitramfsToolsBackend, "rebuild_initramfs", rebuild_on_the_mount)
 
@@ -75,6 +81,7 @@ def restart():
 
     def closed_from_now_on():
         os.umask(0o077)
+        _show_the_rights_of_the_mount(InitramfsToolsBackend(), running.ROOT)
 
     yield closed_from_now_on
     os.umask(before)
@@ -125,6 +132,28 @@ def test_closed_settings_that_do_not_count_yet_are_no_excuse(restart, capsys):
     restart()
     _run(rotate_host_keys=True)
     assert advised(capsys) == []
+
+
+@pytest.mark.usefixtures("restart")
+def test_a_kill_right_after_the_rebuild_does_not_lose_the_advice(
+    closed_device, monkeypatch, capsys
+):
+    rebuild = InitramfsToolsBackend.rebuild_initramfs
+
+    def rebuild_and_die(backend, root):
+        rebuild(backend, root)
+        os._exit(KILLED)
+
+    _run()
+    capsys.readouterr()
+    monkeypatch.setattr(InitramfsToolsBackend, "rebuild_initramfs", rebuild_and_die)
+    fork = multiprocessing.get_context("fork")
+    process = fork.Process(target=_run, kwargs={"rotate_host_keys": True})
+    process.start()
+    process.join()
+    assert process.exitcode == KILLED
+    old_keys.advise(InitramfsToolsBackend(), closed_device)
+    assert advised(capsys) == ["--rotate-host-keys"]
 
 
 def test_a_device_without_a_boot_partition_waits_for_no_restart(closed_device, capsys):
