@@ -16,7 +16,7 @@ ROW = ["/dev/mapper/data", "/media/data", "btrfs", "compress=zstd,noatime", "0",
 
 
 def test_an_upgraded_line_keeps_its_options_and_every_other_line():
-    changed = tables.upgraded(FSTAB, ROW, ROW, "nofail")
+    changed = tables.upgraded(FSTAB, ROW, ROW, "nofail", tables.LINE_FEED)
     assert changed.splitlines()[:3] == FSTAB.splitlines()[:3]
     assert changed.splitlines()[3] == (
         "/dev/mapper/data /media/data btrfs compress=zstd,noatime,nofail 0 2"
@@ -27,30 +27,62 @@ def test_an_upgraded_line_keeps_its_options_and_every_other_line():
 def test_a_line_that_needs_nothing_stays_as_it_is(options):
     row = ["/dev/mapper/data", "/media/data", "btrfs", options, "0", "2"]
     text = "  ".join(row) + "\n"
-    assert tables.upgraded(text, row, row, "nofail,x-systemd.device-timeout=90s") == text
+    assert (
+        tables.upgraded(text, row, row, "nofail,x-systemd.device-timeout=90s", tables.LINE_FEED)
+        == text
+    )
 
 
 def test_a_line_with_nofail_still_gets_the_order_it_lacks():
     row = ["/dev/mapper/data", "/media/data", "btrfs", "defaults,nofail", "0", "2"]
-    changed = tables.upgraded(" ".join(row), row, row, tables.SURVIVES_FSTAB)
+    changed = tables.upgraded(" ".join(row), row, row, tables.SURVIVES_FSTAB, tables.LINE_FEED)
     assert changed.split()[3] == f"defaults,{tables.SURVIVES_FSTAB}"
 
 
 def test_a_crypttab_line_without_options_gets_them():
     row = ["data", "UUID=1", "/key"]
-    assert tables.upgraded("data UUID=1 /key", row, row, "nofail") == "data UUID=1 /key nofail"
+    assert (
+        tables.upgraded("data UUID=1 /key", row, row, "nofail", tables.LINE_END)
+        == "data UUID=1 /key nofail"
+    )
 
 
 def test_a_line_after_a_lone_carriage_return_is_upgraded_too():
     row = tables.rows("# note\rdata UUID=1 /key luks\r\n")[0]
-    changed = tables.upgraded("# note\rdata UUID=1 /key luks\r\n", row, row, "nofail")
+    changed = tables.upgraded(
+        "# note\rdata UUID=1 /key luks\r\n", row, row, "nofail", tables.LINE_END
+    )
     assert changed == "# note\rdata UUID=1 /key luks,nofail\r\n"
+
+
+@pytest.mark.parametrize("hidden", ["\r", "\0"])
+def test_a_comment_in_fstab_goes_on_after_a_carriage_return_or_a_zero_byte(hidden):
+    text = f"# old{hidden}UUID=1 /data ext4 ro 0 2\nUUID=2 /b ext4 ro 0 2\r\n"
+    assert tables.fstab_rows(text, ["UUID=1", "UUID=2"]) == [
+        ["UUID=2", "/b", "ext4", "ro", "0", "2"]
+    ]
+    assert tables.folders(text) == {"/b"}
+
+
+def test_an_fstab_line_with_a_carriage_return_inside_is_upgraded_too():
+    text = "# note\nUUID=1 /data ext4\rro 0 2\n"
+    [row] = tables.fstab_rows(text, ["UUID=1"])
+    changed = tables.upgraded(text, row, row, "nofail", tables.LINE_FEED)
+    assert changed == "# note\nUUID=1 /data ext4 ro,nofail 0 2\n"
+
+
+def test_an_fstab_line_that_a_comment_repeats_is_upgraded_and_the_comment_stays():
+    comment = "# old\rUUID=1 /data ext4 ro 0 2\n"
+    text = f"{comment}UUID=1 /data ext4\rro 0 2\n"
+    [row] = tables.fstab_rows(text, ["UUID=1"])
+    changed = tables.upgraded(text, row, row, "nofail", tables.LINE_FEED)
+    assert changed == f"{comment}UUID=1 /data ext4 ro,nofail 0 2\n"
 
 
 def test_an_order_of_the_user_does_not_replace_the_order_before_local_fs():
     options = "nofail,x-systemd.before=smbd.service,x-systemd.device-timeout=5"
     row = ["/dev/mapper/data", "/media/data", "btrfs", options, "0", "2"]
-    changed = tables.upgraded(" ".join(row), row, row, tables.SURVIVES_FSTAB)
+    changed = tables.upgraded(" ".join(row), row, row, tables.SURVIVES_FSTAB, tables.LINE_FEED)
     assert changed.split()[3] == f"{options},x-systemd.before=local-fs.target"
 
 
@@ -98,7 +130,9 @@ def test_a_table_in_another_encoding_and_with_other_line_ends_keeps_every_byte(t
     table.write_bytes(old)
     row = ["/dev/mapper/data", "/media/data", "btrfs", "ro", "0", "2"]
     undo = Undo()
-    tables.change(table, lambda text: tables.upgraded(text, row, row, "nofail"), undo)
+    tables.change(
+        table, lambda text: tables.upgraded(text, row, row, "nofail", tables.LINE_FEED), undo
+    )
     assert table.read_bytes() == old.replace(b"btrfs ro", b"btrfs ro,nofail")
     assert undo.run() == []
     assert table.read_bytes() == old

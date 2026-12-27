@@ -197,6 +197,7 @@ def _execute(plan: ImagePlan, answers: _Answers) -> None:
     verify.verify_image(plan)
     session = ImageSession(answers.device)
     session.luks_passphrase = answers.luks_passphrase
+    session.drops_old_signatures = True
     authorized_keys = None
     try:
         session.make_working_folder()

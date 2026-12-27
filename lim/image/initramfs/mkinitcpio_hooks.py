@@ -6,6 +6,7 @@ from pathlib import Path
 
 from lim.core import fsutil, ui
 from lim.core.errors import LimError
+from lim.storage import tables
 
 MKINITCPIO_CONF_PATH = "etc/mkinitcpio.conf"
 MKINITCPIO_DROPIN_DIR = "etc/mkinitcpio.conf.d"
@@ -68,7 +69,7 @@ def replace_hooks(root: Path, hooks: str) -> Path:
             f"Cannot read {strange[0]} in the HOOKS array of {path}: lim replaces only an array "
             "of plain hook names."
         )
-    path.write_text(f"{array.string[: array.start(1)]}{hooks}{array.string[array.end(1) :]}")
+    tables.write(path, f"{array.string[: array.start(1)]}{hooks}{array.string[array.end(1) :]}")
     return path
 
 
@@ -81,7 +82,7 @@ def insert_hook(root: Path, name: str, anchors: tuple[str, ...]) -> None:
         raise LimError(f"The active HOOKS array in {path} has no {anchors[0]} hook.")
     ui.info(f"Adding the {name} hook to {path}...")
     position = array.start(1) + min(match.start() for found in matches for match in found)
-    path.write_text(f"{array.string[:position]}{name} {array.string[position:]}")
+    tables.write(path, f"{array.string[:position]}{name} {array.string[position:]}")
 
 
 def remove_hook(root: Path, name: str) -> None:
@@ -97,7 +98,7 @@ def remove_hook(root: Path, name: str) -> None:
     for match in reversed(matches):
         start, end = array.start(1) + match.start(), array.start(1) + match.end()
         text = f"{text[:start]}{text[end:].removeprefix(' ')}"
-    path.write_text(text)
+    tables.write(path, text)
 
 
 def _version_sorted(directory: Path, names: list[str]) -> list[Path]:
@@ -170,7 +171,7 @@ def _last_hooks_in(root: Path, sources: list[Path]) -> HooksMatch | None:
     for path in sources:
         fsutil.refuse_symlinks(root, path)
         if path.is_file():
-            text = path.read_text()
+            text = path.read_text(errors="surrogateescape")
             mutation = _HOOKS_MUTATION.search(text)
             if mutation is not None:
                 line = text.count("\n", 0, mutation.start()) + 1

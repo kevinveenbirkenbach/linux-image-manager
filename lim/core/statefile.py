@@ -1,10 +1,13 @@
 import contextlib
 import fcntl
 import os
+import pwd
 import tempfile
 import threading
 from collections.abc import Iterator
 from pathlib import Path
+
+from lim.core.errors import LimError
 
 _held = threading.local()
 
@@ -26,12 +29,7 @@ def as_owner(name: str, uid: int, gid: int) -> Iterator[None]:
         os.setgroups(groups)
 
 
-@contextlib.contextmanager
-def exclusive(lock_path: Path, uid: int, gid: int) -> Iterator[None]:
-    held = _held.__dict__.setdefault("paths", set())
-    if lock_path in held:
-        yield
-        return
+def _opened(lock_path: Path, uid: int, gid: int) -> int:
     lock_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     directory = os.open(lock_path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
@@ -41,8 +39,32 @@ def exclusive(lock_path: Path, uid: int, gid: int) -> Iterator[None]:
         )
     finally:
         os.close(directory)
+    os.fchown(descriptor, uid, gid)
+    return descriptor
+
+
+@contextlib.contextmanager
+def only_run(lock_path: Path, owner: pwd.struct_passwd, busy: str) -> Iterator[None]:
+    with as_owner(owner.pw_name, owner.pw_uid, owner.pw_gid):
+        descriptor = _opened(lock_path, owner.pw_uid, owner.pw_gid)
     try:
-        os.fchown(descriptor, uid, gid)
+        try:
+            fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise LimError(busy) from None
+        yield
+    finally:
+        os.close(descriptor)
+
+
+@contextlib.contextmanager
+def exclusive(lock_path: Path, uid: int, gid: int) -> Iterator[None]:
+    held = _held.__dict__.setdefault("paths", set())
+    if lock_path in held:
+        yield
+        return
+    descriptor = _opened(lock_path, uid, gid)
+    try:
         fcntl.flock(descriptor, fcntl.LOCK_EX)
         held.add(lock_path)
         try:

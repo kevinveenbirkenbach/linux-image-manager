@@ -15,8 +15,9 @@ INITRD = "/boot/initrd.img-6.1.0-lim-it"
 DROPBEAR_KEYS = "/etc/dropbear/initramfs/authorized_keys"
 BACKUP_PARENT = "/var/backups/lim/boot"
 KEYS_ENTRY = "root-lim/.ssh/authorized_keys"
-FULL_LISTING = f"usr/sbin/dropbear\n{KEYS_ENTRY}\n"
-LISTING_WITHOUT_DROPBEAR = f"{KEYS_ENTRY}\n"
+ROOT_ENTRY = "-rw-r--r--   1 root     root           66 Jan  1  1970 cryptroot/crypttab"
+LISTING_WITHOUT_DROPBEAR = f"{KEYS_ENTRY}\n{ROOT_ENTRY}\n"
+FULL_LISTING = f"usr/sbin/dropbear\n{LISTING_WITHOUT_DROPBEAR}"
 
 pytestmark = [
     pytest.mark.e2e_docker,

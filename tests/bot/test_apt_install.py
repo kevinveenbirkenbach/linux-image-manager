@@ -28,11 +28,13 @@ def install(tmp_path):
             program = tmp_path / name
             program.write_text(f"#!/bin/sh\n{text}\n")
             program.chmod(0o755)
-        mirrors.write_text(f"{first}\n{NEXT}\n")
+        if first:
+            mirrors.write_text(f"{first}\n{NEXT}\n")
         path = f"{tmp_path}:{os.environ['PATH']}"
         env = {**os.environ, **fault, "PATH": path, "LOG": str(log), "MIRRORS": str(mirrors)}
         done = subprocess.run(["bash", str(SCRIPT), "tor", "ncat"], env=env, check=False)
-        return done.returncode, log.read_text().splitlines(), mirrors.read_text().splitlines()
+        left = mirrors.read_text().splitlines() if first else []
+        return done.returncode, log.read_text().splitlines(), left
 
     return run
 
@@ -58,5 +60,11 @@ def test_a_mirror_that_fails_or_hangs_is_left_for_the_next(install, first, broke
 
 def test_nothing_is_installed_when_no_mirror_delivers(install):
     code, calls, _mirrors = install(AZURE, BROKEN="update", BAD="priority:", FAULT="exit 100")
+    assert code != 0
+    assert calls == ["update", "update"]
+
+
+def test_a_machine_without_a_list_of_mirrors_still_tries_once_more(install):
+    code, calls, _mirrors = install("", BROKEN="update", BAD="", FAULT="exit 100")
     assert code != 0
     assert calls == ["update", "update"]

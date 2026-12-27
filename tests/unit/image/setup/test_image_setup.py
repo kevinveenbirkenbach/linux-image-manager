@@ -165,12 +165,12 @@ class TestDecompressCommand:
 class TestInstallPackages:
     def test_pacman_for_arch(self, tmp_path, fake_runner):
         install_packages("arch", tmp_path, "btrfs-progs")
-        steps = [cmd[4:] for cmd in fake_runner.commands() if cmd[0] == "chroot"]
+        steps = fake_runner.chroot_steps()
         assert steps[-1] == ["pacman", "--noconfirm", "-Sy", "--needed", "btrfs-progs"]
 
     def test_apt_for_retropie(self, tmp_path, fake_runner):
         install_packages("retropie", tmp_path, "btrfs-progs")
-        steps = [cmd[4:] for cmd in fake_runner.commands() if cmd[0] == "chroot"]
+        steps = fake_runner.chroot_steps()
         assert steps == [
             ["apt-get", "update"],
             ["DEBIAN_FRONTEND=noninteractive", "apt-get", "install", "-y", "btrfs-progs"],

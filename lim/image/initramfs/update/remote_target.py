@@ -1,10 +1,11 @@
+import contextlib
 import hashlib
 import json
 import pwd
 import re
 import secrets
 import shlex
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -96,6 +97,21 @@ def connect(mode: BootUpdateMode, home: Path) -> tuple[Connection, dict]:
 
 def _pending_path(entry: pwd.struct_passwd, name: str) -> Path:
     return unlock.records_dir(Path(entry.pw_dir)) / f"{name}.pending"
+
+
+@contextlib.contextmanager
+def only_run(name: str, *, check: bool) -> Iterator[None]:
+    if check:
+        yield
+        return
+    entry = pwd.getpwnam(system.real_user())
+    lock_path = unlock.records_dir(Path(entry.pw_dir)).parent / f"update-{name}.lock"
+    busy = (
+        f"Another lim run on this machine updates {name} right now. Wait until it has ended, "
+        "then start again."
+    )
+    with statefile.only_run(lock_path, entry, busy):
+        yield
 
 
 def request_token(name: str, options: BootUpdateOptions) -> str:

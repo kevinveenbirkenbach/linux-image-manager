@@ -57,7 +57,7 @@ def _crypttab(text: str, keys: dict[StorageTarget, Path]) -> str:
     for target, key in keys.items():
         row = tables.registered_row(text, target.luks_path, target.uuid)
         if row:
-            text = tables.upgraded(text, row, row, tables.SURVIVES_CRYPTTAB)
+            text = tables.upgraded(text, row, row, tables.SURVIVES_CRYPTTAB, tables.LINE_END)
         else:
             line = f"{target.mapper_name} UUID={target.uuid} {key} luks,{tables.SURVIVES_CRYPTTAB}"
             text = tables.appended(text, line)
@@ -69,7 +69,9 @@ def _fstab(text: str, volume: Filesystem, mount_path: str) -> str:
     registered = tables.fstab_rows(text, sources)
     for row in registered:
         source = sources[0] if volume.total > 1 else row[0]
-        text = tables.upgraded(text, row, [source, *row[1:]], tables.SURVIVES_FSTAB)
+        text = tables.upgraded(
+            text, row, [source, *row[1:]], tables.SURVIVES_FSTAB, tables.LINE_FEED
+        )
     if registered:
         return text
     return tables.appended(
@@ -78,8 +80,9 @@ def _fstab(text: str, volume: Filesystem, mount_path: str) -> str:
 
 
 def _name_lines_that_stop_the_boot() -> None:
-    for path in (luks.CRYPTTAB_PATH, luks.FSTAB_PATH):
-        for row in tables.rows(tables.read(path)):
+    readers = {luks.CRYPTTAB_PATH: tables.rows, luks.FSTAB_PATH: tables.fstab_lines}
+    for path, lines_of in readers.items():
+        for row in lines_of(tables.read(path)):
             of_lim = row[0].removeprefix(MAPPER_FOLDER).startswith(NAME_PREFIX)
             if of_lim and tables.stops_the_boot(row):
                 ui.warning(

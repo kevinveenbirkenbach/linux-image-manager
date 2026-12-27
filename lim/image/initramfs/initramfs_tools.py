@@ -10,6 +10,7 @@ from lim.image.initramfs.base import InitramfsBackend
 from lim.image.plan import ImagePlan
 from lim.image.security import hostkeys
 from lim.image.session import ImageSession, chroot_run
+from lim.storage import tables
 
 _NTP_SERVER_IP = "162.159.200.123"
 _DROPBEAR_KEY_DIRS = ("etc/dropbear/initramfs", "etc/dropbear-initramfs")
@@ -21,6 +22,7 @@ _TOUCHES_UMASK = re.compile(r"(?![ \t]*#).*\bUMASK\b")
 _PLAIN_SETTING = r"""[ \t]*\w+=(?:[^\s"'`\\$;&|()<>]*|"[^"`\\$]*"|'[^']*')(?=[ \t]|$)"""
 _PLAIN_LINE = re.compile(rf"((?:{_PLAIN_SETTING})?)[ \t]*(?:#.*)?")
 REGENERATE_HOST_KEYS_UNIT = "regenerate_ssh_host_keys.service"
+_ROOT_ENTRY = re.compile(r"^-(?:\S+\s+){4}[1-9]\d*\s.*\scryptroot/crypttab$")
 EVERY_MODEL = "[all]"
 USE_INITRAMFS = "auto_initramfs=1"
 
@@ -107,11 +109,12 @@ class InitramfsToolsBackend(InitramfsBackend):
                 f"No {cmdline_txt}; add tor_ntp={_NTP_SERVER_IP} to the kernel command line."
             )
             return
-        text = cmdline_txt.read_text().strip()
+        text = cmdline_txt.read_text(errors="surrogateescape").strip()
         if "tor_ntp=" in text:
             return
         ui.info(f"Adding tor_ntp to {cmdline_txt}...")
-        cmdline_txt.write_text(f"{text} tor_ntp={_NTP_SERVER_IP}\n")
+        line = f"{text} tor_ntp={_NTP_SERVER_IP}\n"
+        tables.write(cmdline_txt, line)
 
     def rebuild_initramfs(self, root: Path) -> None:
         ui.info("Rebuilding the Debian initramfs (update-initramfs)...")
@@ -135,8 +138,11 @@ class InitramfsToolsBackend(InitramfsBackend):
     def unlock_command(self) -> str:
         return "cryptroot-unlock"
 
-    def initramfs_lister(self) -> str:
-        return "lsinitramfs"
+    def initramfs_lister(self) -> list[str]:
+        return ["lsinitramfs", "-l"]
+
+    def root_entries(self) -> dict[str, re.Pattern[str]]:
+        return {"the encrypted root in cryptroot/crypttab": _ROOT_ENTRY}
 
     def initramfs_images(self, root: Path, boot: Path) -> list[Path]:
         found = {*(root / "boot").glob("initrd.img-*"), *boot.glob("initramfs*")}

@@ -81,6 +81,15 @@ def test_qemu_copy_refuses_an_image_symlink(session, fake_runner):
     assert fake_runner.find("cp") == []
 
 
+def test_a_program_in_the_image_never_sees_the_temporary_folder_of_the_host(monkeypatch):
+    monkeypatch.setenv("TMPDIR", "/only/on/the/host")
+    inside = image_session.in_chroot("/image", ["/usr/bin/env"])[2:]
+    printed = subprocess.run(inside, capture_output=True, text=True, check=True).stdout
+    names = {line.partition("=")[0] for line in printed.splitlines()}
+    assert "PATH" in names
+    assert "TMPDIR" not in names
+
+
 @pytest.fixture
 def plugged_image(monkeypatch):
     opened = mock.MagicMock()
@@ -94,7 +103,7 @@ def plugged_image(monkeypatch):
 def test_chroot_opens_a_shell_without_a_plan(plugged_image, fake_runner):
     fake_runner.success_by_fragment[SHELL] = True
     chroot.run_chroot()
-    assert [cmd[-1] for cmd in fake_runner.commands()] == ["exit", "/bin/bash"]
+    assert fake_runner.chroot_steps() == [["/bin/bash", "-c", "exit"], ["/bin/bash"]]
     steps = [name for name, *_ in plugged_image.method_calls]
     assert steps[steps.index("make_working_folder") :] == [
         "make_working_folder",

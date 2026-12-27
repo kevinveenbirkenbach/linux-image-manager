@@ -60,6 +60,12 @@ def pins(known_hosts: Path, name: str) -> list[str]:
     return _pinned(known_hosts, _aliases(name))
 
 
+def path_problem(path: Path) -> str | None:
+    if "${" not in str(path):
+        return None
+    return f"ssh cannot use {path}: it reads ${{ in a path as a variable. Rename or move it."
+
+
 def quoted(path: str | Path) -> str:
     text = str(path).replace("\\", "\\\\").replace('"', '\\"').replace("%", "%%")
     return f'"{text}"'

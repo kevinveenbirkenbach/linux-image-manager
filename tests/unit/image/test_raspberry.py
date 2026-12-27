@@ -105,7 +105,7 @@ class TestEnsureImageMounted:
 class TestUpdateSystem:
     def test_debian_upgrade_keeps_local_config_without_prompting(self, tmp_path, fake_runner):
         raspberry._update_system(ImagePlan(distribution="raspios"), tmp_path)
-        steps = [cmd[4:] for cmd in fake_runner.commands() if cmd[0] == "chroot"]
+        steps = fake_runner.chroot_steps()
         assert steps[0] == ["apt-get", "update"]
         assert steps[1][:3] == ["DEBIAN_FRONTEND=noninteractive", "apt-get", "-y"]
         assert steps[1][-1] == "upgrade"

@@ -15,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from lim.core import device, runner, system, ui, write_plan
 from lim.core.errors import LimError
+from lim.image import session
 from lim.image.initramfs.update import register
 
 E2E_MARKERS = ("e2e", "e2e_root", "e2e_fuse", "e2e_vm", "e2e_net", "e2e_docker")
@@ -121,6 +122,10 @@ class FakeRunner:
 
     def commands(self) -> list[list[str]]:
         return [cmd for _, cmd, _ in self.calls]
+
+    def chroot_steps(self) -> list[list[str]]:
+        before = len(session.in_chroot("", []))
+        return [cmd[before:] for cmd in self.commands() if cmd[0] == "chroot"]
 
     def find(self, *fragments: str) -> list[list[str]]:
         result = []

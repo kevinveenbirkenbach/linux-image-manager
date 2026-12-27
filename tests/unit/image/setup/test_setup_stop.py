@@ -23,7 +23,7 @@ def test_a_termination_while_the_initramfs_is_updated_ends_the_build(tmp_path, m
     def run(cmd, **_options):
         if "-c" in cmd:
             raise LimError("update-initramfs -c failed")
-        if "-u" in cmd:
+        if "update-initramfs -u" in " ".join(cmd):
             with system.finish_first():
                 os.kill(os.getpid(), signal.SIGTERM)
 

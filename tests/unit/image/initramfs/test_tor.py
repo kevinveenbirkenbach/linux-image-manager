@@ -172,14 +172,14 @@ class TestInitramfsToolsBackend:
 
         assert conf.read_text().splitlines()[-1] == "UMASK=0077"
         assert len(fake_runner.find("chroot", "update-initramfs", "-c", "-k", "all")) == 1
-        assert fake_runner.find("chroot", "update-initramfs", "-u") == []
+        assert fake_runner.find("chroot", "update-initramfs -u") == []
 
     def test_initramfs_is_updated_when_creating_fails(self, tmp_path, fake_runner):
         fake_runner.failures.add("update-initramfs -c")
 
         InitramfsToolsBackend().create_initramfs(tmp_path)
 
-        assert len(fake_runner.find("chroot", "update-initramfs", "-u", "-k", "all")) == 1
+        assert len(fake_runner.find("chroot", "update-initramfs -u", "-k", "all")) == 1
 
 
 class TestBootPartitionMount:

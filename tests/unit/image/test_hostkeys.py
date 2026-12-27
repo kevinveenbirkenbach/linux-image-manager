@@ -191,7 +191,7 @@ class TestBackendHostKeys:
         backend = MkinitcpioBackend()
         backend.configure_initramfs(ImagePlan(raspberry_pi_version="4"), tmp_path)
         backend.create_initramfs(tmp_path)
-        steps = [cmd[4:] for cmd in fake_runner.commands() if cmd[0] == "chroot"]
+        steps = fake_runner.chroot_steps()
         assert steps == [["ssh-keygen", "-A"], ["mkinitcpio", "-vP"]]
 
     def test_mkinitcpio_reads_the_keys_dropbear_converts(self, tmp_path):

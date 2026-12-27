@@ -46,7 +46,7 @@ class Filesystem:
         return bool(self._fstab_rows())
 
     def named_only_by_label(self) -> str:
-        rows = tables.rows(tables.read(luks.FSTAB_PATH))
+        rows = tables.fstab_lines(tables.read(luks.FSTAB_PATH))
         by_label = [row for row in rows if self.label and tables.label_of(row) == self.label]
         if self.in_fstab() or not by_label:
             return ""

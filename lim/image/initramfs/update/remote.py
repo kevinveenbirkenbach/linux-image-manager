@@ -228,8 +228,9 @@ def update_remote(options: BootUpdateOptions, mode: BootUpdateMode) -> None:
     home = Path(pwd.getpwnam(system.real_user()).pw_dir)
     connection, record = remote_target.connect(mode, home)
     answer_key = secrets.token_hex(32)
-    request = remote_target.request_token(connection.name, options)
-    archive = package_archive(options.authorized_keys, answer_key, request)
-    _session(connection, record, options, archive, answer_key)
+    with remote_target.only_run(connection.name, check=options.check):
+        request = remote_target.request_token(connection.name, options)
+        archive = package_archive(options.authorized_keys, answer_key, request)
+        _session(connection, record, options, archive, answer_key)
     if not options.check:
         offer_reboot(connection, record)

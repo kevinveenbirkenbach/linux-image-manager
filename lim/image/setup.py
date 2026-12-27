@@ -1,5 +1,5 @@
 from lim.core import device as device_module
-from lim.core import runner, system, ui, write_plan
+from lim.core import system, ui, write_plan
 from lim.core.errors import LimError
 from lim.image import crossarch
 from lim.image.acquire import cache, choosers, questions, tools, transfer, verify
@@ -123,8 +123,7 @@ def _ask_about_the_disk(plan: ImagePlan, session: ImageSession) -> DiskAnswers:
 def _write_image(plan: ImagePlan, session: ImageSession, answers: DiskAnswers) -> None:
     session.luks_passphrase = answers.passphrase
     if answers.wipe:
-        device_module.start_writing(session.device, device_module.ERASED)
-        runner.run(["wipefs", "-a", session.device.path], sudo=True)
+        transfer.clear_signatures(session)
     device_module.overwrite_device(session.device, answers.zeros)
     transfer.transfer_image(plan, session)
 

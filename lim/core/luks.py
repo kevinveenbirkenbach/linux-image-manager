@@ -65,7 +65,7 @@ def new_secret() -> str:
 
 def _create_key_file(key: Path, secret: str) -> None:
     ui.info(f"Creating the key file {key}...")
-    runner.run(["install", "-d", "-m", "0700", str(key.parent)], sudo=True)
+    key.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     descriptor = os.open(key, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
     with os.fdopen(descriptor, "w") as handle:
         handle.write(secret)

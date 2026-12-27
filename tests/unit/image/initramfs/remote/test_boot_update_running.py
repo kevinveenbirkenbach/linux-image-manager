@@ -63,7 +63,7 @@ class TestUpdateRunningSystem:
     def test_steps_of_the_offline_update_run_on_the_running_root(self, target, fake_runner):
         _backend, root, backups = target
         result = running.update_running_system(make_options(), root, backups)
-        assert fake_runner.find("chroot", str(root), "update-initramfs", "-u")
+        assert fake_runner.find("chroot", str(root), "update-initramfs -u")
         assert result.onion == KEPT_ONION
         assert result.host_keys == ["ssh-ed25519 AAAAdropbear root@pi"]
         assert result.system_host_keys == [SYSTEM_KEY]
@@ -109,7 +109,7 @@ class TestSshdRestart:
         running.update_running_system(make_options(**ROTATE_BOTH), root, backups)
         assert _restarts(fake_runner) == [["systemctl", "restart", unit]]
         commands = fake_runner.commands()
-        rebuild = commands.index(fake_runner.find("update-initramfs", "-u")[-1])
+        rebuild = commands.index(fake_runner.find("update-initramfs -u")[-1])
         assert commands.index(["systemctl", "restart", unit]) > rebuild
 
     def test_sshd_config_is_tested_right_before_the_restart(self, target, fake_runner):

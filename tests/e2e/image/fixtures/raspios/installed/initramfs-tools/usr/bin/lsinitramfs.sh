@@ -3,11 +3,16 @@ if [ $# -eq 0 ]; then
   echo "Usage: lsinitramfs [-l] initramfs-file..." >&2
   exit 2
 fi
+list=-t
+if [ "$1" = -l ]; then
+  list=-tv
+  shift
+fi
 for initramfs in "$@"; do
   if [ ! -f "$initramfs" ]; then
     echo "unmkinitramfs: $initramfs: No such file or directory" >&2
     exit 1
   fi
   gzip -t "$initramfs" || exit 1
-  gzip -dc "$initramfs" | cpio -t 2> /dev/null | sed 's|^\./||'
+  gzip -dc "$initramfs" | cpio "$list" 2> /dev/null | sed -E 's#(^| )\./#\1#'
 done

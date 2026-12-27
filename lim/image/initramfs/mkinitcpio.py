@@ -126,8 +126,8 @@ class MkinitcpioBackend(InitramfsBackend):
     def unlock_command(self) -> str:
         return ""
 
-    def initramfs_lister(self) -> str:
-        return "lsinitcpio"
+    def initramfs_lister(self) -> list[str]:
+        return ["lsinitcpio"]
 
     def initramfs_images(self, _root: Path, boot: Path) -> list[Path]:
         return sorted(boot.glob("initramfs-*.img"))
@@ -177,7 +177,7 @@ class MkinitcpioBackend(InitramfsBackend):
         for path in dict.fromkeys((with_hooks, last_read)):
             fsutil.ensure_line_in_file(f"MODULES=(${{MODULES[@]}} {modules})", path)
             fsutil.ensure_line_in_file(f"BINARIES=(${{BINARIES[@]}} {LIBGCC})", path)
-            ui.info(f"Content of {path}:\n{path.read_text()}")
+            ui.info(f"Content of {path}:\n{path.read_text(errors='replace')}")
         hostkeys.generate_system_keys(root)
 
     def create_initramfs(self, root: Path) -> None:

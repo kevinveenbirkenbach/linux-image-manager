@@ -48,7 +48,7 @@ class TestUpdateImage:
         assert [digest(path) for path in watched] == before
         assert (root / keygen.ONION_STAGING_DIR / "hostname").read_text() == onion
         assert files.report(backend, root, root / "boot", make_options()) is True
-        assert len(fake_runner.find("update-initramfs", "-u")) == 2
+        assert len(fake_runner.find("update-initramfs -u")) == 2
 
     @pytest.mark.usefixtures("fake_runner")
     def test_underscore_hostname_names_the_backup(self, tmp_path, home):

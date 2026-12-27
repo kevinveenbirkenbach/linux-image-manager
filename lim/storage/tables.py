@@ -11,6 +11,7 @@ from lim.storage.undo import Undo
 
 DISK_LINKS = Path("/dev/disk")
 LINE_END = re.compile(r"([\n\r\0])")
+LINE_FEED = re.compile(r"(\r?\n)")
 OPTIONS = 3
 SURVIVES_CRYPTTAB = "nofail"
 SURVIVES_FSTAB = "nofail,x-systemd.before=local-fs.target,x-systemd.device-timeout=90s"
@@ -27,6 +28,10 @@ def _fields(line: str) -> list[str]:
 def rows(text: str) -> list[list[str]]:
     found = [_fields(line) for line in LINE_END.split(text)]
     return [row for row in found if row and not row[0].startswith("#")]
+
+
+def fstab_lines(text: str) -> list[list[str]]:
+    return rows(re.sub(r"[\r\0]", " ", text))
 
 
 def read(path: Path) -> str:
@@ -89,12 +94,12 @@ def _fstab_source(row: list[str]) -> str:
 
 
 def fstab_rows(text: str, sources: list[str]) -> list[list[str]]:
-    found = rows(text)
+    found = fstab_lines(text)
     return [row for source in sources for row in found if _fstab_source(row) == source]
 
 
 def folders(text: str) -> set[str]:
-    return {os.path.realpath(unescaped("".join(row[1:2]))) for row in rows(text)}
+    return {os.path.realpath(unescaped("".join(row[1:2]))) for row in fstab_lines(text)}
 
 
 def label_of(row: list[str]) -> str:
@@ -147,14 +152,15 @@ def _surviving(fields: list[str], options: str) -> list[str]:
     return [*fields[:OPTIONS], ",".join([*present, *missing]), *fields[OPTIONS + 1 :]]
 
 
-def upgraded(text: str, row: list[str], wanted: list[str], options: str) -> str:
+def upgraded(
+    text: str, row: list[str], wanted: list[str], options: str, ends: re.Pattern[str]
+) -> str:
     fields = _surviving(wanted, options)
     if fields == row:
         return text
     ui.info(f"Changing the line : {' '.join(row)}")
     ui.info(f"to                : {' '.join(fields)}")
-    lines = LINE_END.split(text)
-    return "".join(" ".join(fields) if _fields(line) == row else line for line in lines)
+    return "".join(" ".join(fields) if _fields(line) == row else line for line in ends.split(text))
 
 
 def appended(text: str, line: str) -> str:
@@ -184,7 +190,7 @@ def replace_file(path: Path, content: bytes) -> None:
         raise
 
 
-def _write(path: Path, text: str) -> None:
+def write(path: Path, text: str) -> None:
     encoding = locale.getpreferredencoding(do_setlocale=False)
     replace_file(path, text.encode(encoding, "surrogateescape"))
 
@@ -204,9 +210,9 @@ def change(path: Path, edit: Callable[[str], str], undo: Undo) -> None:
         if now != after:
             raise LimError(f"{path} was changed by somebody else meanwhile")
         if existed:
-            _write(path, before)
+            write(path, before)
         else:
             path.resolve().unlink()
 
     undo.add(restore, f"the new lines in {path}")
-    _write(path, after)
+    write(path, after)

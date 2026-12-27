@@ -13,7 +13,7 @@ every week, so that a broken build is found and repaired before I meet it.
 ## Decisions
 
 1 and 2 are operator-confirmed 2026-12-25 (decision `5a6afc1065288890`; do not
-re-litigate), 3 to 6 are proposed with this document.
+re-litigate), 3 to 7 are proposed with this document.
 
 1. **Two images, both for the Raspberry Pi 4**: Raspberry Pi OS Lite and Arch
    Linux ARM. Most users take one of them, and together they use both ways lim
@@ -42,6 +42,10 @@ re-litigate), 3 to 6 are proposed with this document.
 6. **A red run is the message**: the workflow has read-only rights and no
    secret. Its log names the step that failed. Rejected: an issue for every
    failure, because the workflow would need the right to write.
+7. **GitHub may stop the clock**: in a public repository it switches a schedule
+   off after 60 days without activity. `gh workflow enable` starts it again.
+   Rejected: a commit by a machine only to look active, because it would need
+   the right to write and says nothing about lim.
 
 ## Approach
 

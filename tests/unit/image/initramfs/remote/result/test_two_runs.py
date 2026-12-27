@@ -1,0 +1,87 @@
+from pathlib import Path
+
+import pytest
+
+from lim.core import ui
+from lim.core.errors import LimError
+from lim.image.initramfs.update import register, remote, remote_target
+from lim.image.security import unlock
+from tests.unit.image.initramfs.boot_update_image import KEPT_ONION, make_options
+from tests.unit.image.initramfs.remote.fakes import read_record
+from tests.unit.image.initramfs.remote.result._target import (
+    MODE,
+    ROTATE,
+    lose_the_result,
+    pending,
+)
+
+
+def test_a_second_run_for_the_same_device_is_refused_before_it_sends_anything(target, fake_ssh):
+    with (
+        remote_target.only_run("pi", check=False),
+        pytest.raises(LimError, match="updates pi right now"),
+    ):
+        remote.update_remote(make_options(**ROTATE), MODE)
+    assert fake_ssh.commands() == []
+    assert pending(target.home) == []
+    remote.update_remote(make_options(**ROTATE), MODE)
+    assert target.rotations()
+
+
+def test_records_behind_a_link_stop_no_update(target):
+    records = unlock.records_dir(target.home)
+    elsewhere = target.home / "elsewhere"
+    records.rename(elsewhere)
+    records.symlink_to(elsewhere)
+    remote.update_remote(make_options(**ROTATE), MODE)
+    assert target.rotations()
+
+
+def test_a_check_waits_for_no_other_run(target):
+    with remote_target.only_run("pi", check=False):
+        remote.update_remote(make_options(check=True), MODE)
+    assert target.output
+
+
+@pytest.mark.usefixtures("target")
+def test_the_question_about_the_reboot_holds_no_other_run_up(monkeypatch):
+    asked = []
+
+    def another_run(question):
+        with remote_target.only_run("pi", check=False):
+            asked.append(question)
+        return False
+
+    monkeypatch.setattr(ui, "confirm", another_run)
+    remote.update_remote(make_options(**ROTATE), MODE)
+    assert len(asked) == 1
+
+
+def test_a_note_that_cannot_be_deleted_is_named_and_the_keys_are_saved(target, monkeypatch, capsys):
+    unlink = Path.unlink
+
+    def refuse_the_note(path, **options):
+        if path.suffix == ".pending":
+            raise PermissionError(13, "Permission denied")
+        unlink(path, **options)
+
+    monkeypatch.setattr(Path, "unlink", refuse_the_note)
+    remote.update_remote(make_options(**ROTATE), MODE)
+    [note] = pending(target.home)
+    assert f"Could not remove {note}" in capsys.readouterr().out
+    assert read_record(target.home)["unlock_command"] == "cryptroot-unlock"
+
+
+def test_the_plugged_in_disk_leads_back_after_ssh_refused_the_new_system_key(target, fake_ssh):
+    lose_the_result(target, **ROTATE)
+    once = target.rotations()
+    fake_ssh.codes["python3"] = remote.SSH_FAILED
+    with pytest.raises(LimError, match="SSH to"):
+        remote.update_remote(make_options(**ROTATE), MODE)
+    assert target.rotations() == once
+    result = register.result_of(target.backend, target.root, KEPT_ONION)
+    register.register(make_options(**ROTATE), ("pi", read_record(target.home)), result)
+    assert pending(target.home) == []
+    fake_ssh.codes.clear()
+    remote.update_remote(make_options(**ROTATE), MODE)
+    assert target.rotations() == 2 * once

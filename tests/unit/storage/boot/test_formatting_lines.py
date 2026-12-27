@@ -170,7 +170,7 @@ def test_a_name_that_only_the_second_open_disk_has_is_refused(fake_runner, answe
     with pytest.raises(LimError, match="With swap, the start can destroy"):
         raid1.mount_on_boot()
     assert luks.CRYPTTAB_PATH.read_text() == text
-    assert len(fake_runner.find("luksOpen")) == 2
+    assert len(fake_runner.find("luksOpen")) == len(fake_runner.find("luksClose")) == 2
 
 
 def test_a_line_for_the_second_disk_stops_before_the_first_gets_a_key(fake_runner, answers):
