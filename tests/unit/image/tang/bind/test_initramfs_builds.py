@@ -11,8 +11,9 @@ from lim.image.plan import ImagePlan
 from lim.image.security import encryption
 from lim.image.security.tang.options import NO_TANG
 from tests.unit.image.initramfs.boot_update_image import build_image
+from tests.unit.image.initramfs.remote.fakes import ROOT_ENTRY
 
-UNLOCK_LISTING = "usr/sbin/dropbear\nroot-Ab12/.ssh/authorized_keys\n"
+UNLOCK_LISTING = f"usr/sbin/dropbear\nroot-Ab12/.ssh/authorized_keys\n{ROOT_ENTRY}\n"
 
 
 class Image:
@@ -105,7 +106,7 @@ def test_a_kernel_without_an_initramfs_is_no_finished_image(image):
 @pytest.mark.parametrize(
     ("tor", "listing", "missing"),
     [
-        (False, "usr/sbin/dropbear\n", "lacks authorized_keys;"),
+        (False, f"usr/sbin/dropbear\n{ROOT_ENTRY}\n", "lacks authorized_keys;"),
         (True, UNLOCK_LISTING, "lacks tor, onion key;"),
     ],
 )

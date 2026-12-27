@@ -19,9 +19,7 @@ from lim.image.session import ImageSession
 def validate(options: BootUpdateOptions) -> None:
     if options.replace_authorized_keys and not options.authorized_keys:
         raise LimError("--replace-authorized-keys needs at least one --authorized-key.")
-    for path in options.authorized_keys:
-        if not path.is_file():
-            raise LimError(f"Authorized key {path} does not exist.")
+    files.refuse_unusable_keys(options.authorized_keys)
     if options.rotate_system_host_keys and not options.rotate_host_keys:
         raise LimError("--rotate-system-host-keys needs --rotate-host-keys.")
     if options.pins_only() and options.authorized_keys:

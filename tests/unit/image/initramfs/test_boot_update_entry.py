@@ -93,6 +93,15 @@ class TestRunBootUpdate:
         with pytest.raises(LimError, match="needs at least one"):
             boot_update.run_boot_update(make_options(replace_authorized_keys=True), NO_TANG)
 
+    def test_a_key_path_that_ssh_would_rewrite_is_refused_before_any_device(
+        self, monkeypatch, tmp_path
+    ):
+        monkeypatch.setattr(device_module, "select_unmounted_device", lambda: pytest.fail("device"))
+        key = tmp_path / "${USER}.pub"
+        key.write_text("ssh-ed25519 AAAA user@host\n")
+        with pytest.raises(LimError, match="as a variable"):
+            boot_update.run_boot_update(make_options(authorized_keys=(key,)), NO_TANG)
+
     @pytest.mark.parametrize(
         "flags",
         [{"rotate_system_host_keys": True}],

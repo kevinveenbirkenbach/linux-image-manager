@@ -131,9 +131,10 @@ flowchart TD
 ### Lock-out guard
 
 - [x] After the rebuild, lim lists the new initramfs (`lsinitramfs` or
-  `lsinitcpio`) and requires dropbear, `authorized_keys` and, with Tor
-  unlock, `tor` and the onion key; any missing entry restores the backup and
-  exits non-zero without the reboot prompt.
+  `lsinitcpio`) and requires dropbear, `authorized_keys`, with Tor unlock
+  `tor` and the onion key, and on Raspberry Pi OS a `cryptroot/crypttab` that
+  is not empty; any missing entry restores the backup and exits non-zero
+  without the reboot prompt.
 - [x] lim never runs `reboot` unless the operator answers `y` to the reboot
   prompt.
 

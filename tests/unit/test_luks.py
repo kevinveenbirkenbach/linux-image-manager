@@ -48,14 +48,21 @@ def test_a_key_file_is_random_root_only_and_on_disk_before_the_drive_knows_it(fa
     luks.add_key("/dev/sda1", key, secret)
 
     commands = fake_runner.commands()
-    create_dir = ["install", "-d", "-m", "0700", str(key.parent)]
     (add_key,) = fake_runner.find("cryptsetup luksAddKey /dev/sda1 /proc/")
-    assert commands.index(create_dir) < commands.index(["sync"]) < commands.index(add_key)
-    assert (create_dir, True) in fake_runner.sudo_log
+    assert commands.index(["sync"]) < commands.index(add_key)
     assert (add_key, True) in fake_runner.sudo_log
     assert stat.S_IMODE(key.stat().st_mode) == 0o600
     assert key.read_text() == secret != luks.new_secret()
     assert len(key.read_bytes()) == luks.KEY_BYTES
+
+
+def test_a_key_folder_is_made_for_root_only_and_an_existing_one_stays_as_it_is(key):
+    key.parent.chmod(0o750)
+    luks.add_key("/dev/sda1", key, "secret")
+    assert stat.S_IMODE(key.parent.stat().st_mode) == 0o750
+    fresh = key.parent / "new/drive.keyfile"
+    luks.add_key("/dev/sda1", fresh, "secret")
+    assert stat.S_IMODE(fresh.parent.stat().st_mode) == 0o700
 
 
 def test_the_drive_gets_the_new_key_although_an_old_file_is_put_back(fake_runner, key, monkeypatch):

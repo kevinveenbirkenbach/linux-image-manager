@@ -16,30 +16,54 @@ from tests.unit.image.initramfs.boot_update_image import (
 )
 from tests.unit.image.initramfs.remote.fakes import (
     FULL_LISTING,
+    ROOT_ENTRY,
     rebuilds_images,
     running_root,
 )
 
+ROOT_ENTRIES = InitramfsToolsBackend().root_entries()
+
 
 class TestMissingEntries:
     def test_full_listing_misses_nothing(self):
-        assert guard.missing_entries(FULL_LISTING, tor=True) == []
+        assert guard.missing_entries(FULL_LISTING, ROOT_ENTRIES, tor=True) == []
 
     def test_listing_without_dropbear_misses_it(self):
         listing = FULL_LISTING.replace("usr/sbin/dropbear\n", "")
-        assert guard.missing_entries(listing, tor=False) == ["dropbear"]
+        assert guard.missing_entries(listing, {}, tor=False) == ["dropbear"]
 
     def test_tor_entries_are_required_only_with_tor(self):
         listing = "usr/sbin/dropbear\nroot-Ab12/.ssh/authorized_keys\n"
-        assert guard.missing_entries(listing, tor=False) == []
-        assert guard.missing_entries(listing, tor=True) == ["tor", "onion key"]
+        assert guard.missing_entries(listing, {}, tor=False) == []
+        assert guard.missing_entries(listing, {}, tor=True) == ["tor", "onion key"]
+
+    def test_a_long_listing_counts_like_a_short_one(self):
+        rights = "-rwxr-xr-x   1 root     root       275304 Jan  1  1970 "
+        names = FULL_LISTING.replace(ROOT_ENTRY, "cryptroot/crypttab").splitlines()
+        listing = "".join(f"{rights}{name}\n" for name in names)
+        assert guard.missing_entries(listing, ROOT_ENTRIES, tor=True) == []
+
+    @pytest.mark.parametrize(
+        "entry",
+        [
+            "",
+            ROOT_ENTRY.replace(" 66 ", "  0 "),
+            ROOT_ENTRY.replace("crypttab", "crypttab.old"),
+            ROOT_ENTRY.replace("-rw-r--r--", "drwxr-xr-x"),
+        ],
+        ids=["missing", "empty", "another name", "a folder"],
+    )
+    def test_an_image_that_does_not_know_its_encrypted_root_is_refused(self, entry):
+        listing = FULL_LISTING.replace(ROOT_ENTRY, entry)
+        missing = guard.missing_entries(listing, ROOT_ENTRIES, tor=True)
+        assert missing == list(ROOT_ENTRIES)
 
     def test_similar_names_do_not_count(self):
         listing = (
             "usr/sbin/dropbearkey\nroot/authorized_keys\nusr/bin/torsocks\n"
             "etc/initramfs-tools/hooks/tor\netc/tor/onion/hs_ed25519_public_key\n"
         )
-        assert guard.missing_entries(listing, tor=True) == [
+        assert guard.missing_entries(listing, {}, tor=True) == [
             "dropbear",
             "authorized_keys",
             "tor",
@@ -51,7 +75,7 @@ class TestImages:
     def test_mkinitcpio_images_are_listed_with_lsinitcpio(self, tmp_path, fake_runner):
         (tmp_path / "boot").mkdir()
         (tmp_path / "boot/initramfs-linux.img").write_bytes(b"img")
-        fake_runner.outputs["lsinitcpio"] = FULL_LISTING
+        fake_runner.outputs["lsinitcpio"] = FULL_LISTING.replace(ROOT_ENTRY, "")
         guard.require_unlock_entries(MkinitcpioBackend(), tmp_path, tmp_path / "boot", tor=True)
         assert fake_runner.find("chroot", str(tmp_path), "lsinitcpio /boot/initramfs-linux.img")
 
@@ -172,7 +196,7 @@ class TestLockOutRestore:
         rebuilds_images(monkeypatch)
         return root
 
-    @pytest.mark.parametrize("dropped", ["usr/sbin/dropbear\n", "usr/bin/tor\n"])
+    @pytest.mark.parametrize("dropped", ["usr/sbin/dropbear\n", "usr/bin/tor\n", ROOT_ENTRY])
     def test_missing_entry_restores_the_backup_and_fails(
         self, rebuilt, tmp_path, fake_runner, dropped
     ):

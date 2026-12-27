@@ -10,11 +10,14 @@ from pathlib import Path
 import pytest
 
 from lim.core.errors import LimError
+from lim.image.initramfs import mkinitcpio_hooks
 from lim.image.initramfs.initramfs_tools import InitramfsToolsBackend
-from lim.image.initramfs.update import backup
+from lim.image.initramfs.mkinitcpio import MkinitcpioBackend
+from lim.image.initramfs.update import backup, files
+from lim.image.plan import ImagePlan
 from lim.image.security import boot_rights, encryption
 from lim.storage import tables
-from tests.unit.image.initramfs.boot_update_image import build_image
+from tests.unit.image.initramfs.boot_update_image import build_image, make_options
 
 ROOM = 4096
 UNMAPPED_GROUP = Path("/proc/sys/kernel/overflowgid")
@@ -72,6 +75,83 @@ def test_a_killed_encryption_leaves_the_old_fstab_whole(image):
     assert _killed_when_a_file_reaches_the_room(lambda: encryption.restrict_boot_mount(fstab))
     assert _half_written(fstab.parent)
     assert fstab.read_text() == LONG_FSTAB
+
+
+def test_a_killed_update_leaves_the_old_unlock_keys_whole(image, tmp_path):
+    backend, session, _fstab = image
+    root = session.root_mount_path
+    keys = backend.authorized_keys_path(root)
+    before = keys.read_bytes()
+    added = tmp_path / "long.pub"
+    added.write_text(f"ssh-ed25519 AAAAnew {'long ' * ROOM}\n")
+    options = make_options(authorized_keys=(added,))
+    assert _killed_when_a_file_reaches_the_room(
+        lambda: files.write_authorized_keys(backend, root, options)
+    )
+    assert _half_written(keys.parent)
+    assert keys.read_bytes() == before
+    files.write_authorized_keys(backend, root, options)
+    assert b"AAAAnew" in keys.read_bytes()
+    assert keys.stat().st_mode & 0o777 == 0o600
+
+
+def test_a_killed_change_leaves_the_old_boot_line_whole(image):
+    backend, session, _fstab = image
+    line = session.boot_mount_path / "cmdline.txt"
+    text = f"root=/dev/mapper/x note={'long' * ROOM}"
+    line.write_text(text)
+
+    def add_the_clock():
+        backend.enable_tor_boot(session.root_mount_path, session.boot_mount_path)
+
+    assert _killed_when_a_file_reaches_the_room(add_the_clock)
+    assert _half_written(line.parent)
+    assert line.read_text() == text
+    add_the_clock()
+    assert " tor_ntp=" in line.read_text()
+
+
+def _add_tor(root):
+    mkinitcpio_hooks.insert_hook(root, "tor", ("dropbear",))
+
+
+def _remove_dropbear(root):
+    mkinitcpio_hooks.remove_hook(root, "dropbear")
+
+
+@pytest.mark.parametrize(
+    ("step", "hooks"),
+    [(_add_tor, "base tor dropbear encryptssh"), (_remove_dropbear, "base encryptssh")],
+)
+def test_a_killed_change_of_the_hooks_leaves_the_old_config_whole(tmp_path, step, hooks):
+    conf = tmp_path / mkinitcpio_hooks.MKINITCPIO_CONF_PATH
+    conf.parent.mkdir()
+    note = f"# {'made by hand ' * ROOM}\n"
+    before = f"{note}HOOKS=(base dropbear encryptssh)\n"
+    conf.write_text(before)
+    assert _killed_when_a_file_reaches_the_room(lambda: step(tmp_path))
+    assert _half_written(conf.parent)
+    assert conf.read_text() == before
+    step(tmp_path)
+    assert conf.read_text() == f"{note}HOOKS=({hooks})\n"
+
+
+@pytest.mark.usefixtures("fake_runner")
+def test_a_byte_that_is_no_text_survives_the_setup_of_the_hooks(tmp_path):
+    conf = tmp_path / mkinitcpio_hooks.MKINITCPIO_CONF_PATH
+    conf.parent.mkdir()
+    conf.write_bytes(b"# f\xfcr\nHOOKS=(base)\n")
+    MkinitcpioBackend().configure_initramfs(ImagePlan(raspberry_pi_version="4"), tmp_path)
+    kept, hooks, modules, binaries = conf.read_bytes().splitlines()
+    assert (kept, b"dropbear" in hooks) == (b"# f\xfcr", True)
+    assert (modules[:9], binaries[:10]) == (b"MODULES=(", b"BINARIES=(")
+
+
+def test_a_byte_that_is_no_text_survives_a_change_of_the_boot_line(tmp_path):
+    line = tmp_path / "cmdline.txt"
+    line.write_bytes(b"root=/dev/mapper/x note=f\xfcr\n")
+    InitramfsToolsBackend().enable_tor_boot(tmp_path, tmp_path)
+    assert line.read_bytes().startswith(b"root=/dev/mapper/x note=f\xfcr tor_ntp=")
 
 
 def test_a_killed_rollback_leaves_the_fstab_of_the_update_whole(image, tmp_path):

@@ -1,3 +1,4 @@
+import re
 import tempfile
 from abc import ABC, abstractmethod
 from pathlib import Path
@@ -91,7 +92,10 @@ class InitramfsBackend(ABC):
         transport.clear(root)
 
     @abstractmethod
-    def initramfs_lister(self) -> str: ...
+    def initramfs_lister(self) -> list[str]: ...
+
+    def root_entries(self) -> dict[str, re.Pattern[str]]:
+        return {}
 
     @abstractmethod
     def initramfs_images(self, root: Path, boot: Path) -> list[Path]: ...

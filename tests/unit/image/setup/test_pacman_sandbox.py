@@ -42,7 +42,7 @@ def _takes(fake_runner, options):
 
 
 def _pacman_calls(fake_runner):
-    return [call[4:] for call in fake_runner.commands() if "--noconfirm" in call]
+    return [step for step in fake_runner.chroot_steps() if "--noconfirm" in step]
 
 
 @pytest.mark.parametrize(

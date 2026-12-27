@@ -75,8 +75,11 @@ def test_a_pipe_sees_the_name_of_a_saved_device_without_a_pin(answers, device, m
 def test_a_typed_name_with_a_pinned_key_is_unlocked(answers, device, tmp_path):
     key = tmp_path / "id"
     key.touch()
+    variable = tmp_path / "${USER}"
+    variable.touch()
     device["code"] = 0
-    answers("", "", "lab", str(tmp_path / "missing"), str(tmp_path), str(key), "y")
+    wrong = [str(path) for path in (tmp_path / "missing", tmp_path, variable)]
+    answers("", "", "lab", *wrong, str(key), "y")
     remote_unlock.remote_unlock()
     [ssh] = device["connections"]
     assert f'IdentityFile="{key}"' in ssh

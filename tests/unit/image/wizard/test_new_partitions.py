@@ -2,7 +2,8 @@ import shutil
 
 import pytest
 
-from lim.core.device import PluggedDisk
+from lim.core.device import PluggedDisk, unfinished
+from lim.core.errors import LimError
 from lim.image.acquire import transfer
 from lim.image.plan import ImagePlan
 from lim.image.session import ImageSession
@@ -47,3 +48,24 @@ def test_a_written_image_is_ready_only_after_the_wait_for_its_partitions(monkeyp
         "sync",
         "udevadm",
     ]
+
+
+@pytest.mark.parametrize(("drops", "steps"), [(True, ["wipefs", "fdisk"]), (False, ["fdisk"])])
+def test_old_signatures_go_only_when_the_flow_asks_for_it(fake_runner, drops, steps):
+    session = ImageSession(PluggedDisk("sda", "plugged"))
+    session.drops_old_signatures = drops
+    transfer._create_partitions(ImagePlan(distribution="arch"), session)
+    tools = [cmd[0] for cmd in fake_runner.commands()]
+    assert [tool for tool in tools if tool in ("wipefs", "fdisk")] == steps
+
+
+def test_an_image_that_cannot_be_unpacked_leaves_the_disk_as_it_was(fake_runner, tmp_path):
+    fake_runner.failures.add("unxz")
+    session = ImageSession(PluggedDisk("sda", "plugged"))
+    session.drops_old_signatures = True
+    plan = ImagePlan(distribution="raspios", image_name="pi.img.xz", encrypt_system=True)
+    plan.image_folder = tmp_path
+    with pytest.raises(LimError, match="Unpacking"):
+        transfer.transfer_image(plan, session)
+    assert not fake_runner.find("wipefs")
+    assert unfinished() == {}

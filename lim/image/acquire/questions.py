@@ -4,6 +4,7 @@ from pathlib import Path
 from lim.core import fsutil, luks, system, ui
 from lim.image.acquire.transfer import MKFS_FORCE_FLAG_BY_FILESYSTEM
 from lim.image.plan import ImagePlan
+from lim.image.security import hostkeys
 from lim.image.security.unlock import HOSTNAME
 
 FILE_SYSTEMS = tuple(MKFS_FORCE_FLAG_BY_FILESYSTEM)
@@ -22,7 +23,7 @@ def _public_key_problem(path: Path) -> str | None:
         return f"{path} is the private key. lim needs the public one; its name ends in .pub."
     if not PUBLIC_KEY.search(text):
         return f"{path} holds no SSH public key."
-    return None
+    return hostkeys.path_problem(path)
 
 
 def ask_public_key(prompt: str, *, required: bool) -> Path | None:

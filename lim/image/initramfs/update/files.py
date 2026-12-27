@@ -5,8 +5,9 @@ from lim.core import fsutil, ui
 from lim.core.errors import LimError
 from lim.image.initramfs.base import InitramfsBackend
 from lim.image.initramfs.update.options import CHECK_OUTDATED, BootUpdateOptions
-from lim.image.security import boot_rights
+from lim.image.security import boot_rights, hostkeys
 from lim.image.security.tang import hashes
+from lim.storage import tables
 
 CURRENT = "current"
 CHANGED = "changed"
@@ -34,6 +35,13 @@ def merged_keys(existing: str, new_keys: list[str], *, replace: bool) -> str:
 def _read(root: Path, path: Path) -> bytes | None:
     fsutil.refuse_symlinks(root, path)
     return path.read_bytes() if path.is_file() else None
+
+
+def refuse_unusable_keys(paths: tuple[Path, ...]) -> None:
+    for path in paths:
+        missing = None if path.is_file() else f"Authorized key {path} does not exist."
+        if problem := missing or hostkeys.path_problem(path):
+            raise LimError(problem)
 
 
 def public_key(path: Path) -> str:
@@ -115,5 +123,5 @@ def write_authorized_keys(
     content = authorized_keys_content(backend, root, options)
     ui.info(f"Writing the unlock keys to {path}...")
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    path.write_bytes(content)
+    tables.replace_file(path, content)
     path.chmod(0o600)

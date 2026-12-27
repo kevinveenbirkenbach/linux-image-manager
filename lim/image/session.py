@@ -37,6 +37,7 @@ class ImageSession:
         self.mounted_binds: list[tuple[str, str]] = []
         self.resolver: BorrowedResolver | None = None
         self.stays_open = False
+        self.drops_old_signatures = False
 
     def make_working_folder(self) -> None:
         self.working_folder = Path(tempfile.mkdtemp(prefix="linux-image-manager-"))
@@ -215,7 +216,7 @@ class ImageSession:
 
 
 def in_chroot(root_mount_path: Path | str, argv: list[str]) -> list[str]:
-    return ["chroot", str(root_mount_path), "/usr/bin/env", _PATH_WITH_SBIN, *argv]
+    return ["chroot", str(root_mount_path), "/usr/bin/env", "-u", "TMPDIR", _PATH_WITH_SBIN, *argv]
 
 
 def chroot_run(

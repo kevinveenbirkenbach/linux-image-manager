@@ -105,6 +105,17 @@ def test_a_disk_that_stays_open_does_not_hide_how_to_log_in(build, capsys):
     assert "image is ready" not in said
 
 
+def test_a_guided_build_drops_what_the_disk_held_before(build):
+    seen = []
+    wizard.transfer.transfer_image.side_effect = lambda _plan, session: seen.append(
+        session.drops_old_signatures
+    )
+    build.drops_old_signatures = False
+    wizard._save_unlock_record.return_value = False
+    wizard._execute(mock.MagicMock(), mock.MagicMock())
+    assert seen == [True]
+
+
 def test_a_failure_of_guided_is_left_to_the_report_after_the_clean_up(build, capsys):
     wizard.transfer.transfer_image.side_effect = LimError("broken cable")
     with pytest.raises(LimError, match="broken cable"):

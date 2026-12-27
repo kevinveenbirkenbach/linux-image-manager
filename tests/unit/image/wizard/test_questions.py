@@ -37,6 +37,7 @@ def test_a_relative_key_path_is_kept_whole(key, answers, monkeypatch):
         ("id", PRIVATE_KEY),
         ("both", PRIVATE_KEY + KEY),
         ("notes.txt", "no key here\n"),
+        ("${HOME}.pub", KEY),
     ],
 )
 def test_a_path_without_a_public_key_is_asked_again(key, answers, name, content):

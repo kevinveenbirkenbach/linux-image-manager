@@ -103,6 +103,9 @@ def _ask_key() -> str:
         if not typed:
             return ""
         path = system.user_path(typed)
+        if problem := hostkeys.path_problem(path):
+            ui.ask_again(problem)
+            continue
         try:
             path.read_bytes()
         except OSError as exc:

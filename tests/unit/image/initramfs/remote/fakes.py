@@ -27,9 +27,11 @@ FRESH_ONION = "fresh" * 11 + "a.onion"
 ANSWER = "<answer>"
 RECEIVED_KEY = "answer key of the client"
 TEMP_DIR = "/run/user/1000/tmp.lim0001"
+ROOT_ENTRY = "-rw-r--r--   1 root     root           66 Jan  1  1970 cryptroot/crypttab"
 FULL_LISTING = (
     "usr/sbin/dropbear\nroot-Ab12/.ssh/authorized_keys\nusr/bin/tor\n"
     "etc/tor/onion/hs_ed25519_secret_key\n"
+    f"{ROOT_ENTRY}\n"
 )
 LOCAL_MODE = BootUpdateMode(remote=None, address=None, remote_user=None, running_system=True)
 

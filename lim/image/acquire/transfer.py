@@ -84,9 +84,16 @@ def format_root(plan: ImagePlan, session: ImageSession) -> None:
     runner.run([f"mkfs.{plan.root_filesystem}", force_flag, session.root_mapper_path], sudo=True)
 
 
+def clear_signatures(session: ImageSession) -> None:
+    device_module.start_writing(session.device, device_module.ERASED)
+    runner.run(["wipefs", "-a", session.device.path], sudo=True)
+
+
 def _create_partitions(plan: ImagePlan, session: ImageSession) -> None:
     boot_size = plan.boot_size or DEFAULT_BOOT_SIZE
     ui.info("Creating the partitions; fdisk prints questions, and lim answers them...")
+    if session.drops_old_signatures:
+        clear_signatures(session)
     device_module.start_writing(session.device, device_module.ERASED)
     run_fdisk(session.device.path, arch_partition_input(boot_size), [])
     runner.run(["mkfs.vfat", session.boot_partition_path], sudo=True)

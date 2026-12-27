@@ -94,7 +94,7 @@ def vfat_boot_mount_point(fstab_path: Path) -> Path:
 
 def ensure_line_in_file(line: str, path: str | Path) -> bool:
     path = Path(path)
-    content = path.read_text() if path.exists() else ""
+    content = path.read_text(errors="surrogateescape") if path.exists() else ""
     if line in content.splitlines():
         ui.warning(f"File {path} already contains the following entry:")
         ui.say(line)

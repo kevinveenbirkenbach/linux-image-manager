@@ -3,7 +3,7 @@ import signal
 from lim.core import device as device_module
 from lim.core import runner, system, ui
 from lim.core.errors import LimError
-from lim.image.session import ImageSession
+from lim.image.session import ImageSession, in_chroot
 
 
 def _stay_until_exit(shell: list[str]) -> None:
@@ -34,7 +34,7 @@ def run_chroot() -> None:
         session.offer_qemu()
         session.copy_qemu()
         session.copy_resolv_conf()
-        shell = ["chroot", str(session.root_mount_path), "/bin/bash"]
+        shell = in_chroot(session.root_mount_path, ["/bin/bash"])
         if not runner.succeeds([*shell, "-c", "exit"], sudo=True):
             raise LimError(f"The image on {device.path} has no /bin/bash that lim could start.")
         end = "locks" if encrypted else "unmounts"

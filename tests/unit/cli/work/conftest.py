@@ -11,12 +11,10 @@ from lim import cli
 from lim.core import device, runner, ui
 from lim.image import crossarch, wizard
 from lim.image import setup as image_setup
+from tests.unit.image.initramfs.remote.fakes import FULL_LISTING
 
 PASSPHRASE, PASSWORD = "correct horse battery", "front door key"
 KEY_LINE = "ssh-ed25519 AAAA user@host\n"
-UNLOCK_ENTRIES = (
-    "usr/bin/dropbear\nroot/.ssh/authorized_keys\nusr/bin/tor\netc/tor/onion/hs_ed25519_secret_key"
-)
 LAST = ("last_question", "last_question_but_the_passphrase")
 
 
@@ -75,7 +73,7 @@ def machine(monkeypatch, tmp_path, fake_runner, home):
     fake_runner.outputs["-s TYPE"] = "crypto_LUKS"
     fake_runner.outputs["-s UUID"] = "aaaaaaaa-0000-4000-8000-000000000001"
     fake_runner.outputs["losetup -Pf"] = "/dev/loop9"
-    fake_runner.outputs["lsinit"] = UNLOCK_ENTRIES
+    fake_runner.outputs["lsinit"] = FULL_LISTING
     fake_runner.success_by_fragment.update({" pacman ": False, "/root /usr/bin/env": True})
     (home / "id.pub").write_text(KEY_LINE)
     (tmp_path / "work").mkdir()

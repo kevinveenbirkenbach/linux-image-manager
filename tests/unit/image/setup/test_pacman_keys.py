@@ -16,7 +16,8 @@ KEYS, INSTALL, ENCRYPT = "populate_pacman_keys", "install_packages", "configure_
 @pytest.mark.parametrize("distribution", ["arch", "manjaro"])
 def test_pacman_gets_its_keys_in_order(tmp_path, fake_runner, distribution):
     populate_pacman_keys(distribution, tmp_path)
-    assert [command[4:] for command in fake_runner.commands()] == KEY_STEPS
+    assert fake_runner.chroot_steps() == KEY_STEPS
+    assert len(fake_runner.commands()) == len(KEY_STEPS)
 
 
 def test_an_apt_image_needs_no_pacman_keys(tmp_path, fake_runner):
