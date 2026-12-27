@@ -1,19 +1,12 @@
 from dataclasses import dataclass
+from fnmatch import filter as matching
 from pathlib import Path
 
 from tests.e2e.image import blockdev
 
-AUTHORIZED_KEYS = "root/.ssh/authorized_keys"
-UNLOCK_FILES = {
-    AUTHORIZED_KEYS,
-    "hooks/dropbear",
-    "hooks/encryptssh",
-    "hooks/netconf",
-    "hooks/tor",
-    "usr/bin/cryptsetup",
-    "usr/bin/dropbear",
-    "usr/bin/tor",
-}
+AUTHORIZED_KEYS = "root*/.ssh/authorized_keys"
+ED25519 = b"\0\0\0\x0bssh-ed25519"
+ED25519_LENGTH = 32
 PI_NETWORK_DRIVERS = ("genet", "broadcom")
 CPIO_START = b"070701"
 CPIO_END = b"TRAILER!!!\0"
@@ -27,6 +20,13 @@ def archives(initramfs: bytes) -> list[bytes]:
             break
         found.append(rest)
     return found
+
+
+def is_private_part_of(public: bytes, dropbear_key: bytes) -> bool:
+    if public.startswith(ED25519):
+        same = dropbear_key.endswith(public[-ED25519_LENGTH:])
+        return same and dropbear_key.startswith(ED25519)
+    return dropbear_key.startswith(public)
 
 
 @dataclass(frozen=True)
@@ -48,11 +48,20 @@ class Initramfs:
     def content(self, name: str) -> bytes:
         return self._bsdtar(["-xOf", "-", name], archives(self.image.read_bytes())[-1])
 
-    def assert_unlockable_by(self, public_key: str) -> None:
-        missing = sorted(UNLOCK_FILES - self.names())
+    def assert_unlockable_by(self, public_key: str, needed: tuple[str, ...]) -> None:
+        names = self.names()
+        missing = [pattern for pattern in needed if not matching(names, pattern)]
         assert not missing, f"{self.image.name} lacks {', '.join(missing)}"
-        held = self.content(AUTHORIZED_KEYS).decode()
+        [authorized_keys] = matching(names, AUTHORIZED_KEYS)
+        held = self.content(authorized_keys).decode()
         assert held == public_key, f"{self.image.name} holds the key {held!r}, not {public_key!r}"
+
+    def assert_opens(self, luks_uuid: str, crypttabs: tuple[str, ...]) -> None:
+        names = self.names()
+        for table in crypttabs:
+            assert table in names, f"{self.image.name} lacks {table}"
+            opened = self.content(table).decode().split()
+            assert f"UUID={luks_uuid}" in opened, f"{self.image.name} opens another disk: {opened}"
 
     def assert_reaches_the_network_of_a_pi_4(self) -> None:
         built_in = (self.modules / "modules.builtin").read_text().split()

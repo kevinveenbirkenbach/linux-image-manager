@@ -8,6 +8,8 @@ from lim.image.security import hostkeys
 from tests.e2e.image import answers, blockdev, prerequisites, stage
 from tests.e2e.image.guided import build, disk, leftovers
 from tests.e2e.image.guided.raspios import _boot_side as boot_side
+from tests.e2e.image.guided.weekly import _stand_in
+from tests.e2e.image.guided.weekly.checks import _disk, _systems
 from tests.e2e.image.source import _raspios as raspios
 from tests.e2e.image.source import artifacts
 
@@ -21,6 +23,12 @@ W95_FAT32_LBA = "c"
 def finished(built, tmp_path_factory):
     with disk.opened(built.device, tmp_path_factory.mktemp("finished")) as opened:
         yield opened
+
+
+@pytest.fixture
+def copied(built, finished, tmp_path):
+    whole = _disk.read(_systems.RASPIOS, built.bench.operator, finished, tmp_path)
+    return _stand_in.copied(whole, tmp_path)
 
 
 @pytest.fixture(params=raspios.KERNELS)
@@ -145,6 +153,48 @@ def test_the_files_of_the_image_keep_their_attributes(finished):
     ping, journal = finished.root / raspios.PING, finished.root / raspios.JOURNAL
     assert os.getxattr(ping, raspios.CAPABILITY) == raspios.PING_CAPABILITY
     assert os.getxattr(journal, raspios.ACL) == raspios.JOURNAL_ACL
+
+
+def test_the_weekly_check_accepts_this_disk(copied):
+    assert copied.shipped_keys
+    _disk.assert_complete(copied)
+
+
+@pytest.mark.parametrize("image", ["initramfs8", "initramfs_2712"])
+@pytest.mark.parametrize("member", ["cryptroot/crypttab", "usr/sbin/dropbear"])
+def test_the_weekly_check_refuses_an_initramfs_that_lacks_a_part(copied, image, member):
+    _stand_in.take_out(copied.disk.boot / image, member)
+    assert _stand_in.refusal(copied) == f"{image} lacks {member}"
+
+
+@pytest.mark.parametrize(
+    ("folder", "name", "place"),
+    [
+        ("root", "etc/fstab", "etc/fstab"),
+        ("root", "etc/crypttab", "etc/crypttab"),
+        ("boot", "cmdline.txt", "the kernel command line"),
+    ],
+)
+def test_the_weekly_check_refuses_a_wrong_uuid(copied, folder, name, place):
+    own = copied.disk.luks_uuid
+    _stand_in.rewrite(getattr(copied.disk, folder) / name, own, _stand_in.WRONG_UUID)
+    assert _stand_in.refusal(copied).startswith(f"{place} names ")
+
+
+def test_the_weekly_check_refuses_a_host_key_of_the_image(copied):
+    kept = raspios.STOCK_KEYS[0]
+    (copied.disk.root / kept).write_text(raspios.STOCK_KEY)
+    assert _stand_in.refusal(copied).endswith(kept)
+
+
+@pytest.mark.parametrize("kind", ["ecdsa-sha2-nistp256", "ssh-ed25519", "ssh-rsa"])
+def test_the_weekly_check_refuses_the_pin_of_another_device(copied, kind):
+    lines = copied.known_hosts.read_text().splitlines()
+    alias = hostkeys.host_key_alias(answers.HOSTNAME)
+    [pin] = [line for line in lines if line.startswith(f"{alias} {kind} ")]
+    _stand_in.rewrite(copied.known_hosts, pin, f"{pin[:-4]}AAA=")
+    lacking = f"does not hold the pinned host key {kind}"
+    assert _stand_in.refusal(copied) == f"initramfs_2712 {lacking}"
 
 
 def test_nothing_of_the_build_stays_in_the_image(finished):
