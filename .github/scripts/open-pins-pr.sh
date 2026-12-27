@@ -20,7 +20,7 @@ open="$(gh pr list --head "$branch" --state open --json number --jq length)"
 if [ "$open" = "0" ]; then
   base="$(gh repo view --json defaultBranchRef --jq .defaultBranchRef.name)"
   gh pr create --base "$base" --head "$branch" --title "$title" \
-    --body "Weekly refresh of lim/pins.yml by .github/scripts/refresh_pins.py. Merged automatically once the tests workflow passes."
+    --body "Weekly refresh of lim/pins.yml by .github/scripts/refresh_pins.py. The maintainer merges it."
 fi
 
 gh workflow run test.yml --ref "$branch"

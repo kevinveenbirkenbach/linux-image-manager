@@ -1,5 +1,6 @@
 import pytest
 
+from lim.image.initramfs import old_keys
 from lim.image.security import hostkeys
 from tests.e2e.image import answers, prerequisites
 from tests.e2e.image.guided import build, disk
@@ -23,6 +24,7 @@ PRIVATE_SINCE = {
     "etc/initramfs-tools/initramfs.conf": "UMASK=0077\n",
 }
 ADDED_SINCE = "etc/initramfs-tools/scripts/init-bottom/tor"
+NOTED = {"root/etc/lim", f"root/{old_keys.NOTED}"}
 
 
 @pytest.fixture
@@ -100,7 +102,7 @@ def test_a_new_key_arrives_once_and_a_second_run_changes_nothing(
     first = built.bench.boot_update(disk_copy, flags)
     assert first.returncode == 0, first.output
     after = _snapshot(disk_copy, tmp_path)
-    assert _changes(fresh, after) == {f"root/{KEYS_FILE}", f"root/{RESOLVER}"}
+    assert _changes(fresh, after) == {f"root/{KEYS_FILE}", f"root/{RESOLVER}", *NOTED}
     trust = boot_side.trust_of(built.bench.home)
     boot_side.assert_saved_files_belong_to(built.bench.operator, built.bench.home)
     with disk.opened(disk_copy, tmp_path) as updated:

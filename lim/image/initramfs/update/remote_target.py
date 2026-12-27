@@ -4,11 +4,13 @@ import pwd
 import re
 import secrets
 import shlex
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
 from lim.core import statefile, system, ui
 from lim.core.errors import LimError
+from lim.image.initramfs import keygen
 from lim.image.initramfs.update import files
 from lim.image.initramfs.update.options import (
     BootUpdateMode,
@@ -135,12 +137,30 @@ def keep_result(root: Path, token: str, result: dict) -> None:
         )
 
 
-def kept_result(root: Path, token: str) -> dict | None:
+def _kept_result(root: Path, token: str) -> dict | None:
     stored = unlock.read_record(root / KEPT_RESULT_PATH)
     if not isinstance(stored, dict) or stored.get("request") != token:
         return None
     result = stored.get("result")
     return result if isinstance(result, dict) else None
+
+
+def still_to_do(
+    options: BootUpdateOptions, root: Path, token: str, result_now: Callable[[str], dict]
+) -> BootUpdateOptions:
+    kept = _kept_result(root, token) if options.rotates() else None
+    if kept is None:
+        return options
+    hostname = root / keygen.ONION_STAGING_DIR / "hostname"
+    onion = hostname.read_text().strip() if kept.get("onion") and hostname.is_file() else ""
+    if result_now(onion) != kept:
+        ui.warning("The keys changed since the run whose result got lost, so new ones are made.")
+        return options
+    ui.warning(
+        "An earlier run of this command made its new keys already, but its result did not arrive, "
+        "so this run keeps those keys. Run the command once more if you want new ones."
+    )
+    return options.without_rotations()
 
 
 def _unasked(command: list[str]) -> list[str]:

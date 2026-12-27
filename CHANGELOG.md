@@ -1,5 +1,25 @@
 # Changelog
 
+## [4.1.5] - 2026-12-26
+
+Changed:
+
+- Boot update: the advice to replace old keys comes until they are replaced
+- Boot update: *--check* calls *owner* and *group* in a boot entry outdated
+
+Fixed:
+
+- Boot update: a stop while it writes *fstab* leaves the old file whole
+- Boot update: a comment behind a setting of *initramfs.conf* is understood
+
+Upgrade notes:
+
+- Boot files closed by 4.1.2 to 4.1.4: replace the old keys now, see README
+
+Contributors:
+
+- [Kevin Veen-Birkenbach](https://veen.world): boot update
+
 ## [4.1.4] - 2026-12-26
 
 Fixed:

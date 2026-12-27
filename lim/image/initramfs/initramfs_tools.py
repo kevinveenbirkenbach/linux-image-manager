@@ -17,7 +17,9 @@ _DROPBEAR_KEY_KINDS = ("ed25519", "ecdsa", "rsa")
 _RETAINED_SUFFIXES = (".bak", ".dpkg-bak", ".dpkg-old", ".old-dkms")
 INITRAMFS_CONF_PATH = "etc/initramfs-tools/initramfs.conf"
 INITRAMFS_UMASK_LINE = "UMASK=0077"
-_TOUCHES_UMASK = re.compile(r"(?!\s*#).*\bUMASK\b")
+_TOUCHES_UMASK = re.compile(r"(?![ \t]*#).*\bUMASK\b")
+_PLAIN_SETTING = r"""[ \t]*\w+=(?:[^\s"'`\\$;&|()<>]*|"[^"`\\$]*"|'[^']*')(?=[ \t]|$)"""
+_PLAIN_LINE = re.compile(rf"((?:{_PLAIN_SETTING})?)[ \t]*(?:#.*)?")
 REGENERATE_HOST_KEYS_UNIT = "regenerate_ssh_host_keys.service"
 EVERY_MODEL = "[all]"
 USE_INITRAMFS = "auto_initramfs=1"
@@ -39,6 +41,13 @@ def _enable_for_every_model(config_txt: Path) -> None:
         elif (section, line) == (EVERY_MODEL, USE_INITRAMFS):
             return
     config_txt.write_text(f"{text.rstrip()}\n{EVERY_MODEL}\n{USE_INITRAMFS}\n")
+
+
+def _umask_settings(text: str) -> list[str]:
+    lines = text.split("\n")
+    plain = [match[1] for line in lines if (match := _PLAIN_LINE.fullmatch(line))]
+    settings = plain if len(plain) == len(lines) else lines
+    return [line.removesuffix("\r") for line in settings if _TOUCHES_UMASK.match(line)]
 
 
 class InitramfsToolsBackend(InitramfsBackend):
@@ -164,8 +173,7 @@ class InitramfsToolsBackend(InitramfsBackend):
         if not path.is_file():
             return {}
         text = fsutil.read_exact(path)
-        settings = [line for line in text.splitlines() if _TOUCHES_UMASK.match(line)]
-        if settings[-1:] == [INITRAMFS_UMASK_LINE]:
+        if _umask_settings(text)[-1:] == [INITRAMFS_UMASK_LINE]:
             return {path: text}
         return {path: "\n".join([text.removesuffix("\n"), INITRAMFS_UMASK_LINE, ""])}
 
@@ -211,15 +219,17 @@ class InitramfsToolsBackend(InitramfsBackend):
         cmdline_txt.write_text(text + "\n")
         ui.info(f"Content of {cmdline_txt}:\n{cmdline_txt.read_text()}")
 
-    def host_public_keys(self, root: Path) -> list[str]:
-        key_paths = [
+    def host_key_paths(self) -> tuple[str, ...]:
+        return tuple(
             f"{key_dir}/dropbear_{kind}_host_key"
             for key_dir in _DROPBEAR_KEY_DIRS
             for kind in _DROPBEAR_KEY_KINDS
-        ]
+        )
+
+    def host_public_keys(self, root: Path) -> list[str]:
         printed = [
             runner.output(["chroot", str(root), "dropbearkey", "-y", "-f", f"/{path}"], sudo=True)
-            for path in key_paths
+            for path in self.host_key_paths()
             if (root / path).is_file()
         ]
         return [

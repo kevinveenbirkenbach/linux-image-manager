@@ -6,6 +6,7 @@ import signal
 import sys
 from pathlib import Path
 
+from lim.core import device as device_module
 from lim.core import system
 from lim.core.device import Device
 from lim.core.errors import LimError
@@ -41,6 +42,13 @@ def make_options(**flags):
         "accept_boot_files": (),
     }
     return BootUpdateOptions(**{**values, **flags})
+
+
+def plugged_device(monkeypatch, mount_folders):
+    monkeypatch.setattr(system, "is_root", lambda: True)
+    monkeypatch.setattr(device_module, "select_unmounted_device", lambda: Device("sda"))
+    monkeypatch.setattr(boot_update.ImageSession, "make_working_folder", lambda _self: None)
+    monkeypatch.setattr(boot_update.ImageSession, "make_mount_folders", mount_folders)
 
 
 def digest(path):

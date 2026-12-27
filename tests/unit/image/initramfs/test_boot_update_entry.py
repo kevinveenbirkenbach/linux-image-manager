@@ -5,8 +5,7 @@ from dataclasses import replace
 import pytest
 
 from lim.core import device as device_module
-from lim.core import runner, system, write_plan
-from lim.core.device import Device
+from lim.core import runner, write_plan
 from lim.core.errors import LimError
 from lim.core.readonly import READ_ONLY_MOUNT_OPTIONS
 from lim.image import crossarch
@@ -20,19 +19,13 @@ from tests.unit.image.initramfs.boot_update_image import (
     ended_by,
     handlers_at,
     make_options,
+    plugged_device,
     signal_before,
 )
 
 
 def _tree_digest(path):
     return {str(entry): digest(entry) for entry in sorted(path.rglob("*")) if entry.is_file()}
-
-
-def _plugged_device(monkeypatch, mount_folders):
-    monkeypatch.setattr(system, "is_root", lambda: True)
-    monkeypatch.setattr(device_module, "select_unmounted_device", lambda: Device("sda"))
-    monkeypatch.setattr(boot_update.ImageSession, "make_working_folder", lambda _self: None)
-    monkeypatch.setattr(boot_update.ImageSession, "make_mount_folders", mount_folders)
 
 
 @pytest.fixture
@@ -42,7 +35,7 @@ def plugged(tmp_path, home, monkeypatch, fake_runner):
     def mount_folders(session):
         session.root_mount_path, session.boot_mount_path = image.root, image.boot
 
-    _plugged_device(monkeypatch, mount_folders)
+    plugged_device(monkeypatch, mount_folders)
     monkeypatch.setattr(crossarch, "image_architecture", lambda _root: "aarch64")
     monkeypatch.setattr(crossarch, "ensure_ready", lambda _architecture: None)
     fake_runner.outputs["TYPE"] = "crypto_LUKS"
@@ -120,7 +113,7 @@ class TestRunBootUpdate:
 
     @pytest.mark.usefixtures("no_plan")
     def test_non_luks_root_is_refused_before_decrypting(self, monkeypatch, fake_runner):
-        _plugged_device(monkeypatch, lambda _self: None)
+        plugged_device(monkeypatch, lambda _self: None)
         fake_runner.outputs["TYPE"] = "ext4"
         with pytest.raises(LimError, match="not a lim-encrypted image"):
             boot_update.run_boot_update(make_options(), NO_TANG)
@@ -129,7 +122,7 @@ class TestRunBootUpdate:
     def test_a_wrong_typed_name_stops_the_update_before_decrypting(
         self, monkeypatch, fake_runner, answers, capsys
     ):
-        _plugged_device(monkeypatch, lambda _self: None)
+        plugged_device(monkeypatch, lambda _self: None)
         fake_runner.outputs["TYPE"] = "crypto_LUKS"
         answers("sdb")
         with pytest.raises(LimError, match="typed name is not sda"):
@@ -152,7 +145,7 @@ class TestRunBootUpdate:
             session.boot_mount_path = image.boot_mount_path
 
         architectures = []
-        _plugged_device(monkeypatch, mount_folders)
+        plugged_device(monkeypatch, mount_folders)
         monkeypatch.setattr(crossarch, "ensure_ready", architectures.append)
         fake_runner.outputs["dumpe2fs"] = "Filesystem features:      has_journal extent"
         fake_runner.outputs["mapper"] = "ext4"

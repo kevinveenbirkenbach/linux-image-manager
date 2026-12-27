@@ -32,7 +32,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { image: arch, minutes: 180, gigabytes: 8 }
+          - { image: arch, minutes: 30, gigabytes: 8 }
     runs-on: ubuntu-24.04-arm
     timeout-minutes: ${{ matrix.minutes }}
     steps:
