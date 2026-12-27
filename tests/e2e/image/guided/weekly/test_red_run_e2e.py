@@ -17,6 +17,7 @@ pytestmark = [
 
 SECRETS = {
     "the passphrase": answers.LUKS_PHRASE,
+    "the login password": answers.LOGIN_PHRASE,
     "a private key of the stand-in": _stand_in.PRIVATE_KEY,
     "a private key of OpenSSH": "PRIVATE KEY",
 }
@@ -42,6 +43,7 @@ def _log(name: str) -> str:
     [
         ("a_tool_of_the_image_fails", "the step 'Rebuilding the initramfs (mkinitcpio)'"),
         ("a_question_never_comes", "the step 'Path to your SSH public key"),
+        ("a_question_of_a_pi_never_comes", "the step 'Path to your SSH public key"),
         ("the_disk_has_another_passphrase", "does not open with the passphrase given to lim"),
         ("the_disk_does_not_open_a_second_time", "'cryptsetup', 'open'"),
         ("the_initramfs_holds_another_host_key", "does not hold the pinned host key ssh-rsa"),

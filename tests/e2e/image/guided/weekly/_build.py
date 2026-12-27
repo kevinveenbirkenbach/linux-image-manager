@@ -1,8 +1,8 @@
 import re
 from pathlib import Path
 
+from tests.e2e.dialog import Step
 from tests.e2e.fixtures import account
-from tests.e2e.image import answers
 from tests.e2e.image.guided import build, leftovers
 from tests.e2e.image.guided.weekly import _steps
 
@@ -15,9 +15,8 @@ def _left_open(device: str) -> list[str]:
     return [*mapped, *(f"the mount {place}" for place in leftovers.mounts(device))]
 
 
-def run(order: build.Order, public_key: Path) -> str:
+def run(order: build.Order, steps: list[Step]) -> str:
     try:
-        steps = answers.guided_arch(order.target, str(public_key))
         output = build.run_guided(order, steps)
     except AssertionError as failure:
         print(failure)
@@ -27,8 +26,8 @@ def run(order: build.Order, public_key: Path) -> str:
     return output
 
 
-def downloaded_image(operator: str) -> Path:
-    images = list((account.HOME_BASE / operator / "Software/Images").glob("*.tar.gz"))
+def downloaded_image(operator: str, pattern: str) -> Path:
+    images = list((account.HOME_BASE / operator / "Software/Images").glob(pattern))
     assert len(images) == 1, f"lim keeps {len(images)} images of this build: {images}"
     return images[0]
 

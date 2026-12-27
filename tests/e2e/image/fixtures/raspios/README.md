@@ -29,7 +29,7 @@ named, and from runs of the real program in that version.
 | `hook-functions` | initramfs-tools 0.148.4, `initramfs-tools(7)` and the file | `copy_exec` ends with 1 without the file, follows the merged `/usr`, and keeps a file that is there and ends with 0. |
 | hooks `cryptroot`, `dropbear` | cryptsetup-initramfs 2:2.7.5-2, `crypttab(5)`; dropbear-initramfs 2025.89-1; both hooks | `cryptroot` copies the entries with the option `initramfs` and the one mounted at `/`. `dropbear` only warns about keys that are missing or invalid. Its package makes host keys only where there is none. |
 | `z50-raspi-firmware` | raspi-firmware 1:1.20260915, the script | Copies the newest initramfs of a kernel flavour to the boot partition. |
-| `dropbearkey` | dropbear-bin 2025.89-1, `dropbearkey(1)` | Never overwrites a key (1). A `.pub` file that exists stays as it is, with a message and 0. `-y` prints the public part, or ends with 255 without a key. An unknown type ends with 1. |
+| `dropbearkey` | dropbear-bin 2025.89-1, `dropbearkey(1)`, `src/ed25519.c` | Never overwrites a key (1). A `.pub` file that exists stays as it is, with a message and 0. `-y` prints the public part, or ends with 255 without a key. An unknown type ends with 1. A key file starts with its public part; one for Ed25519 ends with it. |
 | `ssh-keygen` | openssh-client 1:10.0p1-7, `ssh-keygen(1)` | `-A` makes the missing host keys, keeps the others and ends with 0. |
 | `tor` | tor 0.4.9.15, `tor(1)` | Runs until it is stopped. Refuses an unknown option, a missing configuration file, a service without a port and a service folder that others may read. Keeps the address when the keys exist. |
 | `usermod`, `groupmod`, `useradd`, `userdel`, `chpasswd` | passwd 1:4.17.4, the page of each | Their exit codes for an unknown or existing name and an existing home. `usermod -l` leaves home and group. An empty password is refused. |
@@ -47,7 +47,8 @@ the names of functions and variables, and the short messages.
 
 - The packages hold only the files that lim or another stand-in reads. `cryptsetup`, `dropbear` and
   `cryptroot-unlock` are placeholders, because no test starts the system.
-- The keys are random text in the format of a public key. They are no key pairs.
+- The keys are no key pairs. Those of `ssh-keygen` are random text in the format of a public key, those
+  of `dropbearkey` random bytes in the format of its key file.
 - The real image ships an initramfs for both kernels and no SSH host keys. This one has an
   initramfs for one kernel only, and stock host keys, so that a test notices when lim leaves out
   the other kernel or keeps the keys.

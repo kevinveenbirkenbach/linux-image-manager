@@ -347,20 +347,20 @@ cannot detect, and how `--accept-boot-file` accepts a hand edit.
 
 ## Development & Tests 🧪
 
-The unit suite mocks every tool that reads or changes the system, so it runs safely on any machine; a few tests start a small shell or Python script of their own in a temporary folder. The end-to-end tests run the real `lim` and are grouped by pytest markers, so local runs stay fast and CI runs everything except `make test-guided-arch`, which has a workflow of its own, on every pull request and every push to master:
+The unit suite mocks every tool that reads or changes the system, so it runs safely on any machine; a few tests start a small shell or Python script of their own in a temporary folder. The end-to-end tests run the real `lim` and are grouped by pytest markers, so local runs stay fast and CI runs everything except `make test-guided-arch` and `make test-guided-raspios`, which have a workflow of their own, on every pull request and every push to master:
 
 | Target | Marker | Runs |
 |---|---|---|
 | `make test-unit` | none | unit tests only |
 | `make test` | `e2e` | unit tests plus rootless, offline end-to-end tests (onion keygen, SSH host keys, their pinning and the SSH settings) |
 | `make test-e2e-root` | `e2e_root` | storage, boot registration, backup and the image flow against loop devices; uses `sudo` and changes `/etc/crypttab`, `/etc/fstab` (backed up and restored) |
-| `make test-guided-arch` | `e2e_root` and `e2e_net` | `lim --type guided` with today's Arch Linux ARM image on a loop device of 16 GB, up to the finished disk; uses `sudo`, needs the internet and can take hours without an aarch64 machine |
+| `make test-guided-arch`, `test-guided-raspios` | `e2e_root` and `e2e_net` | `lim --type guided` with today's image of Arch Linux ARM or Raspberry Pi OS Lite on a loop device of 16 GB, up to the finished disk; uses `sudo`, needs the internet and can take hours without an aarch64 machine |
 | `make test-fuse` | `e2e_fuse` | the encrypted data folder (`import`, `lock`, `unlock`, `export`) |
 | `make test-qemu`, `test-qemu-debian`, `test-qemu-tor`, `test-qemu-aarch64` | `e2e_vm` | build, boot and unlock an encrypted VM (see [tests/e2e/qemu/README.md](tests/e2e/qemu/README.md)) |
 | `make test-tor` | `e2e_net` | a passphrase over a live onion service |
 | `make test-docker` | `e2e_docker` | pinned host keys against the keys dropbear serves on Arch and Debian |
 | `make test-all` | all | everything your machine can run |
-| Workflow [weekly-image](.github/workflows/cron-weekly-image.yml) | `e2e_root` and `e2e_net` | `make test-guided-arch` on an ARM runner of GitHub, every week, by hand and on a pull request that changes the workflow or the tests of the image builds; a red run names the step of `lim` that failed |
+| Workflow [weekly-image](.github/workflows/cron-weekly-image.yml) | `e2e_root` and `e2e_net` | `make test-guided-arch` and `make test-guided-raspios` on an ARM runner of GitHub, every week, by hand and on a pull request that changes the workflow or the tests of the image builds; a red run names the step of `lim` that failed |
 
 `make check` runs the [Quality](https://github.com/infinito-nexus/quality) checks CI runs (`make quality`, needs the `quality` CLI on your `PATH`) and then `make test`. `make install-hooks` enables the versioned git hooks: *pre-commit* runs `make quality test-unit`, *pre-push* runs `make test`. CI passes `--no-e2e-skips`, so an end-to-end test that would be skipped there fails instead.
 

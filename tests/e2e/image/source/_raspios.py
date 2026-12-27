@@ -124,6 +124,7 @@ def _add_kernels(tree: Path, initramfs: bytes) -> None:
         module = tree / "usr/lib/modules" / kernel / DM_CRYPT
         module.parent.mkdir(parents=True)
         module.write_text(f"dm-crypt of {kernel}\n")
+        (tree / "usr/lib/modules" / kernel / "modules.builtin").touch()
     (tree / f"boot/initrd.img-{KERNEL_WITH_INITRAMFS}").write_bytes(initramfs)
 
 

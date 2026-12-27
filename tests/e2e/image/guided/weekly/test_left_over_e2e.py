@@ -6,7 +6,7 @@ import pytest
 from tests.e2e.image import answers, blockdev, prerequisites
 from tests.e2e.image.guided import build
 from tests.e2e.image.guided.weekly import _build, _stand_in
-from tests.e2e.image.guided.weekly.checks import _disk
+from tests.e2e.image.guided.weekly.checks import _disk, _systems
 from tests.e2e.image.source import artifacts
 
 pytestmark = [
@@ -57,15 +57,15 @@ def test_an_open_mapping_of_the_disk_is_found(target, root):
         assert _found(target, str(root)).endswith("the open mapping lim-e2e-left crypt")
 
 
-def test_a_failed_build_tells_what_it_left(monkeypatch, target, root, public_key):
-    def fails(_order, _public_key):
+def test_a_failed_build_tells_what_it_left(monkeypatch, target, root):
+    def fails(_order, _steps):
         blockdev.value(["mkfs.ext4", "-q", target])
         blockdev.value(["mount", target, str(root)])
         raise AssertionError("[INFO]: Unpacking...\n")
 
     monkeypatch.setattr(build, "run_guided", fails)
     with pytest.raises(AssertionError) as failed:
-        _build.run(build.Order("nobody", target, [], {}, 0), public_key)
+        _build.run(build.Order("nobody", target, [], {}, 0), [])
     assert str(failed.value).endswith(f"it printed no error, it left the mount {root}")
 
 
@@ -74,6 +74,6 @@ def test_a_root_that_is_not_encrypted_is_refused(target, tmp_path):
     assert Path(f"{target}p2").is_block_device()
     with (
         pytest.raises(AssertionError, match=f"the root partition {target}p2 is not LUKS"),
-        _disk.opened(build.Order("nobody", target, [], {}, 0), tmp_path),
+        _disk.opened(_systems.ARCH, build.Order("nobody", target, [], {}, 0), tmp_path),
     ):
         pytest.fail("the disk was opened")

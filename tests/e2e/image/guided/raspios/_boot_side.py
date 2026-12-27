@@ -1,3 +1,4 @@
+import base64
 import ctypes
 import json
 from dataclasses import dataclass
@@ -7,6 +8,7 @@ from lim import config
 from lim.image.security import hostkeys, unlock
 from tests.e2e.image import answers
 from tests.e2e.image.guided.disk import Disk
+from tests.e2e.image.guided.initramfs import is_private_part_of
 from tests.e2e.image.guided.raspios import _tree as tree
 from tests.e2e.image.source import _raspios as raspios
 
@@ -45,7 +47,7 @@ def assert_saved_files_belong_to(operator: str, home: Path) -> None:
 
 
 def public_part(line: str) -> str:
-    return " ".join(line.removeprefix("private ").split()[:2])
+    return " ".join(line.split()[:2])
 
 
 def assert_found_by_new_uuids(finished: Disk) -> None:
@@ -129,7 +131,8 @@ def assert_reached_at(initramfs: Path, address: str) -> None:
 
 def assert_answers_as(initramfs: Path, trust: Trust) -> None:
     assert_reached_at(initramfs, trust.record["target"])
-    keys = {(initramfs / "etc/dropbear" / name).read_text() for name in DROPBEAR_KEYS}
+    keys = [(initramfs / "etc/dropbear" / name).read_bytes() for name in DROPBEAR_KEYS]
     pinned = trust.pins[hostkeys.host_key_alias(answers.HOSTNAME)]
-    assert {public_part(key) for key in keys} == pinned
+    public_keys = [base64.b64decode(pin.split()[1]) for pin in pinned]
+    assert all(any(is_private_part_of(public, key) for key in keys) for public in public_keys)
     assert len(pinned) == len(DROPBEAR_KEYS)
