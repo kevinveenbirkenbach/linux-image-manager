@@ -17,6 +17,7 @@ cleanup() {
   rmdir "$MNT"
 }
 trap cleanup EXIT
+udevadm settle
 
 write_boot_files() {
   mount "${LOOP}p1" "$MNT"

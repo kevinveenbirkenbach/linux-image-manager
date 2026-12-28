@@ -91,6 +91,7 @@ truncate -s 6G "$IMAGE"
 if [ "$PARTITIONED" = 1 ]; then
   sfdisk -q "$IMAGE" < "$BOOT_PARTITION_TABLE"
   LOOP="$(losetup -f --show --partscan "$IMAGE")"
+  udevadm settle
   mkfs.vfat "${LOOP}p1"
   LUKS_DEV="${LOOP}p2"
   install -d "$ROOTFS/boot/firmware"
