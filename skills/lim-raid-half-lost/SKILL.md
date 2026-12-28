@@ -21,10 +21,14 @@ The commands come from the README, which stays the place to look them up:
 
 Ask first: "Was each disk opened on its own, and files saved on both?" When the
 answer is yes or "I don't know", stop here: two such halves cannot be joined
-again, and trying it can destroy one of them. Never plug in both together.
-Open one alone as in step 4, copy its files to another place, close it with
-`lim --type umount`, unplug it and do the same with the other one. Then the
-RAID1 is set up again.
+again, and trying it can destroy one of them. Never plug in both together. Each
+one holds files that the other does not have, so first make the copy of step 3
+from each of them, one after the other and each into a file of its own. Without
+space for them the same rule counts: only when the person says so in words. Then
+open one alone as in step 4, copy its files to another place, close it with `lim
+--type umount`, unplug it and do the same with the other one. Only when the
+person has opened copied files of both halves is the RAID1 set up again: that
+erases both disks.
 
 When the answer is no, say: "Keep it that way."
 
@@ -92,39 +96,49 @@ new disk, and nothing on it is needed.
 the first error:
 
 ```bash
-cryptsetup luksFormat /dev/sdX                 # erases the new disk
+cryptsetup luksFormat /dev/sdX
 cryptsetup open /dev/sdX new
-btrfs filesystem show <folder>                 # the missing devid: 1 or 2
+btrfs filesystem show <folder>
 btrfs replace start -B <devid> /dev/mapper/new <folder>
 btrfs balance start -dconvert=raid1,soft -mconvert=raid1,soft <folder>
-lim --type raid1-boot                          # choose the old and the new disk
+lim --type raid1-boot
 ```
 
-1. `luksFormat` encrypts the new disk. It wants `YES` in capitals and a
-   passphrase: the one of the old disk, so that both open with the same.
+1. `luksFormat` erases the new disk and encrypts it. It wants `YES` in capitals
+   and a passphrase: the one of the old disk, so that both open with the same.
 2. `open` asks for that passphrase.
 3. `show` lists the disks with a number, the devid. The missing one is the number
    that is marked as missing or not listed, 1 or 2.
 4. `replace` copies the data to the new disk. It can take hours; the computer must
    not go to sleep meanwhile, else it may have to start again.
 5. `balance` gives files that were saved meanwhile their second copy.
-6. `raid1-boot` opens the RAID1 at every start of this machine. Leave this line
-   out when it did not do that before: then `/etc/crypttab`, the list of the
-   disks to open, has no line with the UUID, the long number, of the disk that
-   was left. `lsblk -o NAME,UUID` shows it on the line of the disk itself, not on
-   the line below it. When lim asks whether a disk was the lost disk of this
-   RAID1, the person says yes only when that is so.
+6. `raid1-boot` opens the RAID1 at every start of this machine. The person
+   chooses the disk that was left and the new one. Leave this line out when it
+   did not do that before: then `/etc/crypttab`, the list of the disks to open,
+   has no line with the UUID, the long number, of the disk that was left. `lsblk
+   -o NAME,UUID` shows it on the line of the disk itself, not on the line below
+   it. When lim asks whether a disk was the lost disk of this RAID1, the person
+   says yes only when that is so.
 
 ## 6. Only then clean up
 
-Only when `raid1-boot` ran, and ended without an error: the lost disk still has
-a line in `/etc/crypttab`. First plug in every other disk that this computer
-opens at its start, else its line looks like the one of the lost disk. Then the
-line to remove is the one whose UUID `lsblk -o NAME,UUID` does not show. When
-more than one line fits, or none, change nothing and ask for help. The person
-removes that line and moves the key file it names out of `/etc/luks-keys` to a
-safe place. Not earlier: lim looks for the lost disk there. The key file is
-deleted only when all disks have opened again after a restart.
+Only when `raid1-boot` ran, and ended without an error. Look into `/etc/fstab`,
+the list of the folders, first: when `raid1-boot` added a new line although an
+old one of this RAID1 is still there, the person writes the folder of the old
+line, its second word, into the new line in the same place and removes the old
+line. When it is not clear which line is the old one, change nothing and ask for
+help.
+
+The lost disk still has a line in `/etc/crypttab`. First plug in every other
+disk that this computer opens at its start, else its line looks like the one of
+the lost disk. Then the line to remove is the one whose UUID `lsblk -o
+NAME,UUID` does not show. When more than one line fits, or none, change nothing
+and ask for help. The person removes that line.
+
+When another line of `/etc/crypttab` names the same key file, that file stays
+where it is. Otherwise the person moves it out of `/etc/luks-keys` to a safe
+place and deletes it only when all disks have opened again after a restart. Do
+none of this earlier: lim looks for the lost disk there.
 
 In every case, close the RAID1 with `lim --type umount` and open it again, see
 "Opening both disks". When the files are there, both halves work again. The lost

@@ -165,22 +165,27 @@ To replace a lost disk, mount the one that is left with that command, then,
 with `/dev/sdX` as the new disk:
 
 ```bash
-cryptsetup luksFormat /dev/sdX                 # erases the new disk
+cryptsetup luksFormat /dev/sdX
 cryptsetup open /dev/sdX new
-btrfs filesystem show <folder>                 # devid of the missing disk: 1 or 2
+btrfs filesystem show <folder>
 btrfs replace start -B <devid> /dev/mapper/new <folder>
 btrfs balance start -dconvert=raid1,soft -mconvert=raid1,soft <folder>
-lim --type raid1-boot                          # choose the old and the new disk
+lim --type raid1-boot
 ```
+
+`luksFormat` erases the new disk. `show` names the devid of the missing disk, 1
+or 2. In `raid1-boot`, choose the old and the new disk.
 
 The folder keeps its name. If an older lim named the lost disk in `/etc/fstab`,
 `raid1-boot` can ask whether it was a disk of this RAID1. After a yes it changes
 that line to the UUID of the file system, keeps the folder, and prints the line
 before and after. If it added a new line although the old line of this RAID1 is
-still there, copy the old folder into the new line and remove the old line.
+still there, write the folder of the old line, its second word, into the new line
+and remove the old line.
 
 Only then remove the line of the lost disk from `/etc/crypttab` and its key file
-from `/etc/luks-keys`: `raid1-boot` looks for the lost disk there.
+from `/etc/luks-keys`: `raid1-boot` looks for the lost disk there. Keep the key
+file when another line names it.
 
 ### A New Passphrase
 
@@ -189,23 +194,32 @@ new passphrase before you take an old one out. As root, with the partition or
 disk that `lsblk -o NAME,SIZE,FSTYPE` shows as `crypto_LUKS` for `/dev/sdX1`:
 
 ```bash
-cryptsetup luksAddKey /dev/sdX1                # asks for the old one, then twice for the new one
-cryptsetup open --test-passphrase /dev/sdX1    # type the new one: no message means it opens
-cryptsetup luksRemoveKey /dev/sdX1             # type the old one: it stops working
+cryptsetup luksAddKey /dev/sdX1 &&
+cryptsetup open --test-passphrase /dev/sdX1 &&
+cryptsetup luksRemoveKey /dev/sdX1
 ```
+
+1. `luksAddKey` asks for the old passphrase, then twice for the new one.
+2. `open --test-passphrase` tries a passphrase: type the new one. No message means
+   that it opens the disk.
+3. `luksRemoveKey` takes a passphrase out: type the old one, it stops working.
+
+Each line runs only when the one before it succeeded. With `sudo`, put it in
+front of each of the three lines.
 
 If the passphrase is lost but `single-boot` or `raid1-boot` registered the disk
 on this machine, the key file in its line of `/etc/crypttab` still opens it.
-Replace the first line with this one and leave out the last:
+Then add the new passphrase with it and take nothing out:
 
 ```bash
-cryptsetup luksAddKey --key-file <key file> /dev/sdX1
+cryptsetup luksAddKey --key-file <key file> /dev/sdX1 &&
+cryptsetup open --test-passphrase /dev/sdX1
 ```
 
 For a RAID1 do this on both disks. If only a Tang server still opens a device,
 `lim` has no way to add a passphrase: copy the data while the device runs and
-set it up again. An image that `backup` made before opens with the old
-passphrase only.
+set it up again. An image that `backup` made before keeps the keys of that day:
+the old passphrase still opens it, the new one does not.
 
 ### Backup and Restore
 

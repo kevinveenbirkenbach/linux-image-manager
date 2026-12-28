@@ -16,6 +16,11 @@ ask for a passphrase, a private key (the secret file that opens the device from
 afar) or the content of an unlock record (the file in which lim keeps how to
 reach a device).
 
+The `lim-boot-update` and `lim-rescue` skills can repair something on the disk.
+When you hand over to one of them, name `lim --type backup` first: it copies the
+whole disk, which the backup of `boot-update` does not. Ask whether the data
+exists in another place. When it does not, the copy comes before the repair.
+
 ## 1. Did anything change?
 
 Ask what was done last: an update, a new cable, a move to another place,
@@ -51,6 +56,7 @@ what the last line on it says. Without a screen go to step 4.
 Ask whether the list of devices in the router names the device. That list is
 on the page of the router, often under "home network".
 
+- It is there, and the screen asked for a login: end **E**.
 - It is there, and nobody typed the passphrase since it was switched on: end
   **B**. Only when a key host, a second machine, opens this device by itself and
   did so this time: end **E**. A refused `ssh` login alone does not show that the

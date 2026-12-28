@@ -14,7 +14,7 @@ ask one question at a time, and explain a technical word where it first
 appears. Every command below is for the person's own terminal; never run one
 yourself. Never ask for a passphrase, a private key or the content of an
 unlock record: ask only whether the person has it. "As root" means with the
-rights of the administrator: `sudo` stands in front of the command.
+rights of the administrator: `sudo` stands in front of each line.
 
 ## 1. What is lost, and what is left?
 
@@ -53,8 +53,11 @@ and a keyboard. Then:
 4. Try the new key once with the next start, through the `lim-unlock` skill.
 
 A stolen laptop also took the saved unlock records. On a new computer the
-person types the passphrase at the device itself; the update of step 2 saves a
-new record there.
+person types the passphrase at the device itself. The update of step 2 saves a
+new record there when the device can be unlocked over Tor. When lim says
+"nothing to record or pin", there is none: the passphrase is still typed at the
+device, and step 4 tries the login of step 3 instead. Whoever wants to unlock
+from afar also asks for `--add-tor-unlock` in step 2.
 
 ## 3. The key host is gone
 
@@ -80,16 +83,17 @@ one there: the line of the disk in `/etc/crypttab`, the list of the disks to
 open, names it. With it the person adds a new passphrase on that computer, by
 the step "A New Passphrase" of the README:
 <https://github.com/kevinveenbirkenbach/linux-image-manager#a-new-passphrase>.
-As root, with the names from "Which disk?" below:
+First the copy, see "Copy first" below. Then as root, with the names from "Which
+disk?":
 
 ```bash
-cryptsetup luksAddKey --key-file <key file> /dev/sdX1
-cryptsetup open --test-passphrase /dev/sdX1  # the new one
+cryptsetup luksAddKey --key-file <key file> /dev/sdX1 &&
+cryptsetup open --test-passphrase /dev/sdX1
 ```
 
-The second line tries the new passphrase; no message means that it opens the
-disk. For a RAID1 run both lines for each of its two disks, each with its own
-key file.
+The first line asks twice for the new passphrase, the second one tries it; no
+message means that it opens the disk. For a RAID1 run both lines for each of its
+two disks, each with its own key file.
 
 **The key host.** It opens the disk only during the start, and lim has no way to
 add a new passphrase with it. The device starts only as long as the key host
@@ -108,20 +112,31 @@ for that keeps the disk and takes another one.
 
 ## 5. The passphrase was stolen
 
-It still opens the disk, for the thief as well. By the same step of the README,
-as root:
+It still opens the disk, for the thief as well. First the copy, see "Copy first"
+below. Then by the same step of the README, as root:
 
 ```bash
-cryptsetup luksAddKey /dev/sdX1        # the old one, then twice the new one
-cryptsetup open --test-passphrase /dev/sdX1  # the new one
-cryptsetup luksRemoveKey /dev/sdX1     # the old one: it stops working
+cryptsetup luksAddKey /dev/sdX1 &&
+cryptsetup open --test-passphrase /dev/sdX1 &&
+cryptsetup luksRemoveKey /dev/sdX1
 ```
 
-The second line tries the new passphrase; no message means that it opens the
-disk. Only then comes the last line. For a RAID1 run all three lines for both
-disks, else the other half still opens. The same goes for every other disk with
-that passphrase. An image that `lim --type backup` made before opens with the
-old one for ever: make a new image and delete the old one.
+The first line asks for the old passphrase, then twice for the new one. The
+second one tries the new one; no message means that it opens the disk. The last
+one asks for the old one, which then stops working. When a line fails, the next
+ones do not run, and the old passphrase still opens the disk: say so, and find
+the reason before the next try. For a RAID1 run all three lines for both disks,
+else the other half still opens. The same goes for every other disk with that
+passphrase. An image that `lim --type backup` made before opens with the old one
+for ever: make a new image and delete the old one.
+
+## Copy first
+
+These commands change the keys of the disk. Before the first one, name
+`lim --type backup`: it copies a whole disk that is closed into an image file on
+another disk. A disk that is open stays open, and the person copies its files to
+another place instead. Go on without a copy only when the person says so in
+words.
 
 ## Which disk?
 
