@@ -18,7 +18,8 @@ Help the user repair a plugged-in lim disk from a shell inside it.
    lim asks for the disk, unlocks LUKS, mounts the partitions and opens a
    shell inside the image; the user types the passphrase into lim. When this
    machine cannot run the programs of the image, lim offers to install
-   qemu-user-static first. The repair happens in that shell.
+   qemu-user-static first. The repair happens in that shell. A user who does not
+   know what to do there types `exit` and asks for help first.
 3. When the user leaves the shell with `exit`, lim unmounts and locks the disk
    again. Ask for `lsblk` once more: no LUKS mapper and no mount that lim
    opened may remain. If one does, name it and stop before the disk is

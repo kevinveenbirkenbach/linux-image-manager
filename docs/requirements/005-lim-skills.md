@@ -183,9 +183,10 @@ flowchart TD
 
 ### Skill set
 
-- [ ] The repository holds exactly five skills named `lim-setup-device`,
-  `lim-select-device`, `lim-unlock`, `lim-rescue` and `lim-boot-update`,
-  each as `skills/<name>/SKILL.md` whose front matter carries `name` and
+- [x] The repository holds the skills `lim-setup-device`,
+  `lim-select-device`, `lim-unlock`, `lim-rescue` and `lim-boot-update`
+  (beside the four of [010](010-help-skills.md)), each as
+  `skills/<name>/SKILL.md` whose front matter carries `name` and
   `description`.
 - [x] Every skill another skill calls by name exists under `skills/`,
   checked by a lint test under `tests/lint/`.

@@ -21,9 +21,13 @@ the proposed answers; note them for step 4.
 
 ## 2. Command
 
-If the chosen profile's command is not `guided`, stop here: name that
+If the chosen profile's command is not `guided`, the way ends here: name that
 command (`lim --type <command>`) and that the user runs it in their own
-terminal.
+terminal. lim erases the disks it is given, and the installer of a mini-PC later
+erases the disk inside it. Before you name the command, name each of these disks,
+for a RAID1 both, and ask whether anything on it is still needed. If so, or if
+the user does not know, stop until the user has a copy of every such disk and has
+opened it.
 
 - x86 mini-PC: lim encrypts Raspberry Pi images only today, so this device
   stays unencrypted. lim asks for the image again; the profile's is an
@@ -37,6 +41,9 @@ Run the `lim-select-device` skill; it returns the target's by-id path and
 the kernel name lim asks for.
 
 ## 4. Hand-over
+
+Ask whether anything on this disk is still needed. If so, stop until the user
+has a copy and has opened it: lim erases the disk.
 
 Print, for the user to run in their own terminal:
 

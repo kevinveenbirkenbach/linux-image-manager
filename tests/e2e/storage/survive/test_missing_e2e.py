@@ -125,13 +125,29 @@ def _register_pair_like_an_older_lim(pair: list[_blockdev.Drive]) -> str:
     return folder
 
 
+def _back_up(lim, left: _blockdev.Drive, image_stem: Path) -> None:
+    steps = [Step("Name of the new image file", image_stem), Step("Press Enter to start", "")]
+    lim("backup", [select(left), *steps])
+    opens = ["cryptsetup", "open", "--test-passphrase", f"{image_stem}.img"]
+    _blockdev.run(opens, stdin_text=f"{_blockdev.THROWAWAY_LUKS_PHRASE}\n")
+
+
+def _forget(uuid: str) -> None:
+    lines = luks.CRYPTTAB_PATH.read_text().splitlines(keepends=True)
+    (lost,) = [line for line in lines if f"UUID={uuid}" in line]
+    luks.CRYPTTAB_PATH.write_text("".join(line for line in lines if line != lost))
+    Path(lost.split()[2]).unlink()
+
+
 @pytest.mark.parametrize("registered_by", ["this lim", "an older lim"])
 def test_a_replaced_raid1_disk_keeps_the_mount_folder(lim, pair, drives, tmp_path, registered_by):
     older = registered_by == "an older lim"
     folder = _register_pair_like_an_older_lim(pair) if older else _register_pair(lim, pair)
     others = [line for line in _btrfs_lines() if line[1] != folder]
+    lost_uuid = _blockdev.blkid(pair[0].device.path, "UUID")
     _blockdev.detach(pair[0])
     _blockdev.run(["btrfs", "device", "scan", "--forget"], stdin_text=None)
+    _back_up(lim, pair[1], tmp_path / "last-copy")
     spare = drives(_blockdev.sparse(tmp_path / "spare.img", 320), partscan=False)
     _blockdev.luks_format(spare.device.path)
     _blockdev.luks_open(spare.device.path, "lim-e2e-spare")
@@ -140,6 +156,8 @@ def test_a_replaced_raid1_disk_keeps_the_mount_folder(lim, pair, drives, tmp_pat
     _blockdev.run(command, stdin_text=None)
     replace = ["btrfs", "replace", "start", "-B", "1", _blockdev.mapper_path("lim-e2e-spare")]
     _blockdev.run([*replace, command[-1]], stdin_text=None)
+    soft = ["-dconvert=raid1,soft", "-mconvert=raid1,soft"]
+    _blockdev.run(["btrfs", "balance", "start", *soft, command[-1]], stdin_text=None)
     is_the_lost_one = [Step("Is it the lost disk of this RAID1", "y")] * older
     steps = [select(pair[1]), select(spare), passphrase_after(ADD_KEY), *is_the_lost_one]
     lim("raid1-boot", steps)
@@ -149,6 +167,7 @@ def test_a_replaced_raid1_disk_keeps_the_mount_folder(lim, pair, drives, tmp_pat
     options = f"defaults,{tables.SURVIVES_FSTAB}"
     assert _btrfs_lines() == [*others, [source, folder, "btrfs", options, "0", "2"]]
     assert (Path(command[-1]) / _blockdev.PAYLOAD_NAME).read_text() == _blockdev.written_on("pair")
+    _forget(lost_uuid)
     lim("umount", [select(spare)])
     for number, member in enumerate((pair[1], spare)):
         steps = [select(member), passphrase_after(OPEN)]

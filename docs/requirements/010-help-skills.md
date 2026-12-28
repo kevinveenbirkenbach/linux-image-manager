@@ -19,8 +19,9 @@
 
 ## Decisions
 
-1 is the pick of decision `4e2ef652c57bfa9d` (2026-12-27; do not re-litigate),
-2 to 8 are proposed with this document.
+1 is the pick of decision `4e2ef652c57bfa9d` (2026-12-27), 2 to 8 were approved
+with this document by decision `0ab78d264cd50a8c` (2026-12-28; do not
+re-litigate).
 
 1. **Four more skills for people without code**: first steps, a device that
    does not start, half a RAID1 lost and a key lost. The document comes first;
@@ -67,8 +68,9 @@ Only the person, in their own terminal:
 - `guided`, `image`, `single`, `raid1` and `restore`, which erase a disk, after
   the plan and the typed name that lim asks for,
 - the commands of the README that put a new disk into a RAID1,
+- `ssh-keygen`, which makes a new SSH key,
 - `cryptsetup luksAddKey`, which adds a passphrase to a disk that another key
-  still opens; the README has no such step yet and gets it with this skill,
+  still opens, and `cryptsetup open --test-passphrase`, which tries it,
 - removing a key slot, a key file or a line of `crypttab`, after another key
   has opened the disk.
 
@@ -171,8 +173,11 @@ flowchart TD
     puts in a new key with `--authorized-key`,
   - the key host: the passphrase, by `lim-unlock` or at the device; then
     `--remove-tang-unlock` takes the old binding out,
-  - the passphrase, while the disk still opens by a key file or a key host: that
-    key; with it a new passphrase is added before the next restart,
+  - the passphrase, while the disk still opens by a key file: that key; with it
+    a new passphrase is added before the next restart,
+  - the passphrase, while only a key host opens the disk: the key host, at each
+    start. It is reachable only then and lim has no way to add a passphrase with
+    it, so the person copies the data while the device runs and sets it up again,
   - the passphrase and every other key: nothing; the disk can only be set up
     again.
 - [ ] The README has a step that adds a passphrase with `cryptsetup luksAddKey`,

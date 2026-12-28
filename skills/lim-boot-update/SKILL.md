@@ -26,15 +26,15 @@ first.
    lim --type boot-update
    ```
 
-   Add `--add-tor-unlock`, `--authorized-key PATH`, `--rotate-onion` or
-   `--rotate-host-keys` only when the user asked for that change, and
-   `--unlock-target NAME` only when lim could not tell which unlock record
-   belongs to the disk. NAME is then a listed record the user knows to be
-   this device's or, when it has none, the hostname lim offers. On Arch, lim
-   also wants `--rotate-system-host-keys` for new host keys: an SSH client
-   that knows the old key of the device then sees a host key mismatch, so ask
-   first. lim prints the plan ('rewrites the boot partition') and asks for the
-   typed device name; the user answers lim, not the chat.
+   Add `--add-tor-unlock`, `--authorized-key PATH`, `--replace-authorized-keys`,
+   `--remove-tang-unlock`, `--rotate-onion` or `--rotate-host-keys` only when
+   the user asked for that change, and `--unlock-target NAME` only when lim
+   could not tell which unlock record belongs to the disk. NAME is then a listed
+   record the user knows to be this device's or, when it has none, the hostname
+   lim offers. On Arch, lim also wants `--rotate-system-host-keys` for new host
+   keys: an SSH client that knows the old key of the device then sees a host key
+   mismatch, so ask first. lim prints the plan ('rewrites the boot partition')
+   and asks for the typed device name; the user answers lim, not the chat.
 4. Report lim's result. After a rotated onion address or host key, say that
    the unlock record was updated only when lim printed `Saved unlock target`
    and `Pinned the initramfs host key`. That also holds when lim then ends with
