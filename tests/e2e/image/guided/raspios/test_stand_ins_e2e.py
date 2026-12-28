@@ -50,6 +50,16 @@ def test_a_stand_in_keeps_the_rules_of_the_real_program(chroot, name):
         assert (done.returncode, call.says in done.stdout) == (call.code, True), done.stdout
 
 
+def test_a_rule_for_one_user_does_not_count_as_a_rule_for_all(chroot):
+    config = chroot / "etc/ssh/sshd_config"
+    old = "PasswordAuthentication yes\nMatch User guest\nPasswordAuthentication no\n"
+    config.write_text(old)
+    for _ in range(2):
+        chroot_script(chroot, "ssh-key-only.sh")
+        new = "PasswordAuthentication no\nChallengeResponseAuthentication no\n"
+        assert config.read_text() == new + old
+
+
 def test_an_image_without_a_first_user_gets_the_login_user(chroot):
     chroot_run(chroot, ["userdel", "-r", "pi"])
     chroot_script(

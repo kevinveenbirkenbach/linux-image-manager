@@ -22,6 +22,7 @@ _REQUIRED = [
     "sfdisk",
     "mkfs.vfat",
     "losetup",
+    "udevadm",
     "ssh",
     "ssh-keygen",
     "wg",

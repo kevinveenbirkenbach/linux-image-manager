@@ -87,6 +87,15 @@ def _ask_public_key(*, required: bool) -> str:
     return "" if path is None else str(path)
 
 
+def _ask_password(*, required: bool) -> str:
+    why = "without a key everybody could try it" if required else "Enter to keep the old ones"
+    return ui.ask_new_secret(
+        f"New password for root and the login user ({why}):",
+        "Repeat the new password:",
+        required=required,
+    )
+
+
 def _ask_about_the_case() -> bool:
     has_button = ui.confirm("Is it in a RetroFlag GPi Case with a safe shutdown button?")
     if has_button:
@@ -94,18 +103,15 @@ def _ask_about_the_case() -> bool:
     return has_button
 
 
-def ask_about_the_system(plan: ImagePlan) -> SystemAnswers:
+def ask_about_the_system(plan: ImagePlan, *, written: bool) -> SystemAnswers:
+    public_key_path = _ask_public_key(required=plan.encrypt_system)
     return SystemAnswers(
-        public_key_path=_ask_public_key(required=plan.encrypt_system),
+        public_key_path=public_key_path,
         rename_user=ui.confirm(
             f"Should the login user of the image be renamed to {accounts.ADMINISTRATOR_USERNAME}?"
         ),
         sudo_rights=ui.confirm("Should the login user have sudo rights?"),
-        password=ui.ask_new_secret(
-            "New password for root and the login user (Enter to keep those of the image):",
-            "Repeat the new password:",
-            required=False,
-        ),
+        password=_ask_password(required=written and not public_key_path),
         hostname=questions.ask_hostname(
             "Hostname for the system (Enter to keep the one of the image):", required=False
         ),
@@ -151,6 +157,7 @@ def _configure_users_and_keys(session: ImageSession, answers: SystemAnswers) -> 
             root,
             ["chown", "-R", f"{target_username}:{target_username}", f"{chroot_user_home}.ssh"],
         )
+        accounts.let_ssh_take_only_keys(root)
 
     accounts.change_passwords(root, target_username, answers.password)
     return target_authorized_keys

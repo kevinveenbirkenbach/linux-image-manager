@@ -20,9 +20,3 @@ passwd -l root
 install -d -m 750 /etc/sudoers.d
 printf '%s ALL=(ALL:ALL) ALL\n' "$target" > "$3"
 chmod 440 "$3"
-cfg=/etc/ssh/sshd_config
-if [ -f "$cfg" ] && ! grep -qx 'PasswordAuthentication no' "$cfg"; then
-  printf '%s\n' 'PasswordAuthentication no' 'ChallengeResponseAuthentication no' | cat - "$cfg" > "$cfg.lim"
-  cat "$cfg.lim" > "$cfg"
-  rm "$cfg.lim"
-fi

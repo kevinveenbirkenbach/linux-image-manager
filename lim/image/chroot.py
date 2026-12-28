@@ -15,6 +15,10 @@ def _stay_until_exit(shell: list[str]) -> None:
 
 
 def run_chroot() -> None:
+    ui.warning(
+        "Programs of the system on the disk run as root on this machine. Choose only a disk you "
+        "trust."
+    )
     device = device_module.select_whole_disk()
     session = ImageSession(device)
     if not device_module.is_block_device(session.root_partition_path):

@@ -54,7 +54,12 @@ def _choose_linux(plan: ImagePlan) -> None:
         plan.tor_unlock = ui.confirm(
             "Should the system be remotely unlockable via a Tor onion service?"
         )
-    if _configures_image(plan) and plan.architecture:
+    if not _configures_image(plan):
+        ui.warning(
+            f"lim does not set up {plan.distribution}. If it comes with a user and a password, "
+            "everybody can look them up: change the password at the first start."
+        )
+    elif plan.architecture:
         crossarch.ensure_ready(plan.architecture)
 
 
@@ -182,7 +187,9 @@ def run_setup(tang: TangOptions) -> None:
     _refuse_tang_without_encryption(plan, tang)
     download_again = questions.ask_download_again(plan)
     disk = _ask_about_the_disk(plan, session)
-    system_answers = ask_about_the_system(plan) if _configures_image(plan) else None
+    system_answers = None
+    if _configures_image(plan):
+        system_answers = ask_about_the_system(plan, written=disk.written)
     _tell_who_still_asks(session, tang, kept=not disk.written and system_answers is not None)
 
     if plan.download_url is not None:

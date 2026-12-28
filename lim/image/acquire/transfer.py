@@ -179,6 +179,7 @@ def transfer_disk_image(plan: ImagePlan, session: ImageSession) -> None:
     try:
         source_boot.mkdir()
         source_root.mkdir()
+        runner.wait_for_partitions()
         runner.run(["mount", "-o", "ro", loopimg.partition(loop, 1), str(source_boot)], sudo=True)
         runner.run(["mount", "-o", "ro", loopimg.partition(loop, 2), str(source_root)], sudo=True)
 

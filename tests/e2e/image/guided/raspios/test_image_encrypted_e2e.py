@@ -67,6 +67,7 @@ def test_image_encrypts_debian_with_tor_and_sets_the_user_up(bench, target, writ
         assert keys.read_text() == _guided_build.PUBLIC_KEY
         assert {path.stat().st_uid for path in (keys, keys.parent.parent)} == {int(uid)}
         assert "\npi:" not in (finished.root / "etc/passwd").read_text()
+        boot_side.assert_ssh_takes_only_keys(finished)
         for user in (ADMINISTRATOR, "root"):
             boot_side.assert_has_password(finished, user, _answers.LOGIN_PHRASE)
         sudoers = finished.root / "etc/sudoers.d" / ADMINISTRATOR

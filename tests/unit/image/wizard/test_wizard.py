@@ -28,7 +28,7 @@ class TestTransferDiskImage:
     def test_builds_encrypted_layout_and_copies_partitions(
         self, tmp_path, fake_runner, monkeypatch
     ):
-        monkeypatch.setattr(transfer.shutil, "which", lambda _name: None)
+        monkeypatch.setattr(transfer.shutil, "which", {"udevadm": "/usr/bin/udevadm"}.get)
         fake_runner.outputs = {
             "losetup -Pf": "/dev/loop9",
             "-s TYPE": "crypto_LUKS",
@@ -49,7 +49,9 @@ class TestTransferDiskImage:
         unlocking = [(cmd, text) for _, cmd, text in fake_runner.calls if cmd[0] == "cryptsetup"]
         assert [text for _, text in unlocking] == [f"{PHRASE}\n"] * 2
         assert not any(PHRASE in " ".join(cmd) for cmd, _ in unlocking)
-        assert fake_runner.find("losetup", "-Pf", "--show")
+        programs = [cmd[0] for cmd in fake_runner.commands()]
+        attached = programs.index("losetup")
+        assert programs[attached : attached + 3] == ["losetup", "udevadm", "mount"]
         assert fake_runner.find("mount", "-o", "ro", "/dev/loop9p1")
         assert fake_runner.find("mount", "-o", "ro", "/dev/loop9p2")
         assert fake_runner.find("fdisk", "/dev/sda")
@@ -174,8 +176,11 @@ class TestWizardSteps:
     def test_configure_login_user_passes_user_key_and_drop_in(self, tmp_path, fake_runner):
         pubkey = tmp_path / "id.pub"
         pubkey.write_text("ssh-ed25519 AAAA user@host\n")
-        wizard._configure_login_user(_session(tmp_path), "kevin", "secret", pubkey)
-        [script_call] = fake_runner.find("chroot", "/bin/bash", "-s", "--")
+        session = _session(tmp_path)
+        (session.root_mount_path / "etc/ssh").mkdir(parents=True)
+        (session.root_mount_path / "etc/ssh/sshd_config").touch()
+        wizard._configure_login_user(session, "kevin", "secret", pubkey)
+        [script_call, _] = fake_runner.find("chroot", "/bin/bash", "-s", "--")
         assert script_call[-3:] == ["kevin", "ssh-ed25519 AAAA user@host", wizard.SUDOERS_DROP_IN]
 
     def test_configure_login_user_sets_the_password_through_stdin(self, tmp_path, fake_runner):

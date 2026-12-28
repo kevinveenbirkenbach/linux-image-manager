@@ -86,6 +86,12 @@ def assert_has_password(finished: Disk, user: str, phrase: str) -> None:
     assert hashed(phrase, stored) == stored
 
 
+def assert_ssh_takes_only_keys(finished: Disk) -> None:
+    settings = (finished.root / "etc/ssh/sshd_config").read_text().splitlines()
+    first = next(line for line in settings if line.startswith("PasswordAuthentication"))
+    assert first == "PasswordAuthentication no"
+
+
 def initramfs_of(finished: Disk, kernel: str) -> Path:
     return finished.root / f"boot/initrd.img-{kernel}"
 

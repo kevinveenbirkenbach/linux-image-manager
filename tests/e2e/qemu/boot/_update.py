@@ -20,6 +20,7 @@ REQUIRED_TOOLS = [
     "sfdisk",
     "mkfs.vfat",
     "losetup",
+    "udevadm",
     "ssh",
     "ssh-keygen",
 ]
@@ -29,6 +30,7 @@ REQUIRED_TOOLS = [
 def _attached(image: Path) -> Iterator[str]:
     loop = account.sudo(["losetup", "--find", "--show", "--partscan", str(image)], None)
     try:
+        account.sudo(["udevadm", "settle"], None)
         yield loop
     finally:
         account.sudo(["losetup", "-d", loop], None)

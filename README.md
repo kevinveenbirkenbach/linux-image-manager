@@ -75,6 +75,7 @@ Commands that erase a disk (`guided`, `image`, `single`, `raid1`, `restore`), `b
 - **Where `lim` asks a terminal again**, such as after an unknown disk or `maybe` to a yes/no question, it ends with a failure when the answers come from a pipe. It does not show that answer, because it can be a password in the wrong line.
 - **`remote-unlock`** takes the address of a saved device from a pipe only when it is an IP address, a name with a dot or the name of the device; an empty line means the saved address. Anything else can be the passphrase in the wrong line.
 - **`image`** asks only what fits the image: whether to download it again only when it is on this machine already, and for a file system only when `lim` configures the system, after the question about writing.
+- **`image`** without an SSH key needs a new login password, given twice, when it writes one that it sets up. The empty line of an old script now ends it before anything is written.
 - **`guided`, `image`, `single` and `raid1`** ask for the new passphrase twice, before the work. The `YES` for `cryptsetup` is gone.
 - **Passwords and new passphrases** come from the pipe like every other answer. Before, `lim` asked for the login password at the terminal when there was one.
 
@@ -353,6 +354,8 @@ inside the image, so it runs the image's own `update-initramfs` or
 `mkinitcpio`, `dropbearkey` and package manager as root in a chroot on your
 machine, with `/dev`, `/sys` and `/proc` bound in. Only update images you
 built and control: a tampered image gets root on the machine that updates it.
+The same goes for `lim --type chroot`, and for `lim --type image` when you keep
+the system that is already on the disk.
 
 **Boot update keeps a backup:** before its first write, `lim --type
 boot-update` copies the old boot side with its private keys (onion key, SSH

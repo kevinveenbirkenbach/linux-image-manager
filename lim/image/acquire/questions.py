@@ -8,7 +8,7 @@ from lim.image.security import hostkeys
 from lim.image.security.unlock import RECORD_NAME
 
 FILE_SYSTEMS = tuple(MKFS_FORCE_FLAG_BY_FILESYSTEM)
-PUBLIC_KEY = re.compile(r"(^|\s)(ssh|ecdsa|sk)-\S+\s+AAAA", re.MULTILINE)
+PUBLIC_KEY = re.compile(r"(^|\s)(ssh-(ed25519|rsa)|ecdsa-\S+|sk-\S+)\s+AAAA", re.MULTILINE)
 LOGIN_NAME = re.compile(r"[a-z_][a-z0-9_-]{0,31}")
 
 
@@ -22,7 +22,7 @@ def _public_key_problem(path: Path) -> str | None:
     if "PRIVATE KEY" in text:
         return f"{path} is the private key. lim needs the public one; its name ends in .pub."
     if not PUBLIC_KEY.search(text):
-        return f"{path} holds no SSH public key."
+        return f"{path} holds no SSH public key that lim can use. ssh-keygen -t ed25519 makes one."
     return hostkeys.path_problem(path)
 
 

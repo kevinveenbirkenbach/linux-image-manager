@@ -37,6 +37,7 @@ def test_a_relative_key_path_is_kept_whole(key, answers, monkeypatch):
         ("id", PRIVATE_KEY),
         ("both", PRIVATE_KEY + KEY),
         ("notes.txt", "no key here\n"),
+        ("old.pub", "ssh-dss AAAA user@host\n"),
         ("${HOME}.pub", KEY),
     ],
 )
@@ -93,8 +94,8 @@ def test_enter_takes_the_offered_login_name(answers):
 
 
 def test_a_button_of_the_case_needs_wget(answers, fake_runner):
-    answers("", "", "", "", "", "", "y")
-    raspberry.ask_about_the_system(ImagePlan(distribution="retropie"))
+    answers("", "", "", "door", "door", "", "", "y")
+    raspberry.ask_about_the_system(ImagePlan(distribution="retropie"), written=True)
     assert fake_runner.required == ["wget"]
 
 

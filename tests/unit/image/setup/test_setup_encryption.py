@@ -41,7 +41,7 @@ class TestEncryptionPath:
         )
         monkeypatch.setattr(setup.verify, "confirm_unverified", lambda _plan: None)
         monkeypatch.setattr(setup.verify, "verify_image", lambda _plan: None)
-        monkeypatch.setattr(setup, "ask_about_the_system", lambda _plan: SYSTEM)
+        monkeypatch.setattr(setup, "ask_about_the_system", lambda _plan, **_k: SYSTEM)
         monkeypatch.setattr(
             setup.transfer, "transfer_image", lambda _p, session: steps["transfer"].append(session)
         )
