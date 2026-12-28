@@ -38,12 +38,15 @@ class TestRecords:
         assert unlock.read_record(folder / "myhost.json") == {"target": "x.onion"}
         assert repr(str(folder)) in capsys.readouterr().out
 
-    def test_a_record_name_near_the_file_name_limit_is_saved(self, tmp_path):
-        name = "h" * 245
+    def test_a_record_name_at_the_file_name_limit_is_saved_and_a_longer_one_refused(self, tmp_path):
+        name = "h" * 250
+        assert unlock.record_name(name) == name
         unlock.save_record(tmp_path, os.getuid(), os.getgid(), name, {"target": "x.onion"})
         saved = tmp_path / unlock.RECORDS_SUBPATH / f"{name}.json"
         assert unlock.read_record(saved) == {"target": "x.onion"}
         assert [path.name for path in saved.parent.iterdir()] == [saved.name]
+        with pytest.raises(LimError, match="no valid hostname"):
+            unlock.record_name("h" * 251)
 
     def test_the_record_and_then_its_directory_are_synced(self, tmp_path, monkeypatch):
         synced = []
@@ -186,6 +189,25 @@ class TestOwnerIdentity:
             ("egid", 0),
             ("groups", [0]),
         ]
+
+    def test_a_lock_file_whose_owner_cannot_be_set_is_closed(self, tmp_path, monkeypatch):
+        opened = []
+        fchown = os.fchown
+
+        def refuse_the_lock(descriptor, uid, gid):
+            if stat.S_ISDIR(os.fstat(descriptor).st_mode):
+                fchown(descriptor, uid, gid)
+                return
+            opened.append(descriptor)
+            raise PermissionError(errno.EPERM, "Operation not permitted")
+
+        monkeypatch.setattr(statefile.os, "fchown", refuse_the_lock)
+        with pytest.raises(PermissionError):
+            statefile._opened(tmp_path / "update.lock", os.getuid(), os.getgid())
+        assert len(opened) == 1
+        with pytest.raises(OSError, match=os.strerror(errno.EBADF)) as excinfo:
+            os.fstat(opened[0])
+        assert excinfo.value.errno == errno.EBADF
 
 
 @pytest.mark.parametrize("address", ["abc.onion", "ABC.ONION", "abc.Onion."])

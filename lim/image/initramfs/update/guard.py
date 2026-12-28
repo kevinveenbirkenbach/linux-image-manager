@@ -66,7 +66,7 @@ def rebuild(
     refresh: boot_files.Refresh,
     *,
     changes_unlock: bool,
-) -> None:
+) -> set[str]:
     before = {image: fsutil.written_at(image) for image in backend.initramfs_images(root, boot)}
     backend.rebuild_initramfs(root)
     untouched = [image for image, written in before.items() if fsutil.written_at(image) == written]
@@ -85,10 +85,24 @@ def rebuild(
             "is."
         )
     boot_files.refuse_stale(root, boot, refresh)
+    return {image.name for image in untouched if image.parent.samefile(boot)}
 
 
-def require_unlock_entries(backend: InitramfsBackend, root: Path, boot: Path, *, tor: bool) -> None:
-    images = backend.initramfs_images(root, boot)
+def require_unlock_entries(
+    backend: InitramfsBackend,
+    root: Path,
+    boot: Path,
+    *,
+    tor: bool,
+    skip: set[str] | frozenset[str] = frozenset(),
+) -> None:
+    images = [
+        image
+        for image in backend.initramfs_images(root, boot)
+        if not (image.parent.samefile(boot) and image.name in skip)
+    ]
+    if skip and not images:
+        return
     if not images:
         raise LimError(f"No rebuilt initramfs image found under {root / 'boot'} or {boot}.")
     for image in images:

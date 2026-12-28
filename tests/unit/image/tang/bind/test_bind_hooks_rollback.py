@@ -62,7 +62,13 @@ def writing(request, monkeypatch, tmp_path, fake_runner, luks):
             return install(parts, **options)
         return fake_runner.run(parts, **options)
 
+    def output(cmd, **options):
+        parts = [str(part) for part in cmd]
+        target = luks if "luks" in parts or "luksDump" in parts else fake_runner
+        return target.output(parts, **options)
+
     monkeypatch.setattr(runner, "run", run)
+    monkeypatch.setattr(runner, "output", output)
     monkeypatch.setattr(system, "real_home", lambda: tmp_path / "home")
     monkeypatch.setattr(flow, "install_packages", lambda *_args: None)
     return luks

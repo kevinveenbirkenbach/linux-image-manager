@@ -5,7 +5,7 @@ from lim.core import fsutil, luks, system, ui
 from lim.image.acquire.transfer import MKFS_FORCE_FLAG_BY_FILESYSTEM
 from lim.image.plan import ImagePlan
 from lim.image.security import hostkeys
-from lim.image.security.unlock import HOSTNAME
+from lim.image.security.unlock import RECORD_NAME
 
 FILE_SYSTEMS = tuple(MKFS_FORCE_FLAG_BY_FILESYSTEM)
 PUBLIC_KEY = re.compile(r"(^|\s)(ssh|ecdsa|sk)-\S+\s+AAAA", re.MULTILINE)
@@ -41,7 +41,7 @@ def ask_public_key(prompt: str, *, required: bool) -> Path | None:
 def ask_hostname(prompt: str, *, required: bool) -> str:
     while True:
         hostname = ui.ask(prompt)
-        if HOSTNAME.fullmatch(hostname) or not (hostname or required):
+        if RECORD_NAME.fullmatch(hostname) or not (hostname or required):
             return hostname
         ui.ask_again(
             f"{hostname!r} is no valid hostname: take letters, digits, - and dots, and start with "

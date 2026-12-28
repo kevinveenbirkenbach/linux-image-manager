@@ -9,6 +9,7 @@ from lim.image.security.tamper import records, transaction, verdict
 from lim.image.security.tamper import settings as tamper_settings
 from lim.image.security.tamper.settings import under
 from lim.image.security.tang import hashes
+from lim.storage import tables
 
 RECORD_KEY = "accepted_boot_files"
 
@@ -89,6 +90,31 @@ def _log(found: verdict.Verdict, accepted: tuple[dict, ...]) -> None:
         ui.info(f"{path} was left by a failed package transaction; this refresh rebuilds it.")
 
 
+def _is_leftover(state: transaction.State, path: str) -> bool:
+    name = Path(path).name
+    return (
+        path not in state.stored
+        and state.current.get(path) != hashes.NOT_HASHED
+        and name.startswith(tables.TEMP_PREFIX)
+        and len(name) > len(tables.TEMP_PREFIX)
+    )
+
+
+def _leftover_advice(state: transaction.State, tamper: list[str]) -> str:
+    leftovers = [
+        shlex.quote(str(state.settings.boot_dir / path))
+        for path in tamper
+        if _is_leftover(state, path)
+    ]
+    if not leftovers:
+        return ""
+    pronoun = "it" if len(leftovers) == 1 else "them"
+    return (
+        f" If a killed lim run left {', '.join(leftovers)} behind, delete {pronoun} and run "
+        f"boot-update again instead of accepting {pronoun}."
+    )
+
+
 def check(root: Path, boot_mount: Path, boot_files: tuple[Path, ...]) -> Refresh:
     _refuse_linked_store(root)
     if not _hash_file(root).is_file():
@@ -111,10 +137,11 @@ def check(root: Path, boot_mount: Path, boot_files: tuple[Path, ...]) -> Refresh
     names = {entry["path"] for entry in accepted}
     tamper = [path for path in found.tamper if path not in names]
     if tamper:
+        advice = _leftover_advice(state, tamper)
         raise TamperedBootError(
             f"Tamper report: the boot files {', '.join(tamper)} differ from "
             f"{_hash_file(root)}; the refresh stops before any write and takes over no hash. "
-            "Name a hand edit with --accept-boot-file PATH in an offline boot-update.",
+            f"Name a hand edit with --accept-boot-file PATH in an offline boot-update.{advice}",
             tamper,
         )
     _log(found, accepted)
