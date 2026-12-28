@@ -94,6 +94,7 @@ def _is_leftover(state: transaction.State, path: str) -> bool:
     name = Path(path).name
     return (
         path not in state.stored
+        and "\\" not in path
         and state.current.get(path) != hashes.NOT_HASHED
         and name.startswith(tables.TEMP_PREFIX)
         and len(name) > len(tables.TEMP_PREFIX)
@@ -110,8 +111,9 @@ def _leftover_advice(state: transaction.State, tamper: list[str]) -> str:
         return ""
     pronoun = "it" if len(leftovers) == 1 else "them"
     return (
-        f" If a killed lim run left {', '.join(leftovers)} behind, delete {pronoun} and run "
-        f"boot-update again instead of accepting {pronoun}."
+        f" If a killed lim run left {', '.join(leftovers)} behind, delete {pronoun} on the boot "
+        f"partition of the disk that is updated and run boot-update again instead of accepting "
+        f"{pronoun}."
     )
 
 

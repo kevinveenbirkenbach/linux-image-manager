@@ -75,6 +75,18 @@ def test_a_leftover_cannot_pass_for_another_file(tmp_path, home, monkeypatch):
     assert advised == ["/boot/firmware/.lim-a, /etc/lim/.lim-b; reboot"]
 
 
+@pytest.mark.usefixtures("fake_runner")
+@pytest.mark.parametrize("name", [".lim-a\\b", ".lim-a\nb", "a\\b/.lim-c"])
+def test_no_path_is_named_to_delete_that_lies_elsewhere(tmp_path, home, monkeypatch, name):
+    image = WatchedImage(tmp_path, home, monkeypatch)
+    leftover = image.boot / name
+    leftover.parent.mkdir(exist_ok=True)
+    leftover.write_bytes(b"half")
+    with pytest.raises(LimError, match="Tamper report") as excinfo:
+        image.update()
+    assert "killed lim run" not in str(excinfo.value)
+
+
 def test_a_linked_lim_temp_file_is_not_named_as_a_leftover(
     tmp_path, home, fake_runner, monkeypatch
 ):

@@ -1,3 +1,4 @@
+import hashlib
 from pathlib import Path
 
 import pytest
@@ -49,6 +50,19 @@ def test_a_name_of_the_greatest_length_runs_a_remote_update(target):
     assert saved["unlock_command"] == "cryptroot-unlock"
     assert pending(target.home) == []
     with remote_target.only_run("h" * 253, check=False):
+        pass
+
+
+def test_a_name_that_equals_the_hash_of_a_long_one_shares_nothing_with_it(target):
+    longest = "h" * 250
+    twin = hashlib.sha256(longest.encode()).hexdigest()
+    asked = make_options(**ROTATE)
+    tokens = {remote_target.request_token(name, asked) for name in (longest, twin)}
+    assert len(tokens) == len(pending(target.home)) == 2
+    with (
+        remote_target.only_run(longest, check=False),
+        remote_target.only_run(twin, check=False),
+    ):
         pass
 
 

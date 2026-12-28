@@ -100,7 +100,7 @@ def _file_name(prefix: str, name: str, suffix: str) -> str:
     whole = f"{prefix}{name}{suffix}"
     if len(whole) <= NAME_MAX:
         return whole
-    return f"{prefix}{hashlib.sha256(name.encode()).hexdigest()}{suffix}"
+    return f"{prefix}.{hashlib.sha256(name.encode()).hexdigest()}{suffix}"
 
 
 def _pending_path(entry: pwd.struct_passwd, name: str) -> Path:
