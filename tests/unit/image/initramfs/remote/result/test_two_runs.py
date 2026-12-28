@@ -1,3 +1,4 @@
+import hashlib
 from pathlib import Path
 
 import pytest
@@ -7,7 +8,12 @@ from lim.core.errors import LimError
 from lim.image.initramfs.update import register, remote, remote_target
 from lim.image.security import unlock
 from tests.unit.image.initramfs._boot_update_image import KEPT_ONION, make_options
-from tests.unit.image.initramfs.remote._fakes import read_record
+from tests.unit.image.initramfs.remote._fakes import (
+    pin_system,
+    read_record,
+    remote_mode,
+    saved_record,
+)
 from tests.unit.image.initramfs.remote.result._target import (
     MODE,
     ROTATE,
@@ -26,6 +32,46 @@ def test_a_second_run_for_the_same_device_is_refused_before_it_sends_anything(ta
     assert pending(target.home) == []
     remote.update_remote(make_options(**ROTATE), MODE)
     assert target.rotations()
+
+
+def test_a_name_of_the_greatest_length_runs_a_remote_update(target):
+    longest = "h" * 250
+    saved_record(target.home, longest, {"target": KEPT_ONION, "key": "/k", "luks_uuid": "disk-a"})
+    pin_system(target.home, longest)
+    mode = remote_mode(longest, KEPT_ONION, "op")
+    with (
+        remote_target.only_run(longest, check=False),
+        pytest.raises(LimError, match=f"updates {longest} right now"),
+    ):
+        remote.update_remote(make_options(**ROTATE), mode)
+    remote.update_remote(make_options(**ROTATE), mode)
+    assert target.rotations()
+    saved = unlock.read_record(unlock.records_dir(target.home) / f"{longest}.json")
+    assert saved["unlock_command"] == "cryptroot-unlock"
+    assert pending(target.home) == []
+    with remote_target.only_run("h" * 253, check=False):
+        pass
+
+
+def test_a_name_that_equals_the_hash_of_a_long_one_shares_nothing_with_it(target):
+    longest = "h" * 250
+    twin = hashlib.sha256(longest.encode()).hexdigest()
+    asked = make_options(**ROTATE)
+    tokens = {remote_target.request_token(name, asked) for name in (longest, twin)}
+    assert len(tokens) == len(pending(target.home)) == 2
+    with (
+        remote_target.only_run(longest, check=False),
+        remote_target.only_run(twin, check=False),
+    ):
+        pass
+
+
+def test_a_request_noted_by_an_older_version_is_found_again(target):
+    asked = make_options(**ROTATE)
+    token = remote_target.request_token("pi", asked)
+    noted = unlock.read_record(unlock.records_dir(target.home) / "pi.pending")
+    assert list(noted.values()) == [token]
+    assert remote_target.request_token("pi", asked) == token
 
 
 def test_records_behind_a_link_stop_no_update(target):

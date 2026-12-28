@@ -13,10 +13,18 @@ from tests.unit.image.initramfs._boot_update_image import (
     make_options,
     writes_images,
 )
+from tests.unit.image.initramfs.remote._fakes import FULL_LISTING
 from tests.unit.image.tang.conftest import FakeLuks
 
 URLS = ("http://192.168.7.9:7500", "http://10.8.0.1:7500")
 OLD_ADV = {"keys": [{"kty": "EC", "alg": "ES512", "x": "old"}]}
+
+
+@pytest.fixture
+def fake_runner(fake_runner):
+    fake_runner.defaults["lsinitramfs"] = FULL_LISTING
+    fake_runner.defaults["lsinitcpio"] = FULL_LISTING
+    return fake_runner
 
 
 @dataclass(frozen=True)

@@ -132,8 +132,11 @@ def writes_images(backend, session, run):
         images = backend.initramfs_images(root, session.boot_mount_path)
         written = {image: image.stat().st_mtime_ns for image in images}
         run(root)
+        bind = Path(session.boot_bind_target())
         for image, before in written.items():
             os.utime(image, ns=(before + 1, before + 1))
+            if not image.parent.samefile(bind):
+                (bind / image.name).write_bytes(image.read_bytes())
 
     return rebuild
 

@@ -26,6 +26,7 @@ ALIVE_SECONDS = 30
 ALIVE_MISSES = 2
 CONNECT_SECONDS = 90
 KEPT_RESULT_PATH = Path("var/lib/lim/boot-update-result.json")
+NAME_MAX = 255
 
 
 @dataclass(frozen=True)
@@ -95,8 +96,15 @@ def connect(mode: BootUpdateMode, home: Path) -> tuple[Connection, dict]:
     return connection, record
 
 
+def _file_name(prefix: str, name: str, suffix: str) -> str:
+    whole = f"{prefix}{name}{suffix}"
+    if len(whole) <= NAME_MAX:
+        return whole
+    return f"{prefix}.{hashlib.sha256(name.encode()).hexdigest()}{suffix}"
+
+
 def _pending_path(entry: pwd.struct_passwd, name: str) -> Path:
-    return unlock.records_dir(Path(entry.pw_dir)) / f"{name}.pending"
+    return unlock.records_dir(Path(entry.pw_dir)) / _file_name("", name, ".pending")
 
 
 @contextlib.contextmanager
@@ -105,7 +113,8 @@ def only_run(name: str, *, check: bool) -> Iterator[None]:
         yield
         return
     entry = pwd.getpwnam(system.real_user())
-    lock_path = unlock.records_dir(Path(entry.pw_dir)).parent / f"update-{name}.lock"
+    folder = unlock.records_dir(Path(entry.pw_dir)).parent
+    lock_path = folder / _file_name("update-", name, ".lock")
     busy = (
         f"Another lim run on this machine updates {name} right now. Wait until it has ended, "
         "then start again."

@@ -1,5 +1,18 @@
 # Changelog
 
+## [4.1.8] - 2026-12-28
+
+Fixed:
+
+- Boot update: a plugged-in disk needs every unlock part in its initramfs
+- Watched boot files: lim names a file that a killed run left among them
+- Remote update: a device name may be as long as its unlock record allows
+
+Contributors:
+
+- [poxiaopro](https://github.com/poxiaopro): boot update, remote update
+- [Kevin Veen-Birkenbach](https://veen.world): review and repairs
+
 ## [4.1.7] - 2026-12-27
 
 Fixed:
@@ -14,7 +27,7 @@ Contributors:
 
 Changed:
 
-- Remote update: a second run from the same home folder is refused meanwhile
+- Remote update: one run per device and home folder; *--check* may run beside
 
 Fixed:
 

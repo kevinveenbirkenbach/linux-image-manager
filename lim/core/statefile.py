@@ -39,7 +39,11 @@ def _opened(lock_path: Path, uid: int, gid: int) -> int:
         )
     finally:
         os.close(directory)
-    os.fchown(descriptor, uid, gid)
+    try:
+        os.fchown(descriptor, uid, gid)
+    except BaseException:
+        os.close(descriptor)
+        raise
     return descriptor
 
 
