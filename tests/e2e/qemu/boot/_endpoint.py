@@ -3,8 +3,8 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from tests.e2e import tor_harness
-from tests.e2e.qemu.config import QemuSpec
+from tests.e2e import _tor_harness
+from tests.e2e.qemu._config import QemuSpec
 
 SSH_PORT = 22
 SSH_GREETING = b"SSH-"
@@ -28,7 +28,7 @@ def forget_failed_lookups(control_socket: Path) -> None:
 
 
 def _greets(connection: socket.socket) -> bool:
-    return tor_harness.receive(connection, len(SSH_GREETING)) == SSH_GREETING
+    return _tor_harness.receive(connection, len(SSH_GREETING)) == SSH_GREETING
 
 
 def _direct_answers(port: int) -> bool:
@@ -44,7 +44,7 @@ def _onion_answers(spec: QemuSpec) -> bool:
         return False
     forget_failed_lookups(spec.tor_control)
     try:
-        with tor_harness.socks5_connect(
+        with _tor_harness.socks5_connect(
             spec.socks_port, spec.onion_address, SSH_PORT, ONION_TIMEOUT
         ) as connection:
             return _greets(connection)

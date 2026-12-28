@@ -2,7 +2,7 @@ import os
 
 import pytest
 
-from tests.e2e.dialog import Step, run_dialog
+from tests.e2e._dialog import Step, run_dialog
 from tests.e2e.image.guided.weekly._steps import named_failure
 
 UNPACKS = "[INFO]: Unpacking...\n  Running: tar\n"

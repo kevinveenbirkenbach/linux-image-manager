@@ -5,7 +5,7 @@ from lim.image.initramfs import keygen
 from lim.image.initramfs.update import files
 from lim.image.initramfs.update import run as boot_update
 from lim.image.security.tang.options import NO_TANG
-from tests.unit.image.initramfs.boot_update_image import make_options
+from tests.unit.image.initramfs._boot_update_image import make_options
 
 FSTAB = "etc/fstab"
 CONF = "etc/initramfs-tools/initramfs.conf"

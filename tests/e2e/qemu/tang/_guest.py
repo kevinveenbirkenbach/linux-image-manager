@@ -2,13 +2,13 @@ import json
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from tests.e2e.dialog import Step
+from tests.e2e._dialog import Step
 from tests.e2e.fixtures import account
-from tests.e2e.qemu import timing
-from tests.e2e.qemu.boot import delivery
-from tests.e2e.qemu.boot import unlock as boot_unlock
-from tests.e2e.qemu.boot import update as boot_update
-from tests.e2e.qemu.config import QemuSpec
+from tests.e2e.qemu import _timing
+from tests.e2e.qemu._config import QemuSpec
+from tests.e2e.qemu.boot import _delivery
+from tests.e2e.qemu.boot import _unlock as boot_unlock
+from tests.e2e.qemu.boot import _update as boot_update
 
 QEMU_DIR = Path(__file__).resolve().parents[1]
 IMAGE_SCRIPT = QEMU_DIR / "scripts" / "tang" / "image.sh"
@@ -53,8 +53,9 @@ def prepare(spec: QemuSpec) -> None:
     )
 
 
-def tamper(spec: QemuSpec, boot_file: str) -> None:
+def tamper(spec: QemuSpec, boot_file: str) -> str:
     account.sudo(["bash", str(IMAGE_SCRIPT), "tamper", str(spec.image_path), boot_file], None)
+    return boot_file
 
 
 def bind(spec: QemuSpec, binding: Binding) -> QemuSpec:
@@ -63,16 +64,16 @@ def bind(spec: QemuSpec, binding: Binding) -> QemuSpec:
 
 
 def _fresh_boot(spec: QemuSpec) -> None:
-    delivery.ssh_log_path(spec).unlink(missing_ok=True)
+    _delivery.ssh_log_path(spec).unlink(missing_ok=True)
 
 
 def delivered(spec: QemuSpec) -> bool:
-    return delivery.ssh_log_path(spec).is_file()
+    return _delivery.ssh_log_path(spec).is_file()
 
 
 def boot_by_tang(spec: QemuSpec, transport: str) -> None:
     _fresh_boot(spec)
-    budget = timing.boot_budget(spec.accel, transport)
+    budget = _timing.boot_budget(spec.accel, transport)
     boot_unlock.boot_and_unlock(
         spec,
         replace(budget, initial_delivery_delay=budget.unlock_timeout, probe_interval=None),
@@ -81,7 +82,7 @@ def boot_by_tang(spec: QemuSpec, transport: str) -> None:
 
 def boot_by_passphrase_after(spec: QemuSpec, hold: int) -> None:
     _fresh_boot(spec)
-    budget = timing.boot_budget(spec.accel, "direct")
+    budget = _timing.boot_budget(spec.accel, "direct")
     boot_unlock.boot_and_unlock(
         spec,
         replace(

@@ -4,13 +4,13 @@ from pathlib import Path
 
 import pytest
 
-from tests.e2e import ssh_harness
+from tests.e2e import _ssh_harness
 from tests.e2e.fixtures import remote_operator
-from tests.e2e.qemu import config as qemu_config
-from tests.e2e.qemu import harness
-from tests.e2e.qemu.boot import remote as boot_remote
-from tests.e2e.qemu.boot import update as boot_update
-from tests.e2e.qemu.harness import HarnessConfig
+from tests.e2e.qemu import _config as qemu_config
+from tests.e2e.qemu import _harness
+from tests.e2e.qemu._harness import HarnessConfig
+from tests.e2e.qemu.boot import _remote as boot_remote
+from tests.e2e.qemu.boot import _update as boot_update
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 LOGIN = "lim-op"
@@ -37,10 +37,10 @@ def test_remote_boot_update_over_tor_then_unlock_after_reboot(tmp_path, monkeypa
         system_ssh_user=LOGIN,
     )
     new_key = tmp_path / "new_unlock_key"
-    ssh_harness.keygen(new_key, "ed25519")
+    _ssh_harness.keygen(new_key, "ed25519")
     flags = ["--authorized-key", f"{new_key}.pub", "--replace-authorized-keys"]
-    with harness.prepared(cfg) as (ssh_key, net):
-        built = harness.build(cfg, ssh_key, net)
+    with _harness.prepared(cfg) as (ssh_key, net):
+        built = _harness.build(cfg, ssh_key, net)
         operator = remote_operator.operator(tmp_path / "home", monkeypatch)
         target = boot_remote.operator_target(cfg, built, operator)
         options = boot_remote.route_over_tor(monkeypatch, built)
@@ -52,5 +52,5 @@ def test_remote_boot_update_over_tor_then_unlock_after_reboot(tmp_path, monkeypa
             boot_remote.await_reboot(qemu)
         updated = boot_update.export_boot(built)
         assert updated.onion_address == built.onion_address
-        harness.boot(cfg, dataclasses.replace(updated, ssh_key_path=new_key))
+        _harness.boot(cfg, dataclasses.replace(updated, ssh_key_path=new_key))
         assert qemu_config.BOOT_OK_MARKER in updated.serial_log.read_text(errors="replace")

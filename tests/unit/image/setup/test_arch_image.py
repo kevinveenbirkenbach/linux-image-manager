@@ -31,6 +31,7 @@ UNLOCK_HOOKS = [
 ]
 END_AGENT = ["gpgconf", "--homedir", "/etc/pacman.d/gnupg", "--kill", "all"]
 HANG_SECONDS = 20
+CHROOT_STAND_INS = Path(__file__).parents[3] / "fixtures/chroot"
 
 
 @pytest.fixture
@@ -77,12 +78,9 @@ def test_clean_up_waits_for_the_end_of_the_agent_before_it_unmounts(
 @pytest.fixture
 def chroot_runs(monkeypatch, tmp_path):
     def _chroot_runs(chroot):
-        nothing = [(name, "exit 0") for name in ("umount", "rmdir")]
-        for name, script in (("sudo", 'exec "$@"'), ("chroot", chroot), *nothing):
-            tool = tmp_path / name
-            tool.write_text(f"#!/bin/sh\n{script}\n")
-            tool.chmod(0o755)
-        monkeypatch.setenv("PATH", f"{tmp_path}:{os.environ['PATH']}")
+        (tmp_path / "chroot").symlink_to(CHROOT_STAND_INS / chroot)
+        path = f"{tmp_path}:{CHROOT_STAND_INS / 'bin'}:{os.environ['PATH']}"
+        monkeypatch.setenv("PATH", path)
 
     return _chroot_runs
 
@@ -91,7 +89,9 @@ def test_an_interrupt_stops_neither_lim_nor_the_end_of_the_agent(
     session, chroot_runs, monkeypatch, tmp_path
 ):
     ended = tmp_path / "ended"
-    chroot_runs(f"kill -INT {os.getpid()} $$\necho agent > {ended}")
+    monkeypatch.setenv("LIM_TEST_PID", str(os.getpid()))
+    monkeypatch.setenv("AGENT_ENDED", str(ended))
+    chroot_runs("interrupting.sh")
     monkeypatch.setattr(
         image_session.time, "sleep", lambda _seconds: os.kill(os.getpid(), signal.SIGINT)
     )
@@ -106,7 +106,8 @@ def test_an_interrupt_stops_neither_lim_nor_the_end_of_the_agent(
 
 
 def test_clean_up_ends_a_program_of_the_image_that_hangs(session, chroot_runs, monkeypatch):
-    chroot_runs(f"exec sleep {HANG_SECONDS}")
+    monkeypatch.setenv("HANG_SECONDS", str(HANG_SECONDS))
+    chroot_runs("hanging.sh")
     monkeypatch.setattr(image_session, "AGENT_EXIT_SECONDS", 0.2)
     _running(monkeypatch, [7], [])
     started = time.monotonic()

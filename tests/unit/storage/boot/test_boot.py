@@ -164,7 +164,7 @@ def test_a_stop_while_a_table_is_written_leaves_no_copy_of_it(answers, monkeypat
     answers("sdb")
     with pytest.raises(KeyboardInterrupt):
         single_drive.mount_on_boot()
-    assert [path.name for path in luks.CRYPTTAB_PATH.parent.iterdir()] == ["luks-keys"]
+    assert list(luks.CRYPTTAB_PATH.parent.iterdir()) == [luks.LUKS_KEY_DIRECTORY]
 
 
 @pytest.mark.usefixtures("two_disks")

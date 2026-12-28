@@ -52,15 +52,15 @@ with `--no-e2e-skips`, so a skip fails there). The cells CI runs:
 | Build encrypted image (Arch) | `scripts/arch.sh` | **root** (loop, cryptsetup, chroot) |
 | Arch build in a container | `scripts/arch-container.sh` | privileged Docker container |
 | Build encrypted image (Debian) | `scripts/debian.sh` | **root** (debootstrap, loop, cryptsetup, chroot) |
-| Tor network | `tor_net.py` | rootless |
-| Boot + unlock | `boot/unlock.py` | rootless (QEMU user-mode net) |
-| Orchestration | `harness.py` | mixed (uses `sudo` for the build only) |
-| Pure command builders | `config.py`, `builder.py`, `timing.py` | none (unit-tested offline) |
+| Tor network | `_tor_net.py` | rootless |
+| Boot + unlock | `boot/_unlock.py` | rootless (QEMU user-mode net) |
+| Orchestration | `_harness.py` | mixed (uses `sudo` for the build only) |
+| Pure command builders | `_config.py`, `_builder.py`, `_timing.py` | none (unit-tested offline) |
 | Shared build steps | `scripts/steps.sh` | sourced by both build scripts |
 
 ## Builders
 
-- **host**: `harness.py` runs the OS build script via
+- **host**: `_harness.py` runs the OS build script via
   `sudo -n --preserve-env=<build vars>` (sudo-rs ignores `-E`) and then
   `chown`s the artifacts back so rootless QEMU can read them. Build variables
   outside that list (`DEBIAN_SUITE`, `DEBIAN_MIRROR`) only take effect when the
@@ -85,12 +85,12 @@ is missing. Do not split this into `--foreign` and `--second-stage`: the second
 stage then scans the whole package index emulated, once per pre-dependency. The
 static emulator is removed again before the rootfs is copied into the LUKS
 volume. QEMU boots the `virt` machine with a
-`cortex-a72` under TCG, so `timing.py` grants emulated boots a larger budget
+`cortex-a72` under TCG, so `_timing.py` grants emulated boots a larger budget
 (boot, SSH attempt and first-delivery delay) than KVM boots.
 
 ## When the passphrase is delivered
 
-`boot/endpoint.py` probes the unlock endpoint while the guest boots, and the
+`boot/_endpoint.py` probes the unlock endpoint while the guest boots, and the
 first delivery starts as soon as an SSH server greets. Without an answer it
 starts after `initial_delivery_delay`, or when a probe that is still waiting on
 Tor returns. On the live Tor network every probe and every delivery first asks
@@ -170,7 +170,7 @@ generation is unaffected; it never touches the network either way.
 
 ## What runs without any of this
 
-The pure logic (`config.py`, `builder.py`, `timing.py`, the env parser, the
+The pure logic (`_config.py`, `_builder.py`, `_timing.py`, the env parser, the
 chutney torrc parsing, the Tor bootstrap retry) is covered by
 [`test_qemu_harness_unit.py`](../vm/test_qemu_harness_unit.py) and
 [`test_qemu_matrix_unit.py`](../vm/test_qemu_matrix_unit.py), which run in the

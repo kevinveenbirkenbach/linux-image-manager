@@ -1,8 +1,8 @@
 import pytest
 
 from lim.image.initramfs.update import running
-from tests.unit.image.initramfs.boot_update_image import make_options
-from tests.unit.image.initramfs.remote.fakes import running_root
+from tests.unit.image.initramfs._boot_update_image import make_options
+from tests.unit.image.initramfs.remote._fakes import running_root
 
 
 @pytest.mark.parametrize("doubled", [True, False])

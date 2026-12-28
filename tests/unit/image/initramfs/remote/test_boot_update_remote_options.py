@@ -7,8 +7,8 @@ from lim.core.errors import LimError
 from lim.image.initramfs.update import entry, running
 from lim.image.initramfs.update.options import BootUpdateMode
 from lim.image.security.tang.options import NO_TANG
-from tests.unit.image.initramfs.boot_update_image import make_options
-from tests.unit.image.initramfs.remote.fakes import (
+from tests.unit.image.initramfs._boot_update_image import make_options
+from tests.unit.image.initramfs.remote._fakes import (
     TEMP_DIR,
     pinned_record,
     saved_record,

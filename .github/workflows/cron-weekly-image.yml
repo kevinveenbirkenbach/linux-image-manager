@@ -12,7 +12,7 @@ on:
       - .github/workflows/cron-weekly-image.yml
       - Makefile
       - tests/conftest.py
-      - tests/e2e/dialog.py
+      - tests/e2e/_dialog.py
       - tests/e2e/fixtures/account.py
       - tests/e2e/image/**
 

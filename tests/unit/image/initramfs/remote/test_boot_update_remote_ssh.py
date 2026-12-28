@@ -12,8 +12,8 @@ from lim.core.errors import LimError
 from lim.image.initramfs.update import register, remote, remote_target
 from lim.image.initramfs.update.remote_target import Connection
 from lim.image.security import hostkeys
-from tests.unit.image.initramfs.boot_update_image import KEPT_ONION, make_options
-from tests.unit.image.initramfs.remote.fakes import (
+from tests.unit.image.initramfs._boot_update_image import KEPT_ONION, make_options
+from tests.unit.image.initramfs.remote._fakes import (
     pinned_record,
     remote_command,
     remote_mode,

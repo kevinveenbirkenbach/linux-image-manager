@@ -18,7 +18,7 @@ trap 'trap "" HUP INT TERM; exit 1' HUP INT TERM
 tor -f "$work/torrc" --DisableNetwork 1 \
     --DataDirectory "$work/data" \
     --HiddenServiceDir "$onion_dir" \
-    --HiddenServicePort "22 127.0.0.1:22" \
+    --HiddenServicePort 22 \
     --SocksPort 0 --RunAsDaemon 0 --Log "notice stderr" &
 for _ in $(seq 1 30); do
     [ -s "$onion_dir/hostname" ] && break

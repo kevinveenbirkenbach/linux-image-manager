@@ -16,47 +16,41 @@ install:
 	ln -sf $(CURDIR)/main.py $(PREFIX)/bin/lim
 	@echo "Installed lim to $(PREFIX)/bin/lim"
 
+check: quality test
+
+install-hooks:
+	git config core.hooksPath .githooks
+	@echo "Git hooks: pre-commit runs make quality test-unit, pre-push runs make test"
+
 install-skills:
 	install -d "$(HOME)/.agents/skills" "$(HOME)/.claude/skills"
 	ln -sfn -t "$(HOME)/.agents/skills" "$(CURDIR)"/skills/*
 	ln -sfn -t "$(HOME)/.claude/skills" "$(CURDIR)"/skills/*
 	@echo "Linked lim skills into $(HOME)/.agents/skills and $(HOME)/.claude/skills"
 
-install-hooks:
-	git config core.hooksPath .githooks
-	@echo "Git hooks: pre-commit runs make quality test-unit, pre-push runs make test"
-
-check: quality test
-
 quality:
 	$(QUALITY) check --all
-
-test-unit:
-	$(PYTEST) -m "not e2e and not ($(HEAVY))"
 
 test:
 	$(PYTEST)
 
+test-all:
+	LIM_E2E_LIMIT_MINUTES=$(LIMIT_MINUTES) $(PYTEST) -m "" -v -s
+
+test-docker:
+	$(PYTEST) -m e2e_docker --ignore=$(REMOTE_INTEGRATION) -v
+
 test-e2e-root:
 	sudo env "PATH=$$PATH" $(PYTEST) -m "e2e_root and not e2e_net" -v
-
-test-guided-arch test-guided-raspios: test-guided-%:
-	sudo env "PATH=$$PATH" LIM_E2E_LIMIT_MINUTES=$(LIMIT_MINUTES) $(PYTEST) -m "e2e_root and e2e_net" $(GUIDED_TEST) -k $* -v -s
-
-test-tor:
-	$(PYTEST) -m "e2e_net and not e2e_vm and not e2e_root" -v
 
 test-fuse:
 	$(PYTEST) -m e2e_fuse -v
 
+test-guided-arch test-guided-raspios: test-guided-%:
+	sudo env "PATH=$$PATH" LIM_E2E_LIMIT_MINUTES=$(LIMIT_MINUTES) $(PYTEST) -m "e2e_root and e2e_net" $(GUIDED_TEST) -k $* -v -s
+
 test-qemu:
 	$(PYTEST) -m e2e_vm $(QEMU_TEST) -v -s
-
-test-qemu-debian:
-	LIM_E2E_OS=debian $(PYTEST) -m e2e_vm $(QEMU_TEST) -v -s
-
-test-qemu-tor:
-	LIM_E2E_OS=debian LIM_E2E_TRANSPORT=tor $(PYTEST) -m e2e_vm $(QEMU_TEST) -v -s
 
 test-qemu-aarch64:
 	LIM_E2E_OS=debian LIM_E2E_ARCH=aarch64 $(PYTEST) -m e2e_vm $(QEMU_TEST) -v -s
@@ -67,14 +61,20 @@ test-qemu-boot-update:
 test-qemu-boot-update-remote:
 	$(PYTEST) -m e2e_vm tests/e2e/vm/test_qemu_boot_update_remote_e2e.py -v -s
 
+test-qemu-debian:
+	LIM_E2E_OS=debian $(PYTEST) -m e2e_vm $(QEMU_TEST) -v -s
+
 test-qemu-tang:
 	$(PYTEST) -m e2e_vm tests/e2e/vm/test_qemu_tang_e2e.py -v -s
 
-test-docker:
-	$(PYTEST) -m e2e_docker --ignore=$(REMOTE_INTEGRATION) -v
+test-qemu-tor:
+	LIM_E2E_OS=debian LIM_E2E_TRANSPORT=tor $(PYTEST) -m e2e_vm $(QEMU_TEST) -v -s
 
 test-remote-integration:
 	$(PYTEST) -m e2e_docker $(REMOTE_INTEGRATION) -v
 
-test-all:
-	LIM_E2E_LIMIT_MINUTES=$(LIMIT_MINUTES) $(PYTEST) -m "" -v -s
+test-tor:
+	$(PYTEST) -m "e2e_net and not e2e_vm and not e2e_root" -v
+
+test-unit:
+	$(PYTEST) -m "not e2e and not ($(HEAVY))"

@@ -17,7 +17,7 @@ from lim.image.initramfs.update import backup, files
 from lim.image.plan import ImagePlan
 from lim.image.security import boot_rights, encryption
 from lim.storage import tables
-from tests.unit.image.initramfs.boot_update_image import build_image, make_options
+from tests.unit.image.initramfs._boot_update_image import build_image, make_options
 
 ROOM = 4096
 UNMAPPED_GROUP = Path("/proc/sys/kernel/overflowgid")

@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.e2e.dialog import Step, run_lim
+from tests.e2e._dialog import Step, run_lim
 
 pytestmark = pytest.mark.e2e
 

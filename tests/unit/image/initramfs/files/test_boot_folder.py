@@ -2,7 +2,7 @@ import pytest
 
 from lim.image.initramfs.update import run as boot_update
 from lim.image.security.tang.options import NO_TANG
-from tests.unit.image.initramfs.boot_update_image import make_options
+from tests.unit.image.initramfs._boot_update_image import make_options
 from tests.unit.image.initramfs.files._open_image import mode
 
 pytestmark = pytest.mark.usefixtures("home", "planned", "quiet_signals")

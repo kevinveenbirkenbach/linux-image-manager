@@ -389,7 +389,7 @@ without network as part of `make test`. The physical flashing half (`dd`,
 ### Full virtualized unlock (QEMU)
 
 For the *whole* process (build an encrypted image, boot it, run the real
-initramfs Tor+dropbear chain, and unlock it), `tests/e2e/qemu/` drives a QEMU
+initramfs Tor+dropbear chain, and unlock it), [`tests/e2e/qemu/`](tests/e2e/qemu/README.md) drives a QEMU
 virtual machine end to end and asserts the real system booted only after the
 passphrase was delivered. It carries the `e2e_vm` marker (`make test-qemu` and
 its variants) and needs QEMU, `cryptsetup`, `ssh` and, for the Arch build,

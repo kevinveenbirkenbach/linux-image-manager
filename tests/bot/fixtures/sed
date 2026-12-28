@@ -1,0 +1,2 @@
+#!/bin/sh
+exec /usr/bin/sed "$1" "$2" "$MIRRORS"

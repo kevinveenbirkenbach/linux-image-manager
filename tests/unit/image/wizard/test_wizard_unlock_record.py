@@ -11,7 +11,7 @@ from lim.core.device import Device
 from lim.image import wizard
 from lim.image.security import unlock
 from lim.image.session import ImageSession
-from tests.unit.image.wizard.wizard_stubs import stub_image_steps
+from tests.unit.image.wizard._wizard_stubs import stub_image_steps
 
 
 class _StubBackend:

@@ -6,9 +6,9 @@ from pathlib import Path
 
 from lim import config
 from lim.image.security import hostkeys, unlock
-from tests.e2e.image import answers
-from tests.e2e.image.guided.disk import Disk
-from tests.e2e.image.guided.initramfs import is_private_part_of
+from tests.e2e.image import _answers
+from tests.e2e.image.guided._initramfs import is_private_part_of
+from tests.e2e.image.guided._opened_disk import Disk
 from tests.e2e.image.guided.raspios import _tree as tree
 from tests.e2e.image.source import _raspios as raspios
 
@@ -33,7 +33,7 @@ class Trust:
 
 
 def trust_of(home: Path) -> Trust:
-    record = json.loads((unlock.records_dir(home) / f"{answers.HOSTNAME}.json").read_text())
+    record = json.loads((unlock.records_dir(home) / f"{_answers.HOSTNAME}.json").read_text())
     pins: dict[str, set[str]] = {}
     for line in hostkeys.known_hosts_path(home).read_text().splitlines():
         alias, key = line.split(" ", 1)
@@ -64,7 +64,7 @@ def assert_found_by_new_uuids(finished: Disk) -> None:
     assert [word for word in arguments if word.startswith("root=")] == [
         f"root=/dev/mapper/{mapper_name}"
     ]
-    assert f"ip=::::{answers.HOSTNAME}:eth0:dhcp" in arguments
+    assert f"ip=::::{_answers.HOSTNAME}:eth0:dhcp" in arguments
     assert "net.ifnames=0" in arguments
     assert any(word.startswith("tor_ntp=") for word in arguments)
 
@@ -132,7 +132,7 @@ def assert_reached_at(initramfs: Path, address: str) -> None:
 def assert_answers_as(initramfs: Path, trust: Trust) -> None:
     assert_reached_at(initramfs, trust.record["target"])
     keys = [(initramfs / "etc/dropbear" / name).read_bytes() for name in DROPBEAR_KEYS]
-    pinned = trust.pins[hostkeys.host_key_alias(answers.HOSTNAME)]
+    pinned = trust.pins[hostkeys.host_key_alias(_answers.HOSTNAME)]
     public_keys = [base64.b64decode(pin.split()[1]) for pin in pinned]
     assert all(any(is_private_part_of(public, key) for key in keys) for public in public_keys)
     assert len(pinned) == len(DROPBEAR_KEYS)

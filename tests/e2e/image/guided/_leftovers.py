@@ -5,15 +5,15 @@ import tempfile
 from collections.abc import Iterator
 from pathlib import Path
 
-from tests.e2e.image import blockdev
+from tests.e2e.image import _blockdev
 
 
 def mounts(device: str) -> list[str]:
-    return blockdev.value(["lsblk", "-nro", "MOUNTPOINT", device]).split()
+    return _blockdev.value(["lsblk", "-nro", "MOUNTPOINT", device]).split()
 
 
 def mappings(device: str) -> list[str]:
-    listing = blockdev.value(["lsblk", "-nro", "NAME,TYPE", device]).splitlines()
+    listing = _blockdev.value(["lsblk", "-nro", "NAME,TYPE", device]).splitlines()
     return [line for line in listing if line.endswith(" crypt")]
 
 

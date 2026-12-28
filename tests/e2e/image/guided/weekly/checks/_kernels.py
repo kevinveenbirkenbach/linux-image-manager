@@ -1,5 +1,5 @@
-from tests.e2e.image.guided.disk import Disk
-from tests.e2e.image.guided.initramfs import Initramfs
+from tests.e2e.image.guided._initramfs import Initramfs
+from tests.e2e.image.guided._opened_disk import Disk
 
 
 def _belonging_to(disk: Disk, started: tuple[str, ...], release: str) -> list[Initramfs]:

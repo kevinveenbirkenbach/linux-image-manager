@@ -13,7 +13,7 @@ from lim.image.initramfs.update import register, running
 from lim.image.initramfs.update.options import BootUpdateMode
 from lim.image.security import hostkeys, unlock
 from lim.image.security.tang import hashes
-from tests.unit.image.initramfs.boot_update_image import (
+from tests.unit.image.initramfs._boot_update_image import (
     KEPT_ONION,
     build_image,
     make_options,

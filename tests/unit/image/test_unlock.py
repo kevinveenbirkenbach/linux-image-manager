@@ -1,3 +1,4 @@
+import errno
 import os
 import pwd
 import re
@@ -24,6 +25,18 @@ class TestRecords:
         (tmp_path / unlock.RECORDS_SUBPATH / "number.json").write_text('{"target": 5}')
         (tmp_path / unlock.RECORDS_SUBPATH / "empty.json").write_text("{}")
         assert unlock.load_records() == [("myhost", record)]
+
+    def test_a_folder_whose_owner_cannot_be_set_is_named(self, tmp_path, monkeypatch, capsys):
+        folder = tmp_path / unlock.RECORDS_SUBPATH
+
+        def refuses(path, _uid, _gid):
+            if path == folder:
+                raise PermissionError(errno.EPERM, "refused", str(path))
+
+        monkeypatch.setattr(os, "chown", refuses)
+        unlock.save_record(tmp_path, os.getuid(), os.getgid(), "myhost", {"target": "x.onion"})
+        assert unlock.read_record(folder / "myhost.json") == {"target": "x.onion"}
+        assert repr(str(folder)) in capsys.readouterr().out
 
     def test_a_record_name_near_the_file_name_limit_is_saved(self, tmp_path):
         name = "h" * 245

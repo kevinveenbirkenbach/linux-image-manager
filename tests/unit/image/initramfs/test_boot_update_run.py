@@ -11,7 +11,7 @@ from lim.image.initramfs.update import backup, files
 from lim.image.initramfs.update import run as boot_update
 from lim.image.security import hostkeys, unlock
 from lim.image.security.tang.options import NO_TANG
-from tests.unit.image.initramfs.boot_update_image import (
+from tests.unit.image.initramfs._boot_update_image import (
     DISK_UUID,
     HOST_KEY,
     build_image,

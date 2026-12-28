@@ -3,10 +3,10 @@ from pathlib import Path
 import pytest
 
 from lim.core import luks
-from tests.e2e.storage import blockdev
-from tests.e2e.storage.blockdev import OPEN, passphrase_after, select
+from tests.e2e.storage import _blockdev
+from tests.e2e.storage._blockdev import OPEN, passphrase_after, select
 
-pytestmark = blockdev.BOOT_STORAGE
+pytestmark = _blockdev.BOOT_STORAGE
 
 MAPPER = "lim-e2e-ro"
 BY_ID = Path("/dev/disk/by-id") / MAPPER
@@ -27,14 +27,14 @@ FSTAB_SOURCES = [
 
 @pytest.fixture
 def known(drives, tmp_path):
-    drive = drives(blockdev.sparse(tmp_path / "drive.img", 320), partscan=True)
-    blockdev.partition(drive)
+    drive = drives(_blockdev.sparse(tmp_path / "drive.img", 320), partscan=True)
+    _blockdev.partition(drive)
     partition = drive.partition_path
-    blockdev.luks_format(partition)
+    _blockdev.luks_format(partition)
     names = {
-        "fs": blockdev.fill([partition], "kept\n", profile="single"),
-        "luks": blockdev.blkid(partition, "UUID"),
-        "part": blockdev.blkid(partition, "PARTUUID"),
+        "fs": _blockdev.fill([partition], "kept\n", profile="single"),
+        "luks": _blockdev.blkid(partition, "UUID"),
+        "part": _blockdev.blkid(partition, "PARTUUID"),
     }
     BY_ID.parent.mkdir(exist_ok=True)
     BY_ID.unlink(missing_ok=True)
@@ -52,6 +52,6 @@ def test_mount_of_a_disk_whose_line_says_ro_mounts_it_read_only(known, lim, tmp_
     for source in FSTAB_SOURCES:
         luks.FSTAB_PATH.write_text(f"{source.format(**names)} {folder} btrfs ro 0 2\n")
         lim("mount", [select(drive), passphrase_after(OPEN)])
-        options = blockdev.run(["findmnt", "-rno", "OPTIONS", str(folder)], stdin_text=None).stdout
+        options = _blockdev.run(["findmnt", "-rno", "OPTIONS", str(folder)], stdin_text=None).stdout
         assert options.split(",")[0] == "ro", source
         lim("umount", [select(drive)])

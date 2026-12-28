@@ -5,11 +5,11 @@ from collections.abc import Iterator
 from dataclasses import replace
 from pathlib import Path
 
-from tests.e2e.qemu import config
-from tests.e2e.qemu.boot import endpoint
-from tests.e2e.qemu.boot.delivery import Delivery, ssh_log_path
-from tests.e2e.qemu.config import QemuSpec
-from tests.e2e.qemu.timing import BootBudget
+from tests.e2e.qemu import _config
+from tests.e2e.qemu._config import QemuSpec
+from tests.e2e.qemu._timing import BootBudget
+from tests.e2e.qemu.boot import _endpoint
+from tests.e2e.qemu.boot._delivery import Delivery, ssh_log_path
 
 DELIVERY_INTERVAL = 8
 RETIRED_WATCH = 60
@@ -108,7 +108,7 @@ def _schedule_delivery(
     if not idle or time.monotonic() < next_delivery:
         return delivery, next_delivery
     if spec.tor_control is not None:
-        endpoint.forget_failed_lookups(spec.tor_control)
+        _endpoint.forget_failed_lookups(spec.tor_control)
     print("\n[harness] delivering passphrase (holding session open) ...", flush=True)
     delivery = Delivery(spec, budget.ssh_attempt_timeout)
     return delivery, time.monotonic() + DELIVERY_INTERVAL
@@ -124,12 +124,12 @@ def _await_boot_ok(spec: QemuSpec, qemu: subprocess.Popen, budget: BootBudget) -
         "before delivering...",
         flush=True,
     )
-    probe = endpoint.Probe(spec, budget.probe_interval, started)
+    probe = _endpoint.Probe(spec, budget.probe_interval, started)
     delivery: Delivery | None = None
     try:
         while time.monotonic() < deadline:
             offset = _stream_new_serial(spec, offset)
-            if _serial_contains(spec, config.BOOT_OK_MARKER):
+            if _serial_contains(spec, _config.BOOT_OK_MARKER):
                 print("\n[harness] boot-ok marker seen: LUKS root unlocked and booted.")
                 return
             _require_qemu_running(spec, qemu)
@@ -153,7 +153,7 @@ def _await_boot_ok(spec: QemuSpec, qemu: subprocess.Popen, budget: BootBudget) -
 
 def _answers_within(spec: QemuSpec, qemu: subprocess.Popen, interval: int, seconds: int) -> bool:
     started = time.monotonic()
-    probe = endpoint.Probe(spec, interval, started)
+    probe = _endpoint.Probe(spec, interval, started)
     while time.monotonic() < started + seconds:
         _require_qemu_running(spec, qemu)
         if probe.answered():
@@ -170,7 +170,7 @@ def _started(spec: QemuSpec, budget: BootBudget) -> Iterator[subprocess.Popen]:
     print("---- guest serial console ----", flush=True)
     with _qemu_stderr_path(spec).open("wb") as qemu_stderr:
         qemu = subprocess.Popen(
-            config.qemu_argv(spec),
+            _config.qemu_argv(spec),
             stdout=subprocess.DEVNULL,
             stderr=qemu_stderr,
         )

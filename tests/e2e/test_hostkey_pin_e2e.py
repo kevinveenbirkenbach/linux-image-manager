@@ -16,13 +16,13 @@ from lim.image.initramfs.update.remote_target import Connection
 from lim.image.plan import ImagePlan
 from lim.image.security import hostkeys, remote_unlock
 from lim.image.session import ImageSession
-from tests.e2e import ssh_harness
-from tests.e2e.ssh_harness import UNLOCK_PHRASE, FakeInitramfs
+from tests.e2e import _ssh_harness
+from tests.e2e._ssh_harness import UNLOCK_PHRASE, FakeInitramfs
 
 pytestmark = [
     pytest.mark.e2e,
     pytest.mark.skipif(
-        None in (ssh_harness.SSH, ssh_harness.SSHD, ssh_harness.SSH_KEYGEN),
+        None in (_ssh_harness.SSH, _ssh_harness.SSHD, _ssh_harness.SSH_KEYGEN),
         reason="needs ssh, sshd and ssh-keygen",
     ),
 ]
@@ -37,7 +37,7 @@ def operator(tmp_path, monkeypatch):
     home.mkdir()
     monkeypatch.setenv("HOME", str(home))
     key = tmp_path / "client_key"
-    public_key = ssh_harness.keygen(key, "ed25519")
+    public_key = _ssh_harness.keygen(key, "ed25519")
     owner = pwd.struct_passwd(("op", "x", os.getuid(), os.getgid(), "", str(home), "/bin/sh"))
     monkeypatch.setattr(wizard.pwd, "getpwnam", lambda _name: owner)
     env = {"HOME": str(home), "PATH": os.environ["PATH"]}
@@ -65,8 +65,8 @@ def unlocking(monkeypatch, operator, answers):
         results = []
 
         def stream(argv, *, with_errors):
-            argv = ssh_harness.hermetic(argv, port, operator["key"], "/dev/null")
-            results.append(ssh_harness.deliver(argv, operator["env"], typed))
+            argv = _ssh_harness.hermetic(argv, port, operator["key"], "/dev/null")
+            results.append(_ssh_harness.deliver(argv, operator["env"], typed))
             errors = results[-1].stderr if with_errors else ""
             return results[-1].returncode, errors + results[-1].stdout
 
@@ -147,7 +147,7 @@ def test_the_saved_key_logs_in_whatever_its_folder_is_called(tmp_path, monkeypat
     monkeypatch.setenv("HOME", str(home))
     key = tmp_path / folder / "id"
     key.parent.mkdir()
-    public_key = ssh_harness.keygen(key, "ed25519")
+    public_key = _ssh_harness.keygen(key, "ed25519")
     with FakeInitramfs(tmp_path / "real", public_key, "arch") as server:
         known_hosts = hostkeys.known_hosts_path(home)
         known_hosts.parent.mkdir(parents=True)
@@ -156,7 +156,7 @@ def test_the_saved_key_logs_in_whatever_its_folder_is_called(tmp_path, monkeypat
         options = ["-F", "/dev/null", "-p", str(server.port), "-l", getpass.getuser()]
         options += ["-o", "IdentitiesOnly=yes", "-o", "BatchMode=yes"]
         env = {"HOME": str(home), "PATH": os.environ["PATH"]}
-        result = ssh_harness.deliver([ssh, *options, *rest], env, f"{UNLOCK_PHRASE}\n")
+        result = _ssh_harness.deliver([ssh, *options, *rest], env, f"{UNLOCK_PHRASE}\n")
         assert server.passphrase_received() == UNLOCK_PHRASE, result.stderr
 
 
@@ -165,19 +165,19 @@ def test_generated_ssh_config_block_pins_the_key(tmp_path, operator):
     typed = f"{UNLOCK_PHRASE}\n"
     with FakeInitramfs(tmp_path / "real", operator["pub"], "arch") as server:
         _create_image_record(operator, server.host_public_key, "arch")
-        argv = ssh_harness.hermetic(["ssh", "boot.pi"], server.port, operator["key"], config)
-        ssh_harness.deliver(argv, operator["env"], typed)
+        argv = _ssh_harness.hermetic(["ssh", "boot.pi"], server.port, operator["key"], config)
+        _ssh_harness.deliver(argv, operator["env"], typed)
         assert server.passphrase_received() == UNLOCK_PHRASE
     with FakeInitramfs(tmp_path / "impostor", operator["pub"], "arch") as impostor:
-        argv = ssh_harness.hermetic(["ssh", "boot.pi"], impostor.port, operator["key"], config)
-        result = ssh_harness.deliver(argv, operator["env"], typed)
+        argv = _ssh_harness.hermetic(["ssh", "boot.pi"], impostor.port, operator["key"], config)
+        result = _ssh_harness.deliver(argv, operator["env"], typed)
         assert result.returncode != 0
         assert impostor.passphrase_received() is None
 
 
 def _effective_config(*arguments):
     printed = subprocess.run(
-        [ssh_harness.SSH, "-G", *arguments], capture_output=True, text=True, check=True
+        [_ssh_harness.SSH, "-G", *arguments], capture_output=True, text=True, check=True
     ).stdout
     return dict(line.split(" ", 1) for line in printed.splitlines())
 
@@ -198,7 +198,7 @@ def test_unlock_checks_the_host_key_against_the_pinned_alias_only(tmp_path, monk
 
 def _identity_files(*options):
     printed = subprocess.run(
-        [ssh_harness.SSH, "-G", "-F", "/dev/null", *options, "a.onion"],
+        [_ssh_harness.SSH, "-G", "-F", "/dev/null", *options, "a.onion"],
         capture_output=True,
         text=True,
         check=True,

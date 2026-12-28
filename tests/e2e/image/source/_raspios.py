@@ -6,9 +6,9 @@ import struct
 import subprocess
 from pathlib import Path
 
-from tests.e2e.image.source import artifacts
+from tests.e2e.image.source import _artifacts
 
-RASPIOS = artifacts.FIXTURES / "raspios"
+RASPIOS = _artifacts.FIXTURES / "raspios"
 KERNELS = {
     "6.18.65+rpt-rpi-v8": ("kernel8.img", "initramfs8"),
     "6.18.65+rpt-rpi-2712": ("kernel_2712.img", "initramfs_2712"),
@@ -47,7 +47,7 @@ APPLETS = (
     *("rm", "rmdir", "run-parts", "sed", "seq", "sh", "sha256sum", "sleep", "sort", "stat"),
     *("tail", "touch", "tr"),
 )
-PARTITIONS = {"BOOTDEV": f"{artifacts.DISK_ID}-01", "ROOTDEV": f"{artifacts.DISK_ID}-02"}
+PARTITIONS = {"BOOTDEV": f"{_artifacts.DISK_ID}-01", "ROOTDEV": f"{_artifacts.DISK_ID}-02"}
 CAPABILITY, PING = "security.capability", "usr/bin/ping"
 CAP_NET_RAW = 13
 PING_CAPABILITY = struct.pack("<5I", 0x02000001, 1 << CAP_NET_RAW, 0, 0, 0)
@@ -157,7 +157,7 @@ def root_tree(tree: Path, initramfs: bytes) -> Path:
     for name in USR_MERGED:
         (tree / "usr" / name).mkdir(exist_ok=True)
         (tree / name).symlink_to(f"usr/{name}")
-    _install_packages(tree, artifacts.static_busybox())
+    _install_packages(tree, _artifacts.static_busybox())
     _overlay(RASPIOS / "system", tree)
     _name_partitions(tree / "etc/fstab")
     (tree / "etc/shadow").chmod(0o640)
@@ -199,7 +199,7 @@ def _boot_tree(tree: Path, initramfs: bytes, unset: tuple[str, ...]) -> Path:
 
 
 def image_xz(path: Path, workdir: Path, unset: tuple[str, ...]) -> Path:
-    initramfs = _stock_initramfs(artifacts.static_busybox(), workdir)
+    initramfs = _stock_initramfs(_artifacts.static_busybox(), workdir)
     root = root_tree(workdir / "root-tree", initramfs)
     boot = _boot_tree(workdir / "boot-tree", initramfs, unset)
-    return artifacts.disk_xz(path, workdir, boot, root)
+    return _artifacts.disk_xz(path, workdir, boot, root)

@@ -6,7 +6,7 @@ from lim.image.initramfs.update import run as boot_update
 from lim.image.initramfs.update import running
 from lim.image.security import boot_rights
 from lim.image.security.tang.options import NO_TANG
-from tests.unit.image.initramfs.boot_update_image import make_options, mkinitcpio_image
+from tests.unit.image.initramfs._boot_update_image import make_options, mkinitcpio_image
 from tests.unit.image.initramfs.files._open_image import (
     CLOSED_CONF,
     CLOSED_FSTAB,
@@ -21,7 +21,7 @@ from tests.unit.image.initramfs.files._open_image import (
     report,
     texts,
 )
-from tests.unit.image.initramfs.remote.fakes import (
+from tests.unit.image.initramfs.remote._fakes import (
     FULL_LISTING,
     rebuilds_images,
     running_root,

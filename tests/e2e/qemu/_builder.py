@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from tests.e2e.qemu import config
+from tests.e2e.qemu import _config
 
 ARCH_CONTAINER_IMAGE = "archlinux:latest"
 CONTAINER_ENTRY = "scripts/arch-container.sh"
@@ -23,7 +23,7 @@ def required_build_tools(os_family: str, arch: str, kind: str, host_machine: str
             raise ValueError("The Arch container build only produces x86_64 images.")
         return ["docker"]
     tools = list(_HOST_TOOLS[os_family])
-    if os_family == "debian" and config.is_foreign(arch, host_machine):
+    if os_family == "debian" and _config.is_foreign(arch, host_machine):
         tools.append(f"qemu-{arch}-static")
     return tools
 

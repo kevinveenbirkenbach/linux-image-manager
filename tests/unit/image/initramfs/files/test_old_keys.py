@@ -10,7 +10,7 @@ from lim.image.initramfs.initramfs_tools import InitramfsToolsBackend
 from lim.image.initramfs.update import run as boot_update
 from lim.image.security import boot_rights
 from lim.image.security.tang.options import NO_TANG
-from tests.unit.image.initramfs.boot_update_image import KEPT_ONION, make_options
+from tests.unit.image.initramfs._boot_update_image import KEPT_ONION, make_options
 from tests.unit.image.initramfs.files._open_image import (
     CLOSED_CONF,
     CLOSED_FSTAB,

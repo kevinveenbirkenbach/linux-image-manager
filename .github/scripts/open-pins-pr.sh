@@ -23,4 +23,4 @@ if [ "$open" = "0" ]; then
     --body "Weekly refresh of lim/pins.yml by .github/scripts/refresh_pins.py. The maintainer merges it."
 fi
 
-gh workflow run test.yml --ref "$branch"
+gh workflow run entry-test.yml --ref "$branch"

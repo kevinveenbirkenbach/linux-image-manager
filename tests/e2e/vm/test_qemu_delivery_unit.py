@@ -3,9 +3,9 @@ import os
 
 import pytest
 
-from tests.e2e.qemu import config
-from tests.e2e.qemu.boot import endpoint, unlock
-from tests.e2e.qemu.timing import BootBudget
+from tests.e2e.qemu import _config
+from tests.e2e.qemu._timing import BootBudget
+from tests.e2e.qemu.boot import _endpoint, _unlock
 from tests.e2e.vm.test_qemu_harness_unit import _spec
 
 
@@ -23,20 +23,20 @@ class Clock:
 @pytest.fixture
 def clock(monkeypatch):
     clock = Clock()
-    monkeypatch.setattr(endpoint, "time", clock)
-    monkeypatch.setattr(unlock, "time", clock)
+    monkeypatch.setattr(_endpoint, "time", clock)
+    monkeypatch.setattr(_unlock, "time", clock)
     return clock
 
 
 class TestProbe:
     def test_a_held_delivery_is_never_probed(self, monkeypatch):
-        monkeypatch.setattr(endpoint, "answers", lambda _spec: pytest.fail("asked"))
-        assert not endpoint.Probe(_spec(), None, 0).answered()
+        monkeypatch.setattr(_endpoint, "answers", lambda _spec: pytest.fail("asked"))
+        assert not _endpoint.Probe(_spec(), None, 0).answered()
 
     def test_probes_keep_their_distance(self, monkeypatch, clock):
         asked = []
-        monkeypatch.setattr(endpoint, "answers", lambda _spec: asked.append(clock.now))
-        probe = endpoint.Probe(_spec(), 10, clock.now)
+        monkeypatch.setattr(_endpoint, "answers", lambda _spec: asked.append(clock.now))
+        probe = _endpoint.Probe(_spec(), 10, clock.now)
         for _ in range(25):
             probe.answered()
             clock.sleep(1)
@@ -55,17 +55,17 @@ class TestFirstDelivery:
         class Delivered:
             def __init__(self, _spec, _timeout):
                 deliveries.append(clock.now - started)
-                spec.serial_log.write_text(config.BOOT_OK_MARKER)
+                spec.serial_log.write_text(_config.BOOT_OK_MARKER)
 
             def stop(self):
                 pass
 
-        monkeypatch.setattr(unlock, "Delivery", Delivered)
-        monkeypatch.setattr(unlock, "_require_qemu_running", lambda *_args: None)
-        monkeypatch.setattr(endpoint, "answers", lambda _s: clock.now - started >= answers_after)
+        monkeypatch.setattr(_unlock, "Delivery", Delivered)
+        monkeypatch.setattr(_unlock, "_require_qemu_running", lambda *_args: None)
+        monkeypatch.setattr(_endpoint, "answers", lambda _s: clock.now - started >= answers_after)
         asked = []
-        monkeypatch.setattr(endpoint, "forget_failed_lookups", asked.append)
-        unlock._await_boot_ok(spec, None, self.BUDGET)
+        monkeypatch.setattr(_endpoint, "forget_failed_lookups", asked.append)
+        _unlock._await_boot_ok(spec, None, self.BUDGET)
         assert len(asked) == len(deliveries) == 1
         return deliveries[0]
 
@@ -84,15 +84,15 @@ class TestRetiredAddress:
     def _unlock(self, monkeypatch, tmp_path, clock, answers_after):
         started, unlocked = clock.now, []
         spec = _spec(work_dir=tmp_path, onion_address="new.onion")
-        monkeypatch.setattr(unlock, "_started", lambda _spec, _budget: contextlib.nullcontext())
-        monkeypatch.setattr(unlock, "_require_qemu_running", lambda *_args: None)
-        monkeypatch.setattr(unlock, "_await_boot_ok", lambda *_args: unlocked.append(clock.now))
+        monkeypatch.setattr(_unlock, "_started", lambda _spec, _budget: contextlib.nullcontext())
+        monkeypatch.setattr(_unlock, "_require_qemu_running", lambda *_args: None)
+        monkeypatch.setattr(_unlock, "_await_boot_ok", lambda *_args: unlocked.append(clock.now))
         monkeypatch.setattr(
-            endpoint,
+            _endpoint,
             "answers",
             lambda asked: clock.now - started >= answers_after[asked.onion_address],
         )
-        unlock.unlock_without(spec, self.BUDGET, "old.onion")
+        _unlock.unlock_without(spec, self.BUDGET, "old.onion")
         return unlocked
 
     def test_a_silent_old_address_beside_an_answering_new_one_unlocks(
@@ -115,9 +115,9 @@ class TestRetiredAddress:
 
 def test_a_delivery_ends_with_its_boot(monkeypatch, tmp_path):
     spec, session = _spec(work_dir=tmp_path), tmp_path / "session"
-    script = f"echo $$ >{session}; echo {config.BOOT_OK_MARKER} >{spec.serial_log}; exec sleep 60"
-    monkeypatch.setattr(config, "ssh_argv", lambda _spec: ["sh", "-c", script])
-    monkeypatch.setattr(unlock, "_require_qemu_running", lambda *_args: None)
-    unlock._await_boot_ok(spec, None, BootBudget(30, 0, 30, None))
+    script = f"echo $$ >{session}; echo {_config.BOOT_OK_MARKER} >{spec.serial_log}; exec sleep 60"
+    monkeypatch.setattr(_config, "ssh_argv", lambda _spec: ["sh", "-c", script])
+    monkeypatch.setattr(_unlock, "_require_qemu_running", lambda *_args: None)
+    _unlock._await_boot_ok(spec, None, BootBudget(30, 0, 30, None))
     with pytest.raises(ProcessLookupError):
         os.kill(int(session.read_text()), 0)

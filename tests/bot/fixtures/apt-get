@@ -1,0 +1,4 @@
+#!/bin/sh
+echo "$*" >>"$LOG"
+read -r used <"$MIRRORS"
+case "$1 $used" in "$BROKEN "*"$BAD"*) $FAULT ;; esac

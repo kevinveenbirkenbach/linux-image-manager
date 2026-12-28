@@ -3,7 +3,7 @@ import signal
 import pytest
 
 from lim.core.errors import LimError
-from tests.unit.image.initramfs.boot_update_image import ended_by, handlers_at
+from tests.unit.image.initramfs._boot_update_image import ended_by, handlers_at
 
 NEW_SLOT = 2
 

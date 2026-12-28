@@ -6,8 +6,8 @@ from collections.abc import Callable, Iterator
 
 import pytest
 
-from tests.e2e import tor_harness
-from tests.e2e.qemu.boot import endpoint
+from tests.e2e import _tor_harness
+from tests.e2e.qemu.boot import _endpoint
 from tests.e2e.vm.test_qemu_harness_unit import _spec
 
 GRANTED = b"250 OK\r\n250 OK\r\n250 closing connection\r\n"
@@ -50,7 +50,7 @@ def _tor_control(path, reply: bytes) -> Iterator[list[bytes]]:
     received = []
 
     def talk(connection: socket.socket) -> None:
-        received.append(connection.recv(endpoint.CONTROL_REPLY_BYTES))
+        received.append(connection.recv(_endpoint.CONTROL_REPLY_BYTES))
         connection.sendall(reply)
 
     server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
@@ -62,19 +62,19 @@ def _tor_control(path, reply: bytes) -> Iterator[list[bytes]]:
 class TestDirectAnswer:
     def test_a_greeting_ssh_server_answers(self):
         with _guest(b"SSH-2.0-dropbear\r\n") as port:
-            assert endpoint.answers(_spec(direct_ssh_port=port))
+            assert _endpoint.answers(_spec(direct_ssh_port=port))
 
     def test_a_greeting_that_arrives_in_pieces_answers(self):
         server = socket.create_server(("127.0.0.1", 0))
         with _serving(server, lambda connection: _in_pieces(connection, b"SSH-")):
-            assert endpoint.answers(_spec(direct_ssh_port=server.getsockname()[1]))
+            assert _endpoint.answers(_spec(direct_ssh_port=server.getsockname()[1]))
 
     def test_a_forwarded_port_without_a_guest_server_does_not_answer(self):
         with _guest(b"") as port:
-            assert not endpoint.answers(_spec(direct_ssh_port=port))
+            assert not _endpoint.answers(_spec(direct_ssh_port=port))
 
     def test_a_closed_port_does_not_answer(self):
-        assert not endpoint.answers(_spec(direct_ssh_port=tor_harness.free_port()))
+        assert not _endpoint.answers(_spec(direct_ssh_port=_tor_harness.free_port()))
 
 
 class TestSocksReply:
@@ -84,9 +84,9 @@ class TestSocksReply:
     @contextlib.contextmanager
     def _proxy(self, reply):
         def talk(connection: socket.socket) -> None:
-            tor_harness.receive(connection, 3)
+            _tor_harness.receive(connection, 3)
             _in_pieces(connection, self.ACCEPTED)
-            connection.recv(endpoint.CONTROL_REPLY_BYTES)
+            connection.recv(_endpoint.CONTROL_REPLY_BYTES)
             _in_pieces(connection, reply)
 
         server = socket.create_server(("127.0.0.1", 0))
@@ -98,15 +98,15 @@ class TestSocksReply:
         reply = b"\x05\x00\x00" + address + bytes(2)
         with (
             self._proxy(reply + b"SSH-") as port,
-            tor_harness.socks5_connect(port, "a.onion", endpoint.SSH_PORT, 10) as connection,
+            _tor_harness.socks5_connect(port, "a.onion", _endpoint.SSH_PORT, 10) as connection,
         ):
-            assert tor_harness.receive(connection, 4) == b"SSH-"
+            assert _tor_harness.receive(connection, 4) == b"SSH-"
 
     def test_a_proxy_that_hangs_up_inside_its_reply_does_not_answer(self, tmp_path, monkeypatch):
-        monkeypatch.setattr(endpoint, "forget_failed_lookups", lambda _path: None)
+        monkeypatch.setattr(_endpoint, "forget_failed_lookups", lambda _path: None)
         with self._proxy(b"\x05\x00") as port:
             spec = _spec(tor_control=tmp_path / "control", socks_port=port, onion_address="a.onion")
-            assert not endpoint.answers(spec)
+            assert not _endpoint.answers(spec)
 
 
 class TestOnionAnswer:
@@ -117,16 +117,20 @@ class TestOnionAnswer:
             order.append("lookup")
             raise RuntimeError("SOCKS5 CONNECT failed")
 
-        monkeypatch.setattr(endpoint, "forget_failed_lookups", lambda _path: order.append("forget"))
-        monkeypatch.setattr(tor_harness, "socks5_connect", unpublished)
+        monkeypatch.setattr(
+            _endpoint, "forget_failed_lookups", lambda _path: order.append("forget")
+        )
+        monkeypatch.setattr(_tor_harness, "socks5_connect", unpublished)
         spec = _spec(tor_control=tmp_path / "control")
-        assert not endpoint.answers(spec)
-        assert not endpoint.answers(spec)
+        assert not _endpoint.answers(spec)
+        assert not _endpoint.answers(spec)
         assert order == ["forget", "lookup", "forget", "lookup"]
 
     def test_a_client_without_a_control_socket_is_never_asked_early(self, monkeypatch):
-        monkeypatch.setattr(tor_harness, "socks5_connect", lambda *_arguments: pytest.fail("asked"))
-        assert not endpoint.answers(_spec(tor_control=None))
+        monkeypatch.setattr(
+            _tor_harness, "socks5_connect", lambda *_arguments: pytest.fail("asked")
+        )
+        assert not _endpoint.answers(_spec(tor_control=None))
 
     def test_a_refusing_control_socket_is_an_error(self, tmp_path):
         control = tmp_path / "control"
@@ -134,22 +138,22 @@ class TestOnionAnswer:
             _tor_control(control, b"515 Authentication failed\r\n"),
             pytest.raises(RuntimeError, match="515 Authentication failed"),
         ):
-            endpoint.forget_failed_lookups(control)
+            _endpoint.forget_failed_lookups(control)
 
     def test_a_granting_control_socket_gets_one_new_identity_request(self, tmp_path):
         control = tmp_path / "control"
         with _tor_control(control, GRANTED) as received:
-            endpoint.forget_failed_lookups(control)
+            _endpoint.forget_failed_lookups(control)
         assert received[0].count(b"NEWNYM") == 1
 
 
 def test_a_try_that_was_given_up_does_not_use_up_the_fake_server():
-    port = tor_harness.free_port()
-    dropbear = tor_harness.FakeDropbear(port)
+    port = _tor_harness.free_port()
+    dropbear = _tor_harness.FakeDropbear(port)
     dropbear.start()
     socket.create_connection(("127.0.0.1", port), timeout=5).close()
     with socket.create_connection(("127.0.0.1", port), timeout=5) as stream:
         stream.sendall(b"secret\n")
-        assert tor_harness.receive(stream, 9) == b"UNLOCKED\n"
+        assert _tor_harness.receive(stream, 9) == b"UNLOCKED\n"
     dropbear.stop()
     assert dropbear.received == b"secret"

@@ -4,8 +4,8 @@ import threading
 import time
 from pathlib import Path
 
-from tests.e2e.qemu import config
-from tests.e2e.qemu.config import QemuSpec
+from tests.e2e.qemu import _config
+from tests.e2e.qemu._config import QemuSpec
 
 _PROMPT_WAIT = 4
 _POLL_INTERVAL = 1
@@ -35,7 +35,7 @@ class Delivery:
             log_file.write("--- delivery attempt ---\n")
             log_file.flush()
             ssh = subprocess.Popen(
-                config.ssh_argv(spec),
+                _config.ssh_argv(spec),
                 stdin=subprocess.PIPE,
                 stdout=log_file,
                 stderr=log_file,

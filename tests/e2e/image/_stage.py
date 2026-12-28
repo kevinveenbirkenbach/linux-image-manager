@@ -10,12 +10,12 @@ from pathlib import Path
 import yaml
 
 from lim import config
-from tests.e2e.dialog import MAIN_PATH, Outcome, Step, run_lim
+from tests.e2e._dialog import MAIN_PATH, Outcome, Step, run_lim
 from tests.e2e.fixtures import account
-from tests.e2e.image import blockdev
-from tests.e2e.image.source import artifacts
-from tests.e2e.image.source.mirror import Mirror
-from tests.e2e.image.source.signing import GpgHome, SigningKey, lim_home
+from tests.e2e.image import _blockdev
+from tests.e2e.image.source import _artifacts
+from tests.e2e.image.source._mirror import Mirror
+from tests.e2e.image.source._signing import GpgHome, SigningKey, lim_home
 
 PREFIX = "lim-e2e-"
 ARCH_RPI_VERSION = "4"
@@ -167,7 +167,7 @@ def opened_world(signer: SigningKey, workdir: Path) -> Iterator[World]:
 
 def publish_rootfs(world: World, folder: Path, tools: list[Path]) -> None:
     path = folder / "rootfs.tar.gz"
-    tarball = artifacts.rootfs_tarball(path, artifacts.static_busybox(), tools).read_bytes()
+    tarball = _artifacts.rootfs_tarball(path, _artifacts.static_busybox(), tools).read_bytes()
     world.publish_arch(tarball, tarball, world.signer)
 
 
@@ -179,7 +179,7 @@ def image_cache() -> Iterator[Path]:
         yield folder
     finally:
         for leftover in sorted(folder.glob(f"{PREFIX}*")):
-            blockdev.detach_backed_by(leftover)
+            _blockdev.detach_backed_by(leftover)
             leftover.unlink()
         for path in reversed(created):
             with contextlib.suppress(OSError):

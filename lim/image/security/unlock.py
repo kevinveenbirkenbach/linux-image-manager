@@ -55,8 +55,8 @@ def save_record(home: Path, uid: int, gid: int, name: str, record: dict) -> None
     try:
         for entry in (path, directory, directory.parent, directory.parent.parent):
             os.chown(entry, uid, gid)
-    except OSError:
-        pass
+    except OSError as exc:
+        ui.warning(f"The unlock record is saved, but lim could not set its owner everywhere: {exc}")
 
 
 def save(entry: pwd.struct_passwd, name: str, record: dict) -> None:

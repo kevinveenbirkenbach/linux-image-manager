@@ -1,9 +1,9 @@
 import re
 from pathlib import Path
 
-from tests.e2e.dialog import Step
+from tests.e2e._dialog import Step
 from tests.e2e.fixtures import account
-from tests.e2e.image.guided import build, leftovers
+from tests.e2e.image.guided import _guided_build, _leftovers
 from tests.e2e.image.guided.weekly import _steps
 
 WORKING_FOLDER = re.compile(r"(/\S+/linux-image-manager-\w+)/root\b")
@@ -11,13 +11,13 @@ LINKS = ("cwd", "exe", "root")
 
 
 def _left_open(device: str) -> list[str]:
-    mapped = [f"the open mapping {line}" for line in leftovers.mappings(device)]
-    return [*mapped, *(f"the mount {place}" for place in leftovers.mounts(device))]
+    mapped = [f"the open mapping {line}" for line in _leftovers.mappings(device)]
+    return [*mapped, *(f"the mount {place}" for place in _leftovers.mounts(device))]
 
 
-def run(order: build.Order, steps: list[Step]) -> str:
+def run(order: _guided_build.Order, steps: list[Step]) -> str:
     try:
-        output = build.run_guided(order, steps)
+        output = _guided_build.run_guided(order, steps)
     except AssertionError as failure:
         print(failure)
         left = "".join(f", it left {thing}" for thing in _left_open(order.target))

@@ -8,7 +8,7 @@ import pytest
 
 from lim.core import luks, runner, ui
 from lim.core.errors import LimError
-from tests.e2e.storage import blockdev
+from tests.e2e.storage import _blockdev
 
 ASKS_PASSPHRASE = ("luksFormat", "luksAddKey", "luksOpen")
 HASHES_PASSPHRASE = ("luksFormat", "luksAddKey")
@@ -27,9 +27,9 @@ class Stopper:
 
     def _execute(self, kind: str, cmd: list[str], options: dict):
         if any(word in cmd for word in ASKS_PASSPHRASE) and "--key-file=" not in " ".join(cmd):
-            options["input_text"] = f"{blockdev.THROWAWAY_LUKS_PHRASE}\n"
+            options["input_text"] = f"{_blockdev.THROWAWAY_LUKS_PHRASE}\n"
         if any(word in cmd for word in HASHES_PASSPHRASE):
-            cmd = [*cmd, *blockdev.LUKS_FLAGS]
+            cmd = [*cmd, *_blockdev.LUKS_FLAGS]
         return self.real[kind](cmd, **options)
 
     def step(self, kind: str, cmd: list[str], **options):
@@ -77,28 +77,28 @@ def say(monkeypatch):
     def answer(*replies: str) -> None:
         queue = list(replies)
         monkeypatch.setattr(ui, "ask", lambda _question: queue.pop(0))
-        monkeypatch.setattr(ui, "ask_secret", lambda _prompt: blockdev.THROWAWAY_LUKS_PHRASE)
+        monkeypatch.setattr(ui, "ask_secret", lambda _prompt: _blockdev.THROWAWAY_LUKS_PHRASE)
 
     return answer
 
 
 @pytest.fixture
 def state():
-    def read(drives: list[blockdev.Drive], luks_paths: list[str]) -> dict:
+    def read(drives: list[_blockdev.Drive], luks_paths: list[str]) -> dict:
         registry = {
             path: (path.read_bytes(), path.stat().st_mode) if path.exists() else None
             for path in (luks.CRYPTTAB_PATH, luks.FSTAB_PATH)
         }
         keys = {path: path.read_bytes() for path in luks.LUKS_KEY_DIRECTORY.glob("*")}
-        opened = {drive.device.name: blockdev.mappings(drive) for drive in drives}
+        opened = {drive.device.name: _blockdev.mappings(drive) for drive in drives}
         return {
             "registry": registry,
             "keys": keys,
             "key_folder": luks.LUKS_KEY_DIRECTORY.is_dir(),
-            "slots": [blockdev.key_slots(path) for path in luks_paths],
+            "slots": [_blockdev.key_slots(path) for path in luks_paths],
             "opened": opened,
-            "mounts": [blockdev.mounts_of(name) for names in opened.values() for name in names],
-            "folders": sorted(blockdev.MEDIA.glob("encrypteddrive-*")),
+            "mounts": [_blockdev.mounts_of(name) for names in opened.values() for name in names],
+            "folders": sorted(_blockdev.MEDIA.glob("encrypteddrive-*")),
         }
 
     return read
@@ -106,11 +106,11 @@ def state():
 
 @pytest.fixture
 def single(drives, tmp_path):
-    def make(name: str) -> blockdev.Drive:
-        drive = drives(blockdev.sparse(tmp_path / f"{name}.img", 320), partscan=True)
-        blockdev.partition(drive)
-        blockdev.luks_format(drive.partition_path)
-        blockdev.fill([drive.partition_path], f"written on {name}\n", profile="single")
+    def make(name: str) -> _blockdev.Drive:
+        drive = drives(_blockdev.sparse(tmp_path / f"{name}.img", 320), partscan=True)
+        _blockdev.partition(drive)
+        _blockdev.luks_format(drive.partition_path)
+        _blockdev.fill([drive.partition_path], _blockdev.written_on(name), profile="single")
         return drive
 
     return make
@@ -119,11 +119,11 @@ def single(drives, tmp_path):
 @pytest.fixture
 def pair(drives, tmp_path):
     members = [
-        drives(blockdev.sparse(tmp_path / f"{name}.img", 320), partscan=False)
+        drives(_blockdev.sparse(tmp_path / f"{name}.img", 320), partscan=False)
         for name in ("first", "second")
     ]
     paths = [member.device.path for member in members]
     for path in paths:
-        blockdev.luks_format(path)
-    blockdev.fill(paths, "mirrored\n", profile="raid1")
+        _blockdev.luks_format(path)
+    _blockdev.fill(paths, _blockdev.written_on("pair"), profile="raid1")
     return members

@@ -7,7 +7,7 @@ import tempfile
 from collections.abc import Iterator
 from pathlib import Path
 
-from tests.e2e.dialog import MAIN_PATH, Outcome, Step, run_dialog
+from tests.e2e._dialog import MAIN_PATH, Outcome, Step, run_dialog
 
 ACCOUNT_PREFIX = "lim-e2e-"
 HOME_BASE = Path("/home")

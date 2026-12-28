@@ -9,7 +9,7 @@ import pytest
 
 from lim.core import runner, system, ui
 from lim.core.errors import LimError
-from tests.unit.image.initramfs.boot_update_image import signal_after, stop_handlers
+from tests.unit.image.initramfs._boot_update_image import signal_after, stop_handlers
 
 MISSING = "lim-definitely-missing-binary-x"
 

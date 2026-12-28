@@ -25,7 +25,7 @@ generate_onion_keys() {
   tor -f "$work_dir/keygen-torrc" --DisableNetwork 1 \
       --DataDirectory "$work_dir/keygen-data" \
       --HiddenServiceDir "$onion_dir" \
-      --HiddenServicePort "22 127.0.0.1:22" \
+      --HiddenServicePort 22 \
       --SocksPort 0 --RunAsDaemon 0 --Log "notice stderr" &
   keygen_pid=$!
   for _ in $(seq 1 30); do

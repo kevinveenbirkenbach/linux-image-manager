@@ -6,8 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from tests.e2e.dialog import MAIN_PATH, REPO_ROOT, Step
-from tests.e2e.storage.dialogue import lim_env, lim_ok
+from tests.e2e._dialog import MAIN_PATH, REPO_ROOT, Step
+from tests.e2e.storage._dialogue import lim_env, lim_ok
 
 FUSE_TOOLS = ("encfs", "fusermount", "rsync")
 

@@ -10,7 +10,7 @@ from lim.image.initramfs.update import run as boot_update
 from lim.image.security import unlock
 from lim.image.security.tang import flow, hashes
 from lim.image.security.tang.options import NO_TANG
-from tests.unit.image.initramfs.boot_update_image import KEPT_ONION, make_options
+from tests.unit.image.initramfs._boot_update_image import KEPT_ONION, make_options
 from tests.unit.image.tang.tamper.conftest import (
     leave_failed_transaction,
     tamper_found,

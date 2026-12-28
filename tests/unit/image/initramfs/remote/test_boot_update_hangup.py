@@ -10,7 +10,7 @@ from lim.core.errors import LimError
 from lim.image.initramfs.initramfs_tools import InitramfsToolsBackend
 from lim.image.initramfs.update import backup, register, running
 from lim.image.security.tamper import pacman
-from tests.unit.image.initramfs.boot_update_image import (
+from tests.unit.image.initramfs._boot_update_image import (
     KEPT_ONION,
     ended_by,
     make_options,
@@ -19,7 +19,7 @@ from tests.unit.image.initramfs.boot_update_image import (
     stop_handlers,
     stopped_at_every_line,
 )
-from tests.unit.image.initramfs.remote.fakes import LOCAL_MODE, RECEIVED_KEY
+from tests.unit.image.initramfs.remote._fakes import LOCAL_MODE, RECEIVED_KEY
 
 pytestmark = pytest.mark.usefixtures("quiet_signals")
 

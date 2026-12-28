@@ -12,7 +12,7 @@ from lim.image.security.tamper import records, transaction
 from lim.image.security.tang import boot_files, hashes
 from lim.image.security.tang.options import NO_TANG
 from lim.image.session import CHROOT_BINDS
-from tests.unit.image.initramfs.boot_update_image import (
+from tests.unit.image.initramfs._boot_update_image import (
     WATCHED_BOOT_DIR,
     WatchedImage,
     ended_by,

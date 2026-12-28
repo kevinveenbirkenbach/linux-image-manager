@@ -6,7 +6,8 @@ from lim.core import device as device_module
 from lim.core import fsutil, system, ui, write_plan
 from lim.core.errors import LimError
 from lim.image import crossarch
-from lim.image.initramfs import InitramfsBackend, detect_backend, keygen, old_keys
+from lim.image.initramfs import detect_backend, keygen, old_keys
+from lim.image.initramfs.base import InitramfsBackend
 from lim.image.initramfs.update import backup, files, guard, records, register
 from lim.image.initramfs.update.options import BootUpdateOptions
 from lim.image.security import boot_rights, unlock

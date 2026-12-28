@@ -7,7 +7,7 @@ from lim.core.errors import LimError
 from lim.image.initramfs.initramfs_tools import InitramfsToolsBackend
 from lim.image.initramfs.update import backup, register, running
 from lim.image.initramfs.update.options import BootUpdateMode
-from tests.unit.image.initramfs.boot_update_image import (
+from tests.unit.image.initramfs._boot_update_image import (
     KEPT_ONION,
     NEW_KEY,
     OLD_KEY,
@@ -15,7 +15,7 @@ from tests.unit.image.initramfs.boot_update_image import (
     make_options,
     new_key_file,
 )
-from tests.unit.image.initramfs.remote.fakes import (
+from tests.unit.image.initramfs.remote._fakes import (
     FULL_LISTING,
     LOCAL_MODE,
     RECEIVED_KEY,

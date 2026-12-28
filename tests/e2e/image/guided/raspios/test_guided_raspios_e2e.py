@@ -5,23 +5,23 @@ from pathlib import Path
 import pytest
 
 from lim.image.security import hostkeys
-from tests.e2e.image import answers, blockdev, prerequisites, stage
-from tests.e2e.image.guided import build, disk, leftovers
+from tests.e2e.image import _answers, _blockdev, _prerequisites, _stage
+from tests.e2e.image.guided import _guided_build, _leftovers, _opened_disk
 from tests.e2e.image.guided.raspios import _boot_side as boot_side
 from tests.e2e.image.guided.weekly import _stand_in
 from tests.e2e.image.guided.weekly.checks import _disk, _systems
+from tests.e2e.image.source import _artifacts
 from tests.e2e.image.source import _raspios as raspios
-from tests.e2e.image.source import artifacts
 
-pytestmark = [pytest.mark.e2e_root, prerequisites.root_tools(), prerequisites.raspberry_chroot()]
+pytestmark = [pytest.mark.e2e_root, _prerequisites.root_tools(), _prerequisites.raspberry_chroot()]
 
-BOOT_SECTORS = 512 * 1024 * 1024 // artifacts.SECTOR
+BOOT_SECTORS = 512 * 1024 * 1024 // _artifacts.SECTOR
 W95_FAT32_LBA = "c"
 
 
 @pytest.fixture(scope="module")
 def finished(built, tmp_path_factory):
-    with disk.opened(built.device, tmp_path_factory.mktemp("finished")) as opened:
+    with _opened_disk.opened(built.device, tmp_path_factory.mktemp("finished")) as opened:
         yield opened
 
 
@@ -37,17 +37,17 @@ def kernel(request):
 
 
 def test_the_disk_has_a_fat_boot_partition_and_an_encrypted_root(built):
-    table = json.loads(blockdev.value(["sfdisk", "--json", built.device]))["partitiontable"]
+    table = json.loads(_blockdev.value(["sfdisk", "--json", built.device]))["partitiontable"]
     boot, _root = table["partitions"]
     assert (boot["size"], boot["type"]) == (BOOT_SECTORS, W95_FAT32_LBA)
     header = json.loads(
-        blockdev.value(["cryptsetup", "luksDump", "--dump-json-metadata", f"{built.device}p2"])
+        _blockdev.value(["cryptsetup", "luksDump", "--dump-json-metadata", f"{built.device}p2"])
     )
     [segment], [keyslot] = header["segments"].values(), header["keyslots"].values()
     assert segment["encryption"] == "aes-xts-plain64"
     assert keyslot["key_size"] == 64
     assert keyslot["af"]["hash"] == "sha512"
-    assert keyslot["kdf"]["memory"] <= int(stage.LUKS_MEMORY_COST)
+    assert keyslot["kdf"]["memory"] <= int(_stage.LUKS_MEMORY_COST)
 
 
 def test_every_table_names_the_new_partitions(finished):
@@ -71,7 +71,7 @@ def test_the_host_keys_of_the_image_are_replaced_for_good(built, finished):
     masked = finished.root / "etc/systemd/system" / raspios.REGENERATE_UNIT
     assert masked.readlink() == Path("/dev/null")
     pinned = boot_side.trust_of(built.bench.home).pins[
-        hostkeys.system_host_key_alias(answers.HOSTNAME)
+        hostkeys.system_host_key_alias(_answers.HOSTNAME)
     ]
     assert {boot_side.public_part(Path(f"{key}.pub").read_text()) for key in keys} == pinned
 
@@ -80,7 +80,7 @@ def test_the_initramfs_of_every_kernel_can_be_unlocked(built, finished, kernel, 
     initramfs = boot_side.unpacked(finished, kernel, tmp_path)
     boot_side.assert_opens_the_disk(initramfs, kernel, finished)
     boot_side.assert_answers_as(initramfs, boot_side.trust_of(built.bench.home))
-    assert boot_side.authorized_keys(initramfs) == build.PUBLIC_KEY
+    assert boot_side.authorized_keys(initramfs) == _guided_build.PUBLIC_KEY
 
 
 def test_the_firmware_starts_the_initramfs_of_every_kernel(finished, kernel):
@@ -97,20 +97,20 @@ def test_every_initramfs_is_built_once(finished):
 
 
 def test_the_record_leads_to_this_disk(built, finished):
-    build.assert_unlock_target_saved(built.bench.operator, finished.luks_uuid)
+    _guided_build.assert_unlock_target_saved(built.bench.operator, finished.luks_uuid)
     record = boot_side.trust_of(built.bench.home).record
     assert record["unlock_command"] == "cryptroot-unlock"
-    assert record["hostname"] == answers.HOSTNAME
+    assert record["hostname"] == _answers.HOSTNAME
     assert record["key"] == str(built.bench.world.workdir / "id_ed25519")
 
 
-@prerequisites.ssh_client()
+@_prerequisites.ssh_client()
 def test_ssh_of_the_operator_knows_the_onion_address(built):
     operator, home = built.bench.operator, built.bench.home
     config = home / hostkeys.SSH_CONFIG_SUBPATH
-    alias = hostkeys.host_key_alias(answers.HOSTNAME)
+    alias = hostkeys.host_key_alias(_answers.HOSTNAME)
     options = [str(config), "-G", alias]
-    settings = blockdev.value(["ssh", "-F", *options]).splitlines()
+    settings = _blockdev.value(["ssh", "-F", *options]).splitlines()
     record = boot_side.trust_of(home).record
     assert f"hostname {record['target']}" in settings
     assert "user root" in settings
@@ -120,19 +120,19 @@ def test_ssh_of_the_operator_knows_the_onion_address(built):
 
 
 def test_the_first_user_becomes_the_login_user(finished):
-    home = boot_side.account(finished, "passwd", answers.LOGIN_USER)[5]
-    assert home == f"/home/{answers.LOGIN_USER}"
+    home = boot_side.account(finished, "passwd", _answers.LOGIN_USER)[5]
+    assert home == f"/home/{_answers.LOGIN_USER}"
     assert "\npi:" not in (finished.root / "etc/passwd").read_text()
-    assert [path.name for path in (finished.root / "home").iterdir()] == [answers.LOGIN_USER]
+    assert [path.name for path in (finished.root / "home").iterdir()] == [_answers.LOGIN_USER]
     keys = finished.root / home.lstrip("/") / ".ssh/authorized_keys"
-    assert keys.read_text() == build.PUBLIC_KEY
+    assert keys.read_text() == _guided_build.PUBLIC_KEY
     assert (keys.stat().st_uid, keys.stat().st_mode & 0o777) == (raspios.FIRST_USER_ID, 0o600)
     profile = (finished.root / home.lstrip("/") / ".profile").stat()
     assert (profile.st_uid, profile.st_gid) == (raspios.FIRST_USER_ID, raspios.FIRST_USER_ID)
 
 
 def test_the_login_user_has_the_password_and_root_has_none(finished):
-    boot_side.assert_has_password(finished, answers.LOGIN_USER, answers.LOGIN_PHRASE)
+    boot_side.assert_has_password(finished, _answers.LOGIN_USER, _answers.LOGIN_PHRASE)
     assert boot_side.account(finished, "shadow", "root")[1].startswith("!")
 
 
@@ -141,10 +141,10 @@ def test_ssh_takes_only_the_key_and_sudo_the_password(finished):
     first = next(line for line in settings if line.startswith("PasswordAuthentication"))
     assert first == "PasswordAuthentication no"
     sudoers = finished.root / "etc/sudoers.d/lim-login-user"
-    assert sudoers.read_text() == f"{answers.LOGIN_USER} ALL=(ALL:ALL) ALL\n"
+    assert sudoers.read_text() == f"{_answers.LOGIN_USER} ALL=(ALL:ALL) ALL\n"
     assert sudoers.stat().st_mode & 0o777 == 0o440
     assert (finished.boot / "ssh").is_file()
-    assert (finished.root / "etc/hostname").read_text().strip() == answers.HOSTNAME
+    assert (finished.root / "etc/hostname").read_text().strip() == _answers.HOSTNAME
 
 
 def test_the_files_of_the_image_keep_their_attributes(finished):
@@ -190,7 +190,7 @@ def test_the_weekly_check_refuses_a_host_key_of_the_image(copied):
 @pytest.mark.parametrize("kind", ["ecdsa-sha2-nistp256", "ssh-ed25519", "ssh-rsa"])
 def test_the_weekly_check_refuses_the_pin_of_another_device(copied, kind):
     lines = copied.known_hosts.read_text().splitlines()
-    alias = hostkeys.host_key_alias(answers.HOSTNAME)
+    alias = hostkeys.host_key_alias(_answers.HOSTNAME)
     [pin] = [line for line in lines if line.startswith(f"{alias} {kind} ")]
     _stand_in.rewrite(copied.known_hosts, pin, f"{pin[:-4]}AAA=")
     lacking = f"does not hold the pinned host key {kind}"
@@ -205,7 +205,7 @@ def test_nothing_of_the_build_stays_in_the_image(finished):
 
 
 def test_nothing_of_the_build_stays_on_the_machine(built):
-    assert leftovers.folders() == built.left_before
+    assert _leftovers.folders() == built.left_before
     raw = built.bench.images / Path(built.bench.world.disk_image).stem
     assert raw.is_file()
-    assert blockdev.loops_on(raw) == []
+    assert _blockdev.loops_on(raw) == []

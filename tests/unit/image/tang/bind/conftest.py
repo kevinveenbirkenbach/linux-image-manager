@@ -8,7 +8,7 @@ from lim.image.initramfs.update import run as boot_update
 from lim.image.security.tang import flow
 from lim.image.security.tang.options import TangOptions
 from lim.image.session import ImageSession
-from tests.unit.image.initramfs.boot_update_image import (
+from tests.unit.image.initramfs._boot_update_image import (
     build_image,
     make_options,
     writes_images,

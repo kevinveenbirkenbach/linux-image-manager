@@ -7,7 +7,7 @@ from lim.image.initramfs.initramfs_tools import InitramfsToolsBackend
 from lim.image.initramfs.update import backup
 from lim.image.security.tamper import records, transaction, watcher
 from lim.image.security.tang import boot_files
-from tests.unit.image.initramfs.remote.fakes import renumber
+from tests.unit.image.initramfs.remote._fakes import renumber
 from tests.unit.image.tang.tamper.conftest import (
     could_lock,
     leave_failed_transaction,

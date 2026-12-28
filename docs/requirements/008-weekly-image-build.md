@@ -13,7 +13,7 @@ every week, so that a broken build is found and repaired before I meet it.
 ## Decisions
 
 1 and 2 are operator-confirmed 2026-12-25 (decision `5a6afc1065288890`; do not
-re-litigate), 3 to 7 are proposed with this document.
+re-litigate), 3 to 8 are proposed with this document.
 
 1. **Two images, both for the Raspberry Pi 4**: Raspberry Pi OS Lite and Arch
    Linux ARM. Most users take one of them, and together they use both ways lim
@@ -46,6 +46,11 @@ re-litigate), 3 to 7 are proposed with this document.
    off after 60 days without activity. `gh workflow enable` starts it again.
    Rejected: a commit by a machine only to look active, because it would need
    the right to write and says nothing about lim.
+8. **The start file is read from the file that chooses it**: on a Pi 4 that is
+   `boot.scr` where the disk has one and `config.txt` leaves the firmware to
+   start U-Boot as `kernel8.img`, as on Arch Linux ARM, and `config.txt`
+   otherwise. Rejected: only `config.txt`, because it does not name the
+   initramfs of a system that U-Boot starts.
 
 ## Approach
 
@@ -91,6 +96,9 @@ flowchart TD
   anything is written.
 - [x] After each build no mount, no open mapping and no process of the image is
   left on the runner.
+- [x] Reading the host keys of the downloaded image leaves no loop device and no
+  mount behind (`test_a_loop_device_left_by_reading_the_downloaded_image_is_found`,
+  `test_a_mount_left_by_reading_the_downloaded_image_is_found`).
 
 ### Finished disk
 
@@ -103,8 +111,12 @@ Each point holds for both images.
 - [x] The initramfs of every installed kernel holds dropbear, Tor, cryptsetup
   and the public key given to lim as the authorized key.
 - [x] The SSH host keys that came with the image are gone.
+- [x] The log says how many host keys the downloaded image brought, also when
+  it brought none (`test_the_log_says_how_many_host_keys_the_image_brought`).
 - [x] lim saved the unlock record, and the pinned host key is the one in the
   initramfs.
+- [ ] A Pi 4 loads the checked initramfs.
+- [ ] The onion address of the saved record is the one in the initramfs.
 
 ### Workflow
 
@@ -134,4 +146,9 @@ Each point holds for both images.
   - [x] Both builds carry the markers `e2e_root` and `e2e_net` and have a make
     target; `make test`, `make test-e2e-root` and `make test-tor` do not run
     them, and the README lists them.
+  - [x] The check refuses a disk on which a Pi 4 would load no initramfs or
+    another one (`test_another_start_file_or_none_is_refused`).
+  - [x] The check refuses an initramfs that answers at another onion address
+    than the saved one
+    (`test_an_initramfs_that_answers_at_another_address_than_the_saved_one_is_refused`).
   - [ ] n/a for the start of a real Raspberry Pi: GitHub has none.

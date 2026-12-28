@@ -1,4 +1,5 @@
-name: check-sources
+name: 🔗 check-sources
+run-name: ${{ github.event_name == 'schedule' && '⏰ Weekly' || 'Extra' }} check of the image sources
 
 on:
   schedule:

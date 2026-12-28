@@ -1,4 +1,5 @@
-name: refresh-pins
+name: 📌 refresh-pins
+run-name: ${{ github.event_name == 'schedule' && '⏰ Weekly' || 'Extra' }} refresh of the pins
 
 on:
   schedule:

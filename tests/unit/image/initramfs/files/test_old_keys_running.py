@@ -8,7 +8,7 @@ import pytest
 from lim.image.initramfs import old_keys
 from lim.image.initramfs.initramfs_tools import InitramfsToolsBackend
 from lim.image.initramfs.update import register, running
-from tests.unit.image.initramfs.boot_update_image import KEPT_ONION, make_options
+from tests.unit.image.initramfs._boot_update_image import KEPT_ONION, make_options
 from tests.unit.image.initramfs.files._open_image import (
     CLOSED_FSTAB,
     CONF,
@@ -19,7 +19,7 @@ from tests.unit.image.initramfs.files._open_image import (
     advised,
     leave_open,
 )
-from tests.unit.image.initramfs.remote.fakes import (
+from tests.unit.image.initramfs.remote._fakes import (
     FULL_LISTING,
     LOCAL_MODE,
     RECEIVED_KEY,

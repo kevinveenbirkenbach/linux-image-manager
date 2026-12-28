@@ -6,8 +6,8 @@ from lim.core import ui
 from lim.core.errors import LimError
 from lim.image.initramfs.update import register, remote, remote_target
 from lim.image.security import unlock
-from tests.unit.image.initramfs.boot_update_image import KEPT_ONION, make_options
-from tests.unit.image.initramfs.remote.fakes import read_record
+from tests.unit.image.initramfs._boot_update_image import KEPT_ONION, make_options
+from tests.unit.image.initramfs.remote._fakes import read_record
 from tests.unit.image.initramfs.remote.result._target import (
     MODE,
     ROTATE,

@@ -3,18 +3,18 @@ from pathlib import Path
 
 import pytest
 
-from tests.e2e.image import answers, blockdev, prerequisites
+from tests.e2e.image import _answers, _blockdev, _prerequisites
+from tests.e2e.image.source import _artifacts
 from tests.e2e.image.source import _raspios as raspios
-from tests.e2e.image.source import artifacts
 
-pytestmark = [pytest.mark.e2e_root, prerequisites.root_tools(), prerequisites.raspberry_chroot()]
+pytestmark = [pytest.mark.e2e_root, _prerequisites.root_tools(), _prerequisites.raspberry_chroot()]
 
 IMAGE = ["--type", "image"]
-ZERO_BLOCK = 64 * artifacts.SECTOR
+ZERO_BLOCK = 64 * _artifacts.SECTOR
 ZERO_BLOCKS = 2048
 OLD_FILE = b"file of the system before\n"
 GPT_MAGIC = b"EFI PART"
-BACKUP_TABLE_SIZE = 33 * artifacts.SECTOR
+BACKUP_TABLE_SIZE = 33 * _artifacts.SECTOR
 
 
 @pytest.fixture
@@ -31,12 +31,12 @@ def _read(device, offset, size):
 
 
 def _has_backup_table(device):
-    size = int(blockdev.value(["blockdev", "--getsize64", device]))
+    size = int(_blockdev.value(["blockdev", "--getsize64", device]))
     return GPT_MAGIC in _read(device, size - BACKUP_TABLE_SIZE, BACKUP_TABLE_SIZE)
 
 
 def _write_old_system(device, offsets):
-    blockdev.run(["sfdisk", device], b"label: gpt\nsize=16M\n").check_returncode()
+    _blockdev.run(["sfdisk", device], b"label: gpt\nsize=16M\n").check_returncode()
     with Path(device).open("r+b") as disk:
         for offset in offsets:
             disk.seek(offset)
@@ -51,7 +51,7 @@ def test_the_image_replaces_the_system_that_was_on_the_disk(bench, target, image
     _write_old_system(target, (zeros_end - ZERO_BLOCK, zeros_end))
     beyond = _read(target, zeros_end, ZERO_BLOCK)
 
-    outcome = bench.run(IMAGE, answers.raspios_image(target, str(ZERO_BLOCKS)))
+    outcome = bench.run(IMAGE, _answers.raspios_image(target, str(ZERO_BLOCKS)))
 
     assert outcome.returncode == 0, outcome.output
     assert bench.world.downloaded() == [bench.world.disk_image]
@@ -63,8 +63,8 @@ def test_the_image_replaces_the_system_that_was_on_the_disk(bench, target, image
 
 def test_image_refuses_to_encrypt_it_and_names_the_way_that_can(bench, target):
     bench.world.publish_disk(b"image\n", b"image\n")
-    outcome = bench.run(IMAGE, answers.encrypted_raspios_image(target))
+    outcome = bench.run(IMAGE, _answers.encrypted_raspios_image(target))
     assert outcome.returncode == 1, outcome.output
     assert "Use lim --type guided, which can" in outcome.output
     assert bench.world.downloaded() == []
-    assert blockdev.is_untouched(target)
+    assert _blockdev.is_untouched(target)
