@@ -24,6 +24,7 @@ Upgrade notes:
 
 - Older devices: see that their SSH server refuses a login by password
 - Scripts that write a new system without a key: give a new password twice
+- Login by key plus password on a system you keep: it becomes key only
 
 Contributors:
 

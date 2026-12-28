@@ -1,17 +1,27 @@
 import base64
-import itertools
+import re
 
 LENGTH_BYTES = 4
-ED25519, CURVE, SECURITY_STICK = (32,), (8,), range(1, 256)
-SIZES = {
-    "ssh-ed25519": (ED25519,),
-    "ssh-rsa": (range(1, 9), range(129, 2050)),
-    "ecdsa-sha2-nistp256": (CURVE, (65,)),
-    "ecdsa-sha2-nistp384": (CURVE, (97,)),
-    "ecdsa-sha2-nistp521": (CURVE, (133,)),
-    "sk-ssh-ed25519@openssh.com": (ED25519, SECURITY_STICK),
-    "sk-ecdsa-sha2-nistp256@openssh.com": (CURVE, (65,), SECURITY_STICK),
+ED25519, SECURITY_STICK = (32,), range(1, 256)
+FORMS = {
+    "ssh-ed25519": ((), (ED25519,)),
+    "ssh-rsa": ((), (range(1, 9), range(129, 2050))),
+    "ecdsa-sha2-nistp256": ((b"nistp256",), ((65,),)),
+    "ecdsa-sha2-nistp384": ((b"nistp384",), ((97,),)),
+    "ecdsa-sha2-nistp521": ((b"nistp521",), ((133,),)),
+    "sk-ssh-ed25519@openssh.com": ((), (ED25519, SECURITY_STICK)),
+    "sk-ecdsa-sha2-nistp256@openssh.com": ((b"nistp256",), ((65,), SECURITY_STICK)),
 }
+SWITCH = (
+    r"(?:no-)?(?:agent-forwarding|port-forwarding|pty|user-rc|x11-forwarding)"
+    r"|no-touch-required|restrict|verify-required"
+)
+SETTING = r"(?:command|from|permitlisten|permitopen)"
+OPTION = rf'(?:{SWITCH}|{SETTING}="(?:\\"|\\(?!")|[^"\\])*")'
+LINE = re.compile(
+    rf"[ \t]*(?:{OPTION}(?:,{OPTION})*[ \t]+)?([a-z]\S+)[ \t]+(\S+)(?:[ \t].*)?\r?",
+    re.IGNORECASE,
+)
 
 
 def _parts(encoded: str) -> list[bytes]:
@@ -30,16 +40,17 @@ def _parts(encoded: str) -> list[bytes]:
 
 
 def _is_key(kind: str, encoded: str) -> bool:
-    if kind not in SIZES:
+    if kind not in FORMS:
         return False
-    parts, sizes = _parts(encoded), ((len(kind),), *SIZES[kind])
+    names, sizes = FORMS[kind]
+    parts, fixed = _parts(encoded), [kind.encode(), *names]
+    numbers = parts[len(fixed) :]
     return (
-        parts[:1] == [kind.encode()]
-        and len(parts) == len(sizes)
-        and all(len(part) in allowed for part, allowed in zip(parts, sizes, strict=True))
+        parts[: len(fixed)] == fixed
+        and len(numbers) == len(sizes)
+        and all(len(number) in allowed for number, allowed in zip(numbers, sizes, strict=True))
     )
 
 
 def holds_one(text: str) -> bool:
-    entries = [line.split() for line in text.splitlines() if not line.lstrip().startswith("#")]
-    return any(_is_key(*pair) for words in entries for pair in itertools.pairwise(words))
+    return any(_is_key(*line.groups()) for line in map(LINE.fullmatch, text.split("\n")) if line)
