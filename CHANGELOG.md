@@ -14,11 +14,11 @@ Contributors:
 
 Changed:
 
-- Remote update: a second run from the same home folder is refused meanwhile
+- Remote update: a second update from the same home folder is refused meanwhile (*--check* takes no lock)
 
 Fixed:
 
-- Raspberry Pi OS: a build or remote update needs *crypttab* in the initramfs
+- Raspberry Pi OS: a build or remote update needs a non-empty *cryptroot/crypttab* in the initramfs
 - Boot update: a kill leaves *cmdline.txt*, *HOOKS* and unlock keys whole
 - Guided image: old partition signatures of the disk are cleared
 - Images: package installs and initramfs builds no longer get *TMPDIR*

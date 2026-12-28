@@ -95,8 +95,12 @@ def connect(mode: BootUpdateMode, home: Path) -> tuple[Connection, dict]:
     return connection, record
 
 
+def _name_tag(name: str) -> str:
+    return hashlib.sha256(name.encode()).hexdigest()
+
+
 def _pending_path(entry: pwd.struct_passwd, name: str) -> Path:
-    return unlock.records_dir(Path(entry.pw_dir)) / f"{name}.pending"
+    return unlock.records_dir(Path(entry.pw_dir)) / f"{_name_tag(name)}.pending"
 
 
 @contextlib.contextmanager
@@ -105,7 +109,7 @@ def only_run(name: str, *, check: bool) -> Iterator[None]:
         yield
         return
     entry = pwd.getpwnam(system.real_user())
-    lock_path = unlock.records_dir(Path(entry.pw_dir)).parent / f"update-{name}.lock"
+    lock_path = unlock.records_dir(Path(entry.pw_dir)).parent / f"update-{_name_tag(name)}.lock"
     busy = (
         f"Another lim run on this machine updates {name} right now. Wait until it has ended, "
         "then start again."

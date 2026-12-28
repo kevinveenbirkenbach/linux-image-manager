@@ -170,8 +170,10 @@ def update_image(
 
     def rebuild() -> None:
         change.apply()
-        guard.rebuild(
-            backend, root, session.boot_mount_path, refresh, changes_unlock=changes_unlock
+        boot = session.boot_mount_path
+        kept = guard.rebuild(backend, root, boot, refresh, changes_unlock=changes_unlock)
+        guard.require_unlock_entries(
+            backend, root, Path(session.boot_bind_target()), tor=tor, skip=kept
         )
 
     def steps() -> str:

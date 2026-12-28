@@ -50,6 +50,7 @@ class FakeRunner:
     def __init__(self):
         self.calls: list[tuple[str, list, str | None]] = []
         self.outputs: dict[str, str] = {}
+        self.defaults: dict[str, str] = {}
         self.failures: set[str] = set()
         self.returncodes: dict[str, int] = {}
         self.success_by_fragment: dict[str, bool] = {}
@@ -94,9 +95,10 @@ class FakeRunner:
         cmd = [str(part) for part in cmd]
         self.calls.append(("output", cmd, None))
         joined = " ".join(cmd)
-        for fragment, value in self.outputs.items():
-            if fragment in joined:
-                return value
+        for mapping in (self.outputs, self.defaults):
+            for fragment, value in mapping.items():
+                if fragment in joined:
+                    return value
         return ""
 
     def succeeds(self, cmd, *, sudo=False):

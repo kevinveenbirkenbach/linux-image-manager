@@ -19,6 +19,7 @@ NEW_TABLE_MODE = 0o600
 ORDER = "x-systemd.before"
 ONLY_FOR_THE_START = {"defaults", "auto", "noauto", "nofail"}
 CAN_DESTROY_DATA = {"plain", "swap", "tmp"}
+TEMP_PREFIX = ".lim-"
 
 
 def _fields(line: str) -> list[str]:
@@ -172,7 +173,7 @@ def appended(text: str, line: str) -> str:
 @system.finish_first()
 def replace_file(path: Path, content: bytes) -> None:
     target = path.resolve()
-    descriptor, copy = tempfile.mkstemp(dir=target.parent, prefix=".lim-")
+    descriptor, copy = tempfile.mkstemp(dir=target.parent, prefix=TEMP_PREFIX)
     try:
         with os.fdopen(descriptor, "wb") as handle:
             handle.write(content)
