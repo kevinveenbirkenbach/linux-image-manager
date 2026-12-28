@@ -23,7 +23,8 @@ the proposed answers; note them for step 4.
 
 If the chosen profile's command is not `guided`, stop here: name that
 command (`lim --type <command>`) and that the user runs it in their own
-terminal.
+terminal. It erases the disks it is given, so ask first whether anything on them
+is still needed.
 
 - x86 mini-PC: lim encrypts Raspberry Pi images only today, so this device
   stays unencrypted. lim asks for the image again; the profile's is an
@@ -37,6 +38,9 @@ Run the `lim-select-device` skill; it returns the target's by-id path and
 the kernel name lim asks for.
 
 ## 4. Hand-over
+
+Ask whether anything on this disk is still needed. If so, stop until the user
+has a copy and has opened it: lim erases the disk.
 
 Print, for the user to run in their own terminal:
 

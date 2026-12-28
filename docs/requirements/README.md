@@ -11,4 +11,4 @@
 | [007](007-clear-dialogues.md) | Clear dialogues in every lim command | open |
 | [008](008-weekly-image-build.md) | GitHub builds real images every week | open |
 | [009](009-storage-that-survives.md) | Storage that survives a changed name, a missing disk, a cancelled and a second run | open |
-| [010](010-help-skills.md) | Help skills for people who do not read code | proposed |
+| [010](010-help-skills.md) | Help skills for people who do not read code | open |

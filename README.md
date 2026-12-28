@@ -182,6 +182,31 @@ still there, copy the old folder into the new line and remove the old line.
 Only then remove the line of the lost disk from `/etc/crypttab` and its key file
 from `/etc/luks-keys`: `raid1-boot` looks for the lost disk there.
 
+### A New Passphrase
+
+A disk takes several passphrases and key files, and each opens it alone. Add a
+new passphrase before you take an old one out. As root, with the partition or
+disk that `lsblk -o NAME,SIZE,FSTYPE` shows as `crypto_LUKS` for `/dev/sdX1`:
+
+```bash
+cryptsetup luksAddKey /dev/sdX1                # asks for the old one, then twice for the new one
+cryptsetup open --test-passphrase /dev/sdX1    # type the new one: no message means it opens
+cryptsetup luksRemoveKey /dev/sdX1             # type the old one: it stops working
+```
+
+If the passphrase is lost but `single-boot` or `raid1-boot` registered the disk
+on this machine, the key file in its line of `/etc/crypttab` still opens it.
+Replace the first line with this one and leave out the last:
+
+```bash
+cryptsetup luksAddKey --key-file <key file> /dev/sdX1
+```
+
+For a RAID1 do this on both disks. If only a Tang server still opens a device,
+`lim` has no way to add a passphrase: copy the data while the device runs and
+set it up again. An image that `backup` made before opens with the old
+passphrase only.
+
 ### Backup and Restore
 
 `backup` needs the disk unmounted and as much free space as the disk is
@@ -236,7 +261,9 @@ Customize your environment in the `lim/configuration/` folder:
 ## Agent Skills and Hardware Profiles 🤖
 
 `skills/` holds agent skills that walk you through lim's tasks, starting
-with `lim-setup-device` for a new encrypted device. Link them into
+with `lim-first-steps` when you have never used lim. `lim-not-starting`,
+`lim-raid-half-lost` and `lim-key-lost` help when something went wrong. Link
+them into
 `~/.agents/skills` and `~/.claude/skills` with:
 
 ```bash

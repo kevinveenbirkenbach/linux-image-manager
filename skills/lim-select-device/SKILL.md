@@ -13,7 +13,10 @@ hand its name to lim. This skill writes nothing and runs no lim command.
    `lsblk -o NAME,SIZE,TYPE,MODEL` so both see the same devices.
 2. Ask for the disk as a `/dev/disk/by-id/` path. When the user gives a
    kernel name such as `/dev/sda`, list the matching by-id paths
-   (`ls -l /dev/disk/by-id/`) and ask again.
+   (`ls -l /dev/disk/by-id/`) and ask again. When the user does not know such
+   names, look at `lsblk` before and after the disk is plugged in: the new line
+   is the disk. Let them confirm its size and model, then look up the path
+   yourself.
 3. Resolve the chosen path with `readlink -f` and give the calling skill
    both: the by-id path and the kernel name, which lim asks for.
 
