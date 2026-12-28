@@ -9,7 +9,7 @@ from lim.image import crossarch
 from lim.image.acquire import cache, choosers, questions, tools, transfer, verify
 from lim.image.initramfs import can_encrypt, get_backend
 from lim.image.plan import ImagePlan
-from lim.image.security import hostkeys, unlock
+from lim.image.security import accounts, hostkeys, unlock
 from lim.image.security.encryption import configure_encryption
 from lim.image.security.tang.options import NO_TANG
 from lim.image.session import ImageSession, chroot_run, chroot_script
@@ -141,6 +141,7 @@ def _configure_login_user(session: ImageSession, user: str, password: str, pubke
     ui.info(f"Creating the login user {user}...")
     root = session.root_mount_path
     chroot_script(root, "login-user.sh", user, pubkey.read_text().strip(), SUDOERS_DROP_IN)
+    accounts.let_ssh_take_only_keys(root)
     chroot_run(
         root,
         ["chpasswd"],

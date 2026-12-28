@@ -1,0 +1,3 @@
+PUBLIC_KEY = (
+    "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGxpbS1zdGFuZC1pbi1rZXktZm9yLWl0cy10ZXN0cy0w lim-e2e\n"
+)

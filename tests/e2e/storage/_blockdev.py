@@ -86,6 +86,11 @@ def attach(backing: Path, *, partscan: bool) -> Drive:
     if partscan:
         argv.append("--partscan")
     device_path = run([*argv, str(backing)], stdin_text=None).stdout.strip()
+    try:
+        run(["udevadm", "settle"], stdin_text=None)
+    except subprocess.SubprocessError:
+        attempt(["losetup", "--detach", device_path])
+        raise
     return Drive(Device(Path(device_path).name))
 
 

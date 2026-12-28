@@ -1,5 +1,6 @@
 import pytest
 
+from tests._keys import PUBLIC_KEY
 from tests.e2e.image import _answers, _blockdev, _prerequisites
 
 pytestmark = [
@@ -21,7 +22,7 @@ def _refused(outcome, reason):
 @pytest.fixture
 def public_key(tmp_path):
     path = tmp_path / "id_ed25519.pub"
-    path.write_text("ssh-ed25519 AAAA-stand-in-public-key lim-e2e\n")
+    path.write_text(PUBLIC_KEY)
     return str(path)
 
 

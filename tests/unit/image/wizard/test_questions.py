@@ -1,3 +1,5 @@
+import base64
+
 import pytest
 
 from lim.core import device as device_module
@@ -6,16 +8,24 @@ from lim.image import raspberry, setup
 from lim.image.acquire import choosers, questions, tools
 from lim.image.plan import ImagePlan
 from lim.image.security.tang.options import NO_TANG
+from tests._keys import PUBLIC_KEY
 
-KEY = "ssh-ed25519 AAAA user@host\n"
+BLOB = PUBLIC_KEY.split()[1]
 PRIVATE_KEY = "-----BEGIN OPENSSH PRIVATE KEY-----\nb3Bl\n"
+POINT = bytes(65)
+
+
+def _blob(*parts):
+    return base64.b64encode(
+        b"".join(len(part).to_bytes(4, "big") + part for part in parts)
+    ).decode()
 
 
 @pytest.fixture
 def key(home):
     path = home / ".ssh/id.pub"
     path.parent.mkdir()
-    path.write_text(KEY)
+    path.write_text(PUBLIC_KEY)
     return path
 
 
@@ -35,9 +45,24 @@ def test_a_relative_key_path_is_kept_whole(key, answers, monkeypatch):
     [
         ("missing", None),
         ("id", PRIVATE_KEY),
-        ("both", PRIVATE_KEY + KEY),
+        ("both", PRIVATE_KEY + PUBLIC_KEY),
         ("notes.txt", "no key here\n"),
-        ("${HOME}.pub", KEY),
+        ("old.pub", "ssh-dss AAAAB3NzaC1kc3MAAAACMTI= user@host\n"),
+        ("comment.pub", f"# {PUBLIC_KEY}"),
+        ("cut.pub", f"ssh-ed25519 {BLOB[:-4]}\n"),
+        ("other.pub", f"ssh-rsa {BLOB}\n"),
+        ("empty.pub", "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5\n"),
+        ("short.pub", "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAAXg=\n"),
+        ("none.pub", "ssh-ed25519 user@host\n"),
+        ("curve.pub", f"ecdsa-sha2-nistp256 {_blob(b'ecdsa-sha2-nistp256', b'nistp384', POINT)}\n"),
+        ("known_hosts", f"pi.local {PUBLIC_KEY}"),
+        ("list.txt", f"- {PUBLIC_KEY}"),
+        ("web.pub", f"\u00a0{PUBLIC_KEY}"),
+        ("slash.pub", f'command="echo in\\" {PUBLIC_KEY}'),
+        ("option.pub", f"invalid-option {PUBLIC_KEY}"),
+        ("authority.pub", f"cert-authority {PUBLIC_KEY}"),
+        ("quote.pub", f'command="echo hi {PUBLIC_KEY}'),
+        ("${HOME}.pub", PUBLIC_KEY),
     ],
 )
 def test_a_path_without_a_public_key_is_asked_again(key, answers, name, content):
@@ -45,6 +70,37 @@ def test_a_path_without_a_public_key_is_asked_again(key, answers, name, content)
     if content is not None:
         wrong.write_text(content)
     answers(str(wrong), str(key))
+    assert questions.ask_public_key("key", required=True) == key
+
+
+def test_a_key_that_later_steps_cannot_read_is_asked_again(key, answers):
+    latin = key.with_name("latin.pub")
+    latin.write_bytes(PUBLIC_KEY.replace("lim-e2e", "Jürgen").encode("latin-1"))
+    answers(str(latin), str(key))
+    assert questions.ask_public_key("key", required=True) == key
+
+
+@pytest.mark.parametrize(
+    "before", ["# my laptop\n\n", 'command="echo \\"hi\\"",no-pty ', 'from="10.0.0.0/8",restrict ']
+)
+def test_a_key_may_have_a_comment_above_and_options_before_it(key, answers, before):
+    key.write_text(before + PUBLIC_KEY)
+    answers(str(key))
+    assert questions.ask_public_key("key", required=True) == key
+
+
+@pytest.mark.parametrize(
+    ("kind", "numbers"),
+    [
+        ("ssh-rsa", [b"\1\0\1", bytes(385)]),
+        ("ecdsa-sha2-nistp256", [b"nistp256", POINT]),
+        ("sk-ssh-ed25519@openssh.com", [bytes(32), b"ssh:"]),
+        ("sk-ecdsa-sha2-nistp256@openssh.com", [b"nistp256", POINT, b"ssh:"]),
+    ],
+)
+def test_every_other_kind_of_key_is_taken_too(key, answers, kind, numbers):
+    key.write_text(f"{kind} {_blob(kind.encode(), *numbers)} me@laptop\n")
+    answers(str(key))
     assert questions.ask_public_key("key", required=True) == key
 
 
@@ -93,8 +149,8 @@ def test_enter_takes_the_offered_login_name(answers):
 
 
 def test_a_button_of_the_case_needs_wget(answers, fake_runner):
-    answers("", "", "", "", "", "", "y")
-    raspberry.ask_about_the_system(ImagePlan(distribution="retropie"))
+    answers("", "", "", "door", "door", "", "", "y")
+    raspberry.ask_about_the_system(ImagePlan(distribution="retropie"), written=True)
     assert fake_runner.required == ["wget"]
 
 

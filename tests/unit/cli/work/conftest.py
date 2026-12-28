@@ -11,10 +11,10 @@ from lim import cli
 from lim.core import device, runner, ui
 from lim.image import crossarch, wizard
 from lim.image import setup as image_setup
+from tests._keys import PUBLIC_KEY
 from tests.unit.image.initramfs.remote._fakes import FULL_LISTING
 
 PASSPHRASE, PASSWORD = "correct horse battery", "front door key"
-KEY_LINE = "ssh-ed25519 AAAA user@host\n"
 LAST = ("last_question", "last_question_but_the_passphrase")
 
 
@@ -75,7 +75,7 @@ def machine(monkeypatch, tmp_path, fake_runner, home):
     fake_runner.outputs["losetup -Pf"] = "/dev/loop9"
     fake_runner.outputs["lsinit"] = FULL_LISTING
     fake_runner.success_by_fragment.update({" pacman ": False, "/root /usr/bin/env": True})
-    (home / "id.pub").write_text(KEY_LINE)
+    (home / "id.pub").write_text(PUBLIC_KEY)
     (tmp_path / "work").mkdir()
     monkeypatch.setattr(tempfile, "tempdir", str(tmp_path / "work"))
     monkeypatch.setattr(device, "is_block_device", lambda _path: True)

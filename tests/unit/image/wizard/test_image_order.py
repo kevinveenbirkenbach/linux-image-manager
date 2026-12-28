@@ -11,6 +11,7 @@ from lim.image import setup
 from lim.image.plan import DiskAnswers, ImagePlan, SystemAnswers
 from lim.image.security import accounts
 from lim.image.security.tang.options import NO_TANG
+from tests._keys import PUBLIC_KEY
 
 pytestmark = pytest.mark.usefixtures("fake_runner")
 
@@ -46,7 +47,7 @@ def work(monkeypatch, tmp_path):
 @pytest.fixture
 def every_answer(answers, home):
     key = home / "id.pub"
-    key.write_text("ssh-ed25519 AAAA user@host\n")
+    key.write_text(PUBLIC_KEY)
     image = ("linux", "y", "n", "y")
     disk = ("y", "ext4", PHRASE, PHRASE, "y", "7")
     passwords = (PASSWORD, "typo", PASSWORD, PASSWORD)
@@ -143,7 +144,8 @@ def test_cryptsetup_is_announced_only_for_a_kept_disk_that_lim_opens(
 ):
     monkeypatch.setattr(setup, "_configures_image", lambda _plan: configured)
     fake_runner.outputs["-s TYPE"] = kind
-    answers("sda", "linux", "n", "n", "n", *(["ext4", *[""] * 7] if configured else []))
+    system = ["ext4", *[""] * 3, PASSWORD, PASSWORD, *[""] * 3]
+    answers("sda", "linux", "n", "n", "n", *(system if configured else []))
     with mock.patch.object(setup, "_work_on_the_disk"):
         setup.run_setup(NO_TANG)
     opens = configured and kind == "crypto_LUKS"

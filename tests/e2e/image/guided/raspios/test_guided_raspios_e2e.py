@@ -137,9 +137,7 @@ def test_the_login_user_has_the_password_and_root_has_none(finished):
 
 
 def test_ssh_takes_only_the_key_and_sudo_the_password(finished):
-    settings = (finished.root / "etc/ssh/sshd_config").read_text().splitlines()
-    first = next(line for line in settings if line.startswith("PasswordAuthentication"))
-    assert first == "PasswordAuthentication no"
+    boot_side.assert_ssh_takes_only_keys(finished)
     sudoers = finished.root / "etc/sudoers.d/lim-login-user"
     assert sudoers.read_text() == f"{_answers.LOGIN_USER} ALL=(ALL:ALL) ALL\n"
     assert sudoers.stat().st_mode & 0o777 == 0o440

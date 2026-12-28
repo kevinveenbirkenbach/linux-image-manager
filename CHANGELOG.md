@@ -1,5 +1,35 @@
 # Changelog
 
+## [4.2.0] - 2026-12-28
+
+Added:
+
+- Agent skills: first steps, a device that does not start, a lost key or disk
+- README: a step that adds a new passphrase and takes an old one out
+
+Changed:
+
+- Image: with an SSH key, SSH takes no password from any user any more
+- Image: a new system that lim sets up needs an SSH key or a new password
+- Image: lim says when it writes an image with the login of its maker
+- Chroot: lim says that programs of the disk run as root on your machine
+
+Fixed:
+
+- Guided: password login over SSH is off on every system it sets up
+- Encrypted image: lim gives Linux time to show both parts of the download
+- Guided, image: lim refuses broken keys and, as SSH servers do, *ssh-dss*
+
+Upgrade notes:
+
+- Older devices: see that their SSH server refuses a login by password
+- Scripts that write a new system without a key: give a new password twice
+- Login by key plus password on a system you keep: it becomes key only
+
+Contributors:
+
+- [Kevin Veen-Birkenbach](https://veen.world)
+
 ## [4.1.8] - 2026-12-28
 
 Fixed:

@@ -49,6 +49,7 @@ def attached_loop(backing: Path) -> Iterator[str]:
         else:
             msg = f"every probed loop device collides with a mounted one: {attached}"
             raise RuntimeError(msg)
+        value(["udevadm", "settle"])
         yield attached[-1]
     finally:
         for device in attached:

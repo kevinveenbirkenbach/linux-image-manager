@@ -8,6 +8,7 @@ from lim.image.acquire import questions, retroflag
 from lim.image.plan import ImagePlan, SystemAnswers
 from lim.image.security.tang.options import NO_TANG
 from lim.image.session import ImageSession
+from tests._keys import PUBLIC_KEY
 
 CARD = PluggedDisk("mmcblk0", "plugged")
 
@@ -75,10 +76,11 @@ NO = dict.fromkeys(YES, False)
 class TestEveryAnswer:
     @pytest.fixture
     def configure(self, session, tmp_path, monkeypatch, fake_runner):
-        for folder in ("home/pi", "etc", "boot"):
+        for folder in ("home/pi", "etc/ssh", "boot"):
             (tmp_path / folder).mkdir(parents=True)
         (tmp_path / "etc/hostname").write_text("retropie\n")
-        (tmp_path / "id.pub").write_text("ssh-ed25519 AAAA user@host\n")
+        (tmp_path / "etc/ssh/sshd_config").touch()
+        (tmp_path / "id.pub").write_text(PUBLIC_KEY)
         session.boot_mount_path = tmp_path / "boot"
         fake_runner.success_by_fragment["/usr/bin/env"] = True
         installed = []
@@ -105,6 +107,7 @@ class TestEveryAnswer:
         assert fake_runner.find("apt-get", "upgrade")
         [typed] = [text for _, cmd, text in fake_runner.calls if cmd[-1] == "chpasswd"]
         assert typed == f"administrator:{DOOR}\nroot:{DOOR}\n"
+        assert len(fake_runner.find("/bin/bash", "-s", "--")) == 1
 
     @pytest.mark.usefixtures("answers")
     def test_each_no_leaves_the_system_as_it_is(self, configure, tmp_path, fake_runner):
@@ -115,3 +118,21 @@ class TestEveryAnswer:
         assert sorted(path.name for path in (tmp_path / "home/pi").iterdir()) == []
         for program in ("useradd", "upgrade", "chpasswd"):
             assert fake_runner.find(program) == []
+        assert fake_runner.find("/bin/bash", "-s", "--") == []
+
+
+@pytest.mark.parametrize(
+    ("written", "key", "typed"),
+    [
+        (True, "id.pub", [""]),
+        (True, "", ["", DOOR, DOOR]),
+        (False, "", [""]),
+    ],
+    ids=["a key lets the passwords stay", "a new image wants one", "a kept system keeps its own"],
+)
+def test_a_new_image_needs_a_key_or_a_password(tmp_path, answers, written, key, typed):
+    (tmp_path / "id.pub").write_text(PUBLIC_KEY)
+    path = str(tmp_path / key) if key else ""
+    answers(path, "n", "n", *typed, "", "n")
+    said = raspberry.ask_about_the_system(ImagePlan(distribution="arch"), written=written)
+    assert (said.public_key_path, said.password) == (path, typed[-1])
