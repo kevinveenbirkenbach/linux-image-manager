@@ -11,9 +11,9 @@ from pathlib import Path
 
 from lim.image.initramfs import get_backend
 from lim.image.security import hostkeys
-from tests.e2e.qemu import builder, config, timing, tor_net
-from tests.e2e.qemu.boot import unlock as boot_unlock
-from tests.e2e.qemu.config import QemuSpec
+from tests.e2e.qemu import _builder, _config, _timing, _tor_net
+from tests.e2e.qemu._config import QemuSpec
+from tests.e2e.qemu.boot import _unlock as boot_unlock
 
 IMAGE_ENV_NAME = "image.env"
 _SUDO_REFRESH_INTERVAL = 60
@@ -52,7 +52,7 @@ class _NullNet:
         pass
 
 
-TorNet = _NullNet | tor_net.PublicTorClient | tor_net.ChutneyNetwork
+TorNet = _NullNet | _tor_net.PublicTorClient | _tor_net.ChutneyNetwork
 
 
 def _free_port() -> int:
@@ -67,7 +67,7 @@ _PIN_DISTRIBUTION = {"arch": "arch", "debian": "raspios"}
 
 
 def choose_accel(arch: str) -> str:
-    native = not config.is_foreign(arch, platform.machine())
+    native = not _config.is_foreign(arch, platform.machine())
     if native and os.access("/dev/kvm", os.R_OK | os.W_OK):
         return "kvm"
     return "tcg"
@@ -112,15 +112,15 @@ def _acquire_sudo() -> _SudoKeepalive | None:
 def build_argv(cfg: HarnessConfig, env_names: list[str]) -> list[str]:
     qemu_dir = cfg.repo_root / "tests/e2e/qemu"
     if cfg.builder == "container":
-        return builder.container_build_argv(
-            qemu_dir / builder.CONTAINER_ENTRY,
+        return _builder.container_build_argv(
+            qemu_dir / _builder.CONTAINER_ENTRY,
             env_names,
             cfg.work_dir,
             cfg.repo_root,
-            builder.ARCH_CONTAINER_IMAGE,
+            _builder.ARCH_CONTAINER_IMAGE,
         )
     script = qemu_dir / _BUILD_SCRIPT[cfg.os_family]
-    return builder.host_build_argv(script, env_names, as_root=os.geteuid() == 0)
+    return _builder.host_build_argv(script, env_names, as_root=os.geteuid() == 0)
 
 
 def _build_image(cfg: HarnessConfig, ssh_key: Path, test_network_conf: Path | None) -> None:
@@ -159,15 +159,15 @@ def _pin_host_keys(cfg: HarnessConfig) -> None:
     if not keys:
         raise RuntimeError("lim found no initramfs host key in the built rootfs.")
     known_hosts = cfg.work_dir / "known_hosts"
-    known_hosts.write_text(hostkeys.replace_known_hosts("", config.HOST_KEY_ALIAS, keys))
+    known_hosts.write_text(hostkeys.replace_known_hosts("", _config.HOST_KEY_ALIAS, keys))
 
 
 def _make_tor_net(cfg: HarnessConfig):
     if cfg.unlock_transport == "direct":
         return _NullNet()
     if cfg.chutney_path is not None:
-        return tor_net.ChutneyNetwork(cfg.chutney_path, cfg.work_dir, cfg.chutney_network)
-    return tor_net.PublicTorClient(cfg.work_dir, DEFAULT_SOCKS_PORT)
+        return _tor_net.ChutneyNetwork(cfg.chutney_path, cfg.work_dir, cfg.chutney_network)
+    return _tor_net.PublicTorClient(cfg.work_dir, DEFAULT_SOCKS_PORT)
 
 
 def _load_spec(cfg: HarnessConfig, ssh_key: Path, net: TorNet) -> QemuSpec:
@@ -184,7 +184,7 @@ def _load_spec(cfg: HarnessConfig, ssh_key: Path, net: TorNet) -> QemuSpec:
         onion_address=env["ONION_ADDRESS"],
         passphrase=cfg.passphrase,
         ssh_key_path=ssh_key,
-        cpus=timing.guest_cpus(os.cpu_count()),
+        cpus=_timing.guest_cpus(os.cpu_count()),
         tor_control=net.control_socket,
         socks_port=net.socks_port,
         accel=choose_accel(cfg.arch),
@@ -231,11 +231,11 @@ def build(cfg: HarnessConfig, ssh_key: Path, net: TorNet) -> QemuSpec:
 
 
 def boot(cfg: HarnessConfig, spec: QemuSpec) -> None:
-    boot_unlock.boot_and_unlock(spec, timing.boot_budget(spec.accel, cfg.unlock_transport))
+    boot_unlock.boot_and_unlock(spec, _timing.boot_budget(spec.accel, cfg.unlock_transport))
 
 
 def boot_without(cfg: HarnessConfig, spec: QemuSpec, retired_onion: str) -> None:
-    budget = timing.boot_budget(spec.accel, cfg.unlock_transport)
+    budget = _timing.boot_budget(spec.accel, cfg.unlock_transport)
     boot_unlock.unlock_without(spec, budget, retired_onion)
 
 

@@ -11,7 +11,7 @@ from lim import cli
 from lim.core import device, runner, ui
 from lim.image import crossarch, wizard
 from lim.image import setup as image_setup
-from tests.unit.image.initramfs.remote.fakes import FULL_LISTING
+from tests.unit.image.initramfs.remote._fakes import FULL_LISTING
 
 PASSPHRASE, PASSWORD = "correct horse battery", "front door key"
 KEY_LINE = "ssh-ed25519 AAAA user@host\n"

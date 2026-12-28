@@ -12,7 +12,7 @@ from lim.core import ui
 from lim.image.initramfs.update import remote_target
 from lim.image.initramfs.update.remote_target import Connection
 from lim.image.security import hostkeys
-from tests.e2e import ssh_harness
+from tests.e2e import _ssh_harness
 from tests.e2e.fixtures import remote_operator
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -22,7 +22,7 @@ PATIENCE = 20
 pytestmark = [
     pytest.mark.e2e,
     pytest.mark.skipif(
-        None in (ssh_harness.SSHD, ssh_harness.SSH, ssh_harness.SSH_KEYGEN),
+        None in (_ssh_harness.SSHD, _ssh_harness.SSH, _ssh_harness.SSH_KEYGEN),
         reason="needs sshd, ssh and ssh-keygen",
     ),
 ]
@@ -35,8 +35,8 @@ def no_terminal(monkeypatch):
 
 @pytest.fixture
 def target(tmp_path):
-    client_key = ssh_harness.keygen(tmp_path / "client_key", "ed25519")
-    server = ssh_harness.FakeInitramfs(tmp_path / "server", client_key, "debian")
+    client_key = _ssh_harness.keygen(tmp_path / "client_key", "ed25519")
+    server = _ssh_harness.FakeInitramfs(tmp_path / "server", client_key, "debian")
     settings = server.config.read_text().partition("ForceCommand")[0]
     programs = f'SetEnv "PATH={FIXTURES / "programs"}:{os.defpath}"\n'
     server.config.write_text(settings + programs)

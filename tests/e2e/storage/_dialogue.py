@@ -1,7 +1,7 @@
 import os
 from pathlib import Path
 
-from tests.e2e.dialog import Outcome, Step, run_lim
+from tests.e2e._dialog import Outcome, Step, run_lim
 
 LIM_TIMEOUT_SECONDS = 300
 

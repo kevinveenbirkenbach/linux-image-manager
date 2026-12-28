@@ -2,7 +2,7 @@ import pytest
 
 from lim.core import ui
 from lim.image.initramfs.update import register, remote
-from tests.unit.image.initramfs.remote.fakes import (
+from tests.unit.image.initramfs.remote._fakes import (
     FULL_LISTING,
     RECEIVED_KEY,
     FakeSsh,

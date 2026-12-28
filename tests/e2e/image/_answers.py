@@ -1,5 +1,5 @@
-from tests.e2e.dialog import Step
-from tests.e2e.image.stage import (
+from tests.e2e._dialog import Step
+from tests.e2e.image._stage import (
     ARCH_RPI_VERSION,
     MANJARO_RELEASE,
     RASPIOS_VARIANT,

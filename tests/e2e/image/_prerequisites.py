@@ -4,7 +4,7 @@ import shutil
 import pytest
 
 from lim.image import crossarch
-from tests.e2e.image.source import artifacts
+from tests.e2e.image.source import _artifacts
 
 VERIFY_TOOLS = ("gpg", "gpgconf", "dirmngr", "wget", "mkfs.ext4", "mkfs.vfat", "mcopy", "sfdisk")
 ROOT_TOOLS = (
@@ -57,7 +57,7 @@ def cross_arch_ready() -> pytest.MarkDecorator:
 
 def raspberry_chroot() -> pytest.MarkDecorator:
     return pytest.mark.skipif(
-        artifacts.static_busybox() is None or not _runs_a_pi_4_image(),
+        _artifacts.static_busybox() is None or not _runs_a_pi_4_image(),
         reason="needs a statically linked busybox (busybox-static) and an aarch64 host or the "
         "qemu-aarch64 binfmt handler (qemu-user-static)",
     )

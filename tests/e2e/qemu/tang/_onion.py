@@ -6,7 +6,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
-from tests.e2e.qemu import tor_net
+from tests.e2e.qemu import _tor_net
 
 RAW_KEY_BYTES = 32
 HOSTNAME_TIMEOUT = 30
@@ -91,7 +91,7 @@ def onion_service(work_dir: Path, socket_path: Path) -> Iterator[OnionService]:
     )
     try:
         address = _await_hostname(service_dir, process)
-        tor_net.wait_for_bootstrap(work_dir / "tang-onion.log", process)
+        _tor_net.wait_for_bootstrap(work_dir / "tang-onion.log", process)
         yield OnionService(address, f"{AUTH_PREFIX}{private}")
     finally:
         process.terminate()

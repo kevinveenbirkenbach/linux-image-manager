@@ -5,8 +5,8 @@ import time
 import pytest
 
 from lim.image.session import CHROOT_SCRIPTS_PATH
-from tests.e2e import tor_harness
-from tests.e2e.qemu.boot import endpoint
+from tests.e2e import _tor_harness
+from tests.e2e.qemu.boot import _endpoint
 
 pytestmark = pytest.mark.skipif(shutil.which("tor") is None, reason="needs the tor binary")
 
@@ -35,7 +35,7 @@ def test_production_keygen_script_creates_an_onion_key_offline(workdir):
 
 @pytest.mark.e2e
 def test_onion_keygen_is_deterministic_and_offline(workdir):
-    address = tor_harness.generate_onion_keys(workdir / "onion", workdir / "data")
+    address = _tor_harness.generate_onion_keys(workdir / "onion", workdir / "data")
     assert address.endswith(".onion")
     assert len(address) == len("v" * 56) + len(".onion")
     for name in ("hs_ed25519_secret_key", "hs_ed25519_public_key", "hostname"):
@@ -46,27 +46,27 @@ def test_onion_keygen_is_deterministic_and_offline(workdir):
 def test_unlock_passphrase_travels_over_onion(workdir):
     onion_dir = workdir / "onion"
     data_dir = workdir / "data"
-    onion_address = tor_harness.generate_onion_keys(onion_dir, data_dir)
+    onion_address = _tor_harness.generate_onion_keys(onion_dir, data_dir)
 
-    backend_port = tor_harness.free_port()
-    socks_port = tor_harness.free_port()
+    backend_port = _tor_harness.free_port()
+    socks_port = _tor_harness.free_port()
     torrc = workdir / "torrc"
     control_socket = workdir / "control"
     log_path = workdir / "tor.log"
-    tor_harness.write_test_torrc(torrc, data_dir, onion_dir, backend_port)
+    _tor_harness.write_test_torrc(torrc, data_dir, onion_dir, backend_port)
 
-    dropbear = tor_harness.FakeDropbear(backend_port)
+    dropbear = _tor_harness.FakeDropbear(backend_port)
     dropbear.start()
-    service = tor_harness.start_onion_service(torrc, socks_port, control_socket, log_path)
+    service = _tor_harness.start_onion_service(torrc, socks_port, control_socket, log_path)
     try:
-        tor_harness.wait_bootstrapped(log_path, service)
+        _tor_harness.wait_bootstrapped(log_path, service)
 
-        deadline = time.monotonic() + tor_harness.ONION_PUBLISH_TIMEOUT
+        deadline = time.monotonic() + _tor_harness.ONION_PUBLISH_TIMEOUT
         while True:
             try:
-                endpoint.forget_failed_lookups(control_socket)
-                stream = tor_harness.socks5_connect(
-                    socks_port, onion_address, 22, tor_harness.ONION_CONNECT_TIMEOUT
+                _endpoint.forget_failed_lookups(control_socket)
+                stream = _tor_harness.socks5_connect(
+                    socks_port, onion_address, 22, _tor_harness.ONION_CONNECT_TIMEOUT
                 )
                 break
             except (OSError, RuntimeError) as exc:

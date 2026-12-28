@@ -1,11 +1,14 @@
 import os
 import shutil
 import subprocess
+from pathlib import Path
 
 import pytest
 
 from lim import config, packages
 from lim.core.errors import LimError
+
+BUILDER = Path(__file__).parents[1] / "fixtures/update-initramfs.sh"
 
 
 @pytest.fixture
@@ -59,8 +62,7 @@ class TestDeferredInitramfsBuilds:
     def root(self, tmp_path):
         builder = tmp_path / "usr/sbin/update-initramfs"
         builder.parent.mkdir(parents=True)
-        builder.write_text(f"#!/bin/sh\necho built >> {tmp_path}/builds\n")
-        builder.chmod(0o755)
+        shutil.copy(BUILDER, builder)
         return tmp_path
 
     def _install(self, root, fake_runner):
@@ -69,7 +71,8 @@ class TestDeferredInitramfsBuilds:
         given = [part for part in command if part.startswith("DPkg::Path=")]
         folders = given[0].removeprefix("DPkg::Path=") if given else "/usr/sbin"
         path = ":".join(f"{root}{folder}" for folder in folders.split(":"))
-        subprocess.run(["update-initramfs", "-u"], env={**os.environ, "PATH": path}, check=True)
+        env = {**os.environ, "PATH": path, "BUILDS": str(root / "builds")}
+        subprocess.run(["update-initramfs", "-u"], env=env, check=True)
 
     def _builds(self, root):
         log = root / "builds"

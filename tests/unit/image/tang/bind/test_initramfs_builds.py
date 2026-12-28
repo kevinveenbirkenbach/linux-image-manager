@@ -10,9 +10,10 @@ from lim.image.initramfs.initramfs_tools import InitramfsToolsBackend
 from lim.image.plan import ImagePlan
 from lim.image.security import encryption
 from lim.image.security.tang.options import NO_TANG
-from tests.unit.image.initramfs.boot_update_image import build_image
-from tests.unit.image.initramfs.remote.fakes import ROOT_ENTRY
+from tests.unit.image.initramfs._boot_update_image import build_image
+from tests.unit.image.initramfs.remote._fakes import ROOT_ENTRY
 
+BUILDER = Path(__file__).parents[4] / "fixtures/update-initramfs.sh"
 UNLOCK_LISTING = f"usr/sbin/dropbear\nroot-Ab12/.ssh/authorized_keys\n{ROOT_ENTRY}\n"
 
 
@@ -22,8 +23,7 @@ class Image:
         self.root = self.session.root_mount_path
         self.builder = self.root / "usr/sbin/update-initramfs"
         self.builder.parent.mkdir(parents=True, exist_ok=True)
-        self.builder.write_text("#!/bin/sh\n")
-        self.builder.chmod(0o755)
+        shutil.copy(BUILDER, self.builder)
         self.builds = []
         self.kernels = ["6.6-v8"]
         runner.outputs["lsinitramfs"] = UNLOCK_LISTING

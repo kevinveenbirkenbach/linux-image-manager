@@ -3,11 +3,11 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
-from tests.e2e.dialog import REPO_ROOT, Outcome, Step
+from tests.e2e._dialog import REPO_ROOT, Outcome, Step
 from tests.e2e.fixtures import account
-from tests.e2e.image import answers, blockdev
-from tests.e2e.image.guided import build, leftovers
-from tests.e2e.image.stage import World
+from tests.e2e.image import _answers, _blockdev
+from tests.e2e.image._stage import World
+from tests.e2e.image.guided import _guided_build, _leftovers
 
 TIMEOUT = 600
 PINNED_LIM = Path(__file__).with_name("_pinned_lim.py")
@@ -31,9 +31,9 @@ class Bench:
         path.write_text(text)
         return path
 
-    def order(self, device: str, command: list[str]) -> build.Order:
+    def order(self, device: str, command: list[str]) -> _guided_build.Order:
         arguments, env = self.world.lim_arguments(command), self.world.lim_env()
-        return build.Order(self.operator, device, arguments, env, TIMEOUT)
+        return _guided_build.Order(self.operator, device, arguments, env, TIMEOUT)
 
     def run(self, command: list[str], steps: list[Step]) -> Outcome:
         return account.run_lim_as(
@@ -57,7 +57,7 @@ class Bench:
     def boot_update(self, device: str, flags: list[str]) -> Outcome:
         return self.run(
             ["--type", "boot-update", *flags],
-            answers.boot_update(device, flags),
+            _answers.boot_update(device, flags),
         )
 
 
@@ -68,7 +68,7 @@ def bench(world: World, operator: str) -> Iterator[Bench]:
         yield opened
     finally:
         for image in opened.images.glob("*"):
-            blockdev.detach_backed_by(image)
+            _blockdev.detach_backed_by(image)
 
 
 @dataclass(frozen=True)
@@ -80,8 +80,8 @@ class Built:
 
 
 def built(opened: Bench, device: str, backing: Path) -> Built:
-    left_before = leftovers.folders()
-    public_key = opened.public_key("id_ed25519", build.PUBLIC_KEY)
+    left_before = _leftovers.folders()
+    public_key = opened.public_key("id_ed25519", _guided_build.PUBLIC_KEY)
     order = opened.order(device, ["--type", "guided", "--profile", "pi4"])
-    build.run_guided(order, answers.guided_pi4(device, str(public_key)))
+    _guided_build.run_guided(order, _answers.guided_pi4(device, str(public_key)))
     return Built(opened, device, backing, left_before)

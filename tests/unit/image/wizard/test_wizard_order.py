@@ -8,7 +8,7 @@ from lim.core.device import Device
 from lim.core.errors import LimError
 from lim.image import wizard
 from lim.image.plan import ImagePlan
-from tests.unit.image.wizard.wizard_stubs import stub_image_steps
+from tests.unit.image.wizard._wizard_stubs import stub_image_steps
 
 
 @pytest.fixture

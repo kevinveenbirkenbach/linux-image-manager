@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from lim.image.initramfs import mkinitcpio_hooks
-from tests.e2e.image import answers, blockdev
+from tests.e2e.image import _answers, _blockdev
 
 
 @dataclass(frozen=True)
@@ -41,11 +41,11 @@ def _opened(device: str, workdir: Path, options: str) -> Iterator[Disk]:
     luks = f"{device}p2"
     mapper_name = f"lim-e2e-check-{device.removeprefix('/dev/')}"
     with (
-        blockdev.mounted_with(options, f"{device}p1", workdir / "finished-boot") as boot,
-        blockdev.unlocked(luks, answers.LUKS_PHRASE, mapper_name) as mapper,
-        blockdev.mounted_with(options, mapper, workdir / "finished-root") as root,
+        _blockdev.mounted_with(options, f"{device}p1", workdir / "finished-boot") as boot,
+        _blockdev.unlocked(luks, _answers.LUKS_PHRASE, mapper_name) as mapper,
+        _blockdev.mounted_with(options, mapper, workdir / "finished-root") as root,
     ):
-        yield Disk(blockdev.uuid(f"{device}p1"), blockdev.uuid(luks), boot, root)
+        yield Disk(_blockdev.uuid(f"{device}p1"), _blockdev.uuid(luks), boot, root)
 
 
 def opened(device: str, workdir: Path) -> contextlib.AbstractContextManager[Disk]:

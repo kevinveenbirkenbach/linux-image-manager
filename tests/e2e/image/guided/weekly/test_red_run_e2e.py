@@ -4,20 +4,20 @@ import sys
 
 import pytest
 
-from tests.e2e.dialog import REPO_ROOT
-from tests.e2e.image import answers, prerequisites
+from tests.e2e._dialog import REPO_ROOT
+from tests.e2e.image import _answers, _prerequisites
 from tests.e2e.image.guided.weekly import _red_runs, _stand_in
 
 pytestmark = [
     pytest.mark.e2e_root,
-    prerequisites.root_tools(),
-    prerequisites.raspberry_chroot(),
-    prerequisites.cross_arch_ready(),
+    _prerequisites.root_tools(),
+    _prerequisites.raspberry_chroot(),
+    _prerequisites.cross_arch_ready(),
 ]
 
 SECRETS = {
-    "the passphrase": answers.LUKS_PHRASE,
-    "the login password": answers.LOGIN_PHRASE,
+    "the passphrase": _answers.LUKS_PHRASE,
+    "the login password": _answers.LOGIN_PHRASE,
     "a private key of the stand-in": _stand_in.PRIVATE_KEY,
     "a private key of OpenSSH": "PRIVATE KEY",
 }

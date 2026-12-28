@@ -1,1 +1,2 @@
 enable_uart=1
+initramfs initramfs-linux.img followkernel

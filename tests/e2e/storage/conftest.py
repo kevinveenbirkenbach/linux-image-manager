@@ -5,9 +5,9 @@ from pathlib import Path
 import pytest
 
 from lim.core import luks
-from tests.e2e.dialog import MAIN_PATH, Outcome, Step
-from tests.e2e.storage import blockdev
-from tests.e2e.storage.dialogue import lim_env, lim_ok
+from tests.e2e._dialog import MAIN_PATH, Outcome, Step
+from tests.e2e.storage import _blockdev
+from tests.e2e.storage._dialogue import lim_env, lim_ok
 
 BOOT_REGISTRY_PATHS = (luks.CRYPTTAB_PATH, luks.FSTAB_PATH, luks.LUKS_KEY_DIRECTORY)
 
@@ -24,15 +24,15 @@ def lim(tmp_path):
 
 @pytest.fixture
 def drives():
-    attached: list[blockdev.Drive] = []
-    folders = set(blockdev.MEDIA.glob("encrypteddrive-*"))
+    attached: list[_blockdev.Drive] = []
+    folders = set(_blockdev.MEDIA.glob("encrypteddrive-*"))
 
-    def attach(backing: Path, *, partscan: bool) -> blockdev.Drive:
-        attached.append(blockdev.attach(backing, partscan=partscan))
+    def attach(backing: Path, *, partscan: bool) -> _blockdev.Drive:
+        attached.append(_blockdev.attach(backing, partscan=partscan))
         return attached[-1]
 
     yield attach
-    blockdev.release_all(attached, folders)
+    _blockdev.release_all(attached, folders)
 
 
 def _save(path: Path, copy: Path) -> None:

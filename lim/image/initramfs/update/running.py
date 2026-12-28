@@ -6,7 +6,8 @@ from pathlib import Path
 
 from lim.core import fsutil, runner, system, ui
 from lim.core.errors import LimError
-from lim.image.initramfs import InitramfsBackend, detect_backend, old_keys
+from lim.image.initramfs import detect_backend, old_keys
+from lim.image.initramfs.base import InitramfsBackend
 from lim.image.initramfs.update import (
     backup,
     files,

@@ -6,9 +6,9 @@ import pytest
 from lim.core import runner
 from lim.core.errors import LimError
 from lim.image import backup
-from tests.e2e.storage import blockdev
+from tests.e2e.storage import _blockdev
 
-pytestmark = blockdev.ROOT_STORAGE
+pytestmark = _blockdev.ROOT_STORAGE
 
 SOURCE_MIB = 8
 FOLDER_MIB = 64
@@ -17,7 +17,7 @@ FOLDER_MIB = 64
 @pytest.fixture
 def source(drives, tmp_path):
     backing = tmp_path / "source.img"
-    backing.write_bytes(os.urandom(SOURCE_MIB * blockdev.MIB))
+    backing.write_bytes(os.urandom(SOURCE_MIB * _blockdev.MIB))
     return drives(backing, partscan=False), backing.read_bytes()
 
 
@@ -30,14 +30,14 @@ def folder(request, tmp_path):
         return
     if shutil.which("mkfs.vfat") is None:
         pytest.skip("needs mkfs.vfat")
-    backing = blockdev.sparse(tmp_path / "vfat.img", FOLDER_MIB)
-    blockdev.run(["mkfs.vfat", str(backing)], stdin_text=None)
-    blockdev.run(["mount", "-o", "loop", str(backing), str(images)], stdin_text=None)
+    backing = _blockdev.sparse(tmp_path / "vfat.img", FOLDER_MIB)
+    _blockdev.run(["mkfs.vfat", str(backing)], stdin_text=None)
+    _blockdev.run(["mount", "-o", "loop", str(backing), str(images)], stdin_text=None)
     yield images, False
-    blockdev.run(["umount", str(images)], stdin_text=None)
+    _blockdev.run(["umount", str(images)], stdin_text=None)
 
 
-def _back_up(say, drive: blockdev.Drive, image) -> None:
+def _back_up(say, drive: _blockdev.Drive, image) -> None:
     say(drive.device.name, str(image), "")
     backup.run_backup()
 
@@ -70,7 +70,7 @@ def test_a_backup_stopped_at_any_step_leaves_no_image_and_no_part(source, folder
 def test_a_file_another_program_puts_there_meanwhile_stays(source, folder, say, monkeypatch, name):
     drive, _ = source
     images, _ = folder
-    other = os.urandom(blockdev.MIB)
+    other = os.urandom(_blockdev.MIB)
     run = runner.run
 
     def while_it_copies(cmd, **options):

@@ -2,7 +2,7 @@ import pytest
 
 from lim.image import crossarch
 from lim.image.initramfs.initramfs_tools import InitramfsToolsBackend
-from tests.unit.image.initramfs.boot_update_image import build_image, plugged_device
+from tests.unit.image.initramfs._boot_update_image import build_image, plugged_device
 from tests.unit.image.initramfs.files._open_image import leave_open
 
 

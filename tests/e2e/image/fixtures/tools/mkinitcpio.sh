@@ -17,6 +17,7 @@ for hook in $hooks; do
     encryptssh) echo stand-in > "$stage/usr/bin/cryptsetup" ;;
     tor)
       put /usr/bin/tor usr/bin/tor
+      put /etc/tor/initramfs-onion/hostname etc/tor/onion/hostname
       put /etc/tor/initramfs-onion/hs_ed25519_secret_key etc/tor/onion/hs_ed25519_secret_key
       ;;
     dropbear)

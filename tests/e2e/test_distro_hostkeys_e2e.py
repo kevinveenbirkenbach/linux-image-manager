@@ -17,6 +17,7 @@ ARCH_SCRIPT = "tests/e2e/fixtures/hostkeys/arch.sh"
 DEBIAN_SCRIPT = "tests/e2e/fixtures/hostkeys/debian.sh"
 DEFERRAL_SCRIPT = "tests/e2e/fixtures/deferral/debian.sh"
 BOUNDARY = "=== lim no longer defers ==="
+SERVE_PORT = "2222"
 INITRAMFS_BUILD = "update-initramfs: Generating"
 
 
@@ -59,7 +60,7 @@ def _run_in(image: str, *script: str) -> str:
     ids=["arch", "bookworm", "trixie"],
 )
 def test_pinned_keys_equal_the_keys_dropbear_serves(image, script):
-    output = _run_in(image, script)
+    output = _run_in(image, script, SERVE_PORT)
     served = _keys(output, "SERVED ")
     pinned = _keys(output, "PINNED ")
     assert served, f"dropbear served no key:\n{output}"

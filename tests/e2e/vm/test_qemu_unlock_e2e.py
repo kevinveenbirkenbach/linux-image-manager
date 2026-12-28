@@ -5,9 +5,9 @@ from pathlib import Path
 
 import pytest
 
-from tests.e2e.qemu import builder
-from tests.e2e.qemu import config as qemu_config
-from tests.e2e.qemu.harness import HarnessConfig, run
+from tests.e2e.qemu import _builder
+from tests.e2e.qemu import _config as qemu_config
+from tests.e2e.qemu._harness import HarnessConfig, run
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 
@@ -17,10 +17,10 @@ _TRANSPORT = os.environ.get(
     "LIM_E2E_TRANSPORT",
     "direct",  # nocheck: clean.default-value -- optional knob; tor is the opt-in transport
 )
-_BUILDER = builder.choose_builder(_OS, has_pacstrap=shutil.which("pacstrap") is not None)
+_BUILDER = _builder.choose_builder(_OS, has_pacstrap=shutil.which("pacstrap") is not None)
 _REQUIRED = [
     qemu_config.qemu_binary(_ARCH),
-    *builder.required_build_tools(_OS, _ARCH, _BUILDER, platform.machine()),
+    *_builder.required_build_tools(_OS, _ARCH, _BUILDER, platform.machine()),
     "ssh",
     "ssh-keygen",
 ]

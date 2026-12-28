@@ -3,12 +3,13 @@ from dataclasses import dataclass
 from fnmatch import filter as matching
 from pathlib import Path
 
-from tests.e2e.image import blockdev
+from tests.e2e.image import _blockdev
 
 AUTHORIZED_KEYS = "root*/.ssh/authorized_keys"
 ED25519 = b"\0\0\0\x0bssh-ed25519"
 ED25519_LENGTH = 32
 PI_NETWORK_DRIVERS = ("genet", "broadcom")
+ONION_HOSTNAME = "etc/tor/onion/hostname"
 CPIO_START = b"070701"
 CPIO_END = re.compile(rb"0000000[bB]0{8}TRAILER!!!\0")
 
@@ -37,7 +38,7 @@ class Initramfs:
     modules: Path
 
     def _bsdtar(self, arguments: list[str], archive: bytes) -> bytes:
-        done = blockdev.run(["bsdtar", *arguments], archive)
+        done = _blockdev.run(["bsdtar", *arguments], archive)
         told = done.stderr.decode(errors="replace").strip()
         assert not done.returncode, f"{self.image.name} cannot be read: {told}"
         return done.stdout
@@ -66,6 +67,12 @@ class Initramfs:
             rows = [line.split() for line in self.content(table).decode().splitlines()]
             opened = [row[:2] for row in rows if row and not row[0].startswith("#")]
             assert opened == [root], f"{self.image.name} opens another disk: {opened}"
+
+    def assert_answers_at(self, address: str) -> None:
+        held = self.content(ONION_HOSTNAME).decode().strip()
+        assert held == address, (
+            f"{self.image.name} answers at {held!r}, the saved record names {address!r}"
+        )
 
     def assert_reaches_the_network_of_a_pi_4(self) -> None:
         built_in = (self.modules / "modules.builtin").read_text().split()

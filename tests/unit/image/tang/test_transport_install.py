@@ -5,6 +5,7 @@ import shutil
 import stat
 import subprocess
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import pytest
 
@@ -200,10 +201,10 @@ class TestTor:
 
     def test_proxy_port_is_the_socks_port_of_the_client_torrc(self):
         torrc = (transport.TANG_SOURCE_DIR / "torrc-client").read_text()
+        settings = dict(line.split(maxsplit=1) for line in torrc.splitlines())
         proxy = (transport.TANG_SOURCE_DIR / "proxy.env").read_text()
-        socks = re.search(r"^SocksPort 127\.0\.0\.1:(\d+)$", torrc, re.MULTILINE)
-        assert socks is not None
-        assert proxy.strip().endswith(f":{socks.group(1)}")
+        address = urlsplit(proxy.strip().partition("=")[2])
+        assert f"{address.hostname}:{address.port}" == settings["SocksPort"]
 
     def test_hostile_onion_name_writes_nothing(self, tmp_path, backend, tor_config, install):
         tor_config["tor"]["onion"] = "../../evil.onion"

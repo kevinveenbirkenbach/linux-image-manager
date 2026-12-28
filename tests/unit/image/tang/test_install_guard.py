@@ -8,7 +8,7 @@ from lim.image.initramfs.mkinitcpio import MkinitcpioBackend
 from lim.image.initramfs.transport import TRANSPORT_HOOK
 from lim.image.security import package_hooks
 from lim.image.security.tamper import records
-from tests.unit.image.initramfs.boot_update_image import WatchedImage
+from tests.unit.image.initramfs._boot_update_image import WatchedImage
 from tests.unit.image.tang.tamper.conftest import leave_failed_transaction
 
 FSTAB = "/dev/mapper/root / ext4 defaults 0 1\n/dev/mmcblk0p1 /boot vfat defaults 0 2\n"

@@ -14,7 +14,7 @@ from lim.image.security import encryption
 from lim.image.security.tamper import settings as tamper_settings
 from lim.image.security.tang import binding, flow, hashes
 from lim.image.security.tang.options import NO_TANG, TangOptions
-from tests.unit.image.initramfs.boot_update_image import (
+from tests.unit.image.initramfs._boot_update_image import (
     build_image,
     make_options,
     writes_images,

@@ -19,7 +19,7 @@ from lim.image.plan import ImagePlan
 from lim.image.security import hostkeys, unlock
 from lim.image.security.tang.options import NO_TANG
 from lim.image.session import ImageSession
-from tests.unit.image.initramfs.boot_update_image import (
+from tests.unit.image.initramfs._boot_update_image import (
     DISK_UUID,
     KEPT_ONION,
     build_image,
@@ -28,7 +28,7 @@ from tests.unit.image.initramfs.boot_update_image import (
     new_key_file,
     recorded_image,
 )
-from tests.unit.image.initramfs.remote.fakes import (
+from tests.unit.image.initramfs.remote._fakes import (
     SYSTEM_KEY,
     TrustLockHolds,
     pin_system,

@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from lim.core.device import Device
-from tests.e2e.dialog import Step
+from tests.e2e._dialog import Step
 
 MIB = 1024 * 1024
 TOOL_TIMEOUT_SECONDS = 120
@@ -183,6 +183,10 @@ def key_slots(device_path: str) -> int:
     dump = run(["cryptsetup", "luksDump", device_path], stdin_text=None).stdout
     keyslots = dump.partition("Keyslots:")[2].partition("Tokens:")[0]
     return sum(1 for line in keyslots.splitlines() if line.endswith(": luks2"))
+
+
+def written_on(name: str) -> str:
+    return f"written on {name}\n"
 
 
 def fill(luks_paths: list[str], payload: str, *, profile: str) -> str:

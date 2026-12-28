@@ -1,14 +1,24 @@
 # Changelog
 
+## [4.1.7] - 2026-12-27
+
+Fixed:
+
+- Unlock record: lim says when it cannot set the owner of a saved record
+
+Contributors:
+
+- [Kevin Veen-Birkenbach](https://veen.world): unlock record, weekly image test
+
 ## [4.1.6] - 2026-12-27
 
 Changed:
 
-- Remote update: a second run for a device is refused while one works
+- Remote update: a second run from the same home folder is refused meanwhile
 
 Fixed:
 
-- Raspberry Pi OS: a build or remote update needs the disk in the initramfs
+- Raspberry Pi OS: a build or remote update needs *crypttab* in the initramfs
 - Boot update: a kill leaves *cmdline.txt*, *HOOKS* and unlock keys whole
 - Guided image: old partition signatures of the disk are cleared
 - Images: package installs and initramfs builds no longer get *TMPDIR*

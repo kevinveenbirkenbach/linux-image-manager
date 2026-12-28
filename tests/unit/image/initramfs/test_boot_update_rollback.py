@@ -9,7 +9,7 @@ from lim.image.initramfs.initramfs_tools import InitramfsToolsBackend
 from lim.image.initramfs.update import backup
 from lim.image.initramfs.update import run as boot_update
 from lim.image.security.tang.options import NO_TANG
-from tests.unit.image.initramfs.boot_update_image import (
+from tests.unit.image.initramfs._boot_update_image import (
     build_image,
     digest,
     image_with_new_key,

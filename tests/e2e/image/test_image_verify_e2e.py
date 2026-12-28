@@ -6,11 +6,11 @@ from lim import catalog
 from lim.core.errors import LimError
 from lim.image.acquire import choosers, transfer, verify
 from lim.image.plan import ImagePlan
-from tests.e2e.image import prerequisites
-from tests.e2e.image.source import artifacts
-from tests.e2e.image.stage import ARCH_RPI_VERSION, MANJARO_RELEASE
+from tests.e2e.image import _prerequisites
+from tests.e2e.image._stage import ARCH_RPI_VERSION, MANJARO_RELEASE
+from tests.e2e.image.source import _artifacts
 
-pytestmark = [pytest.mark.e2e, prerequisites.verify_tools()]
+pytestmark = [pytest.mark.e2e, _prerequisites.verify_tools()]
 
 PROXY_VARIABLES = ("http_proxy", "HTTP_PROXY", "https_proxy", "HTTPS_PROXY")
 TARBALL = b"stand-in for an Arch Linux ARM root filesystem tarball\n"
@@ -58,14 +58,14 @@ def test_signature_of_an_unpinned_key_is_refused(world, acquire, foreign_signer)
 
 
 def test_disk_image_with_the_pinned_checksum_is_accepted(world, acquire, tmp_path):
-    image = artifacts.disk_image_xz(tmp_path / "disk.img.xz", tmp_path).read_bytes()
+    image = _artifacts.disk_image_xz(tmp_path / "disk.img.xz", tmp_path).read_bytes()
     world.publish_disk(image, image)
     acquire("manjaro", MANJARO_RELEASE)
     assert world.downloaded() == [world.disk_image]
 
 
 def test_disk_image_with_another_checksum_is_refused(world, acquire, tmp_path):
-    image = artifacts.disk_image_xz(tmp_path / "disk.img.xz", tmp_path).read_bytes()
+    image = _artifacts.disk_image_xz(tmp_path / "disk.img.xz", tmp_path).read_bytes()
     world.publish_disk(image + b"\0", image)
     with pytest.raises(LimError, match="Verification failed"):
         acquire("manjaro", MANJARO_RELEASE)

@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.unit.catalog.publisher import Publisher
+from tests.unit.catalog._publisher import Publisher
 
 SCRIPT = Path(__file__).resolve().parents[3] / ".github" / "scripts" / "check_sources.py"
 SPEC = importlib.util.spec_from_file_location("check_sources", SCRIPT)

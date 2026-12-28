@@ -32,7 +32,7 @@ install_system_onion() {
   install -d "$work_dir/system-onion-keygen"
   generate_onion_keys "$rootfs/$SYSTEM_ONION_DIR" "$work_dir/system-onion-keygen"
   system_chroot "$rootfs" chown -R debian-tor:debian-tor "/$SYSTEM_ONION_DIR"
-  printf 'HiddenServiceDir /%s\nHiddenServicePort 22 127.0.0.1:22\n' "$SYSTEM_ONION_DIR" \
+  printf 'HiddenServiceDir /%s\nHiddenServicePort 22\n' "$SYSTEM_ONION_DIR" \
     >> "$rootfs/etc/tor/torrc"
   append_test_network_conf "$rootfs/etc/tor/torrc" "$network_conf"
 }

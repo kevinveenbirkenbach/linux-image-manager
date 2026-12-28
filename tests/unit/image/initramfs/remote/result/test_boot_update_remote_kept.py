@@ -5,12 +5,12 @@ import pytest
 from lim.core.errors import LimError
 from lim.image.initramfs import keygen
 from lim.image.initramfs.update import register, remote, remote_target
-from tests.unit.image.initramfs.boot_update_image import (
+from tests.unit.image.initramfs._boot_update_image import (
     KEPT_ONION,
     make_options,
     new_key_file,
 )
-from tests.unit.image.initramfs.remote.fakes import read_record
+from tests.unit.image.initramfs.remote._fakes import read_record
 from tests.unit.image.initramfs.remote.result._target import (
     MODE,
     ROTATE,

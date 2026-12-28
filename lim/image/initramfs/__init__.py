@@ -37,4 +37,4 @@ def detect_backend(root: Path) -> InitramfsBackend:
     )
 
 
-__all__ = ["InitramfsBackend", "can_encrypt", "detect_backend", "get_backend"]
+__all__ = ["can_encrypt", "detect_backend", "get_backend"]

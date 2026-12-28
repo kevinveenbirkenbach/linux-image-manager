@@ -7,12 +7,12 @@ import pytest
 
 from lim.image.session import chroot_run, chroot_script
 from lim.image.wizard import SUDOERS_DROP_IN
-from tests.e2e.image import answers, prerequisites
-from tests.e2e.image.guided import build
+from tests.e2e.image import _answers, _prerequisites
+from tests.e2e.image.guided import _guided_build
 from tests.e2e.image.guided.raspios import _rules as rules
 from tests.e2e.image.source import _raspios as raspios
 
-pytestmark = [pytest.mark.e2e_root, prerequisites.root_tools(), prerequisites.raspberry_chroot()]
+pytestmark = [pytest.mark.e2e_root, _prerequisites.root_tools(), _prerequisites.raspberry_chroot()]
 
 SEARCH_PATH = "PATH=/usr/sbin:/usr/bin:/sbin:/bin"
 DEVICES = {"null": (1, 3), "urandom": (1, 9)}
@@ -52,10 +52,12 @@ def test_a_stand_in_keeps_the_rules_of_the_real_program(chroot, name):
 
 def test_an_image_without_a_first_user_gets_the_login_user(chroot):
     chroot_run(chroot, ["userdel", "-r", "pi"])
-    chroot_script(chroot, "login-user.sh", answers.LOGIN_USER, build.PUBLIC_KEY, SUDOERS_DROP_IN)
+    chroot_script(
+        chroot, "login-user.sh", _answers.LOGIN_USER, _guided_build.PUBLIC_KEY, SUDOERS_DROP_IN
+    )
     users = (chroot / "etc/passwd").read_text().splitlines()
-    [user] = [line.split(":") for line in users if line.startswith(f"{answers.LOGIN_USER}:")]
-    assert user[5:] == [f"/home/{answers.LOGIN_USER}", "/bin/bash"]
+    [user] = [line.split(":") for line in users if line.startswith(f"{_answers.LOGIN_USER}:")]
+    assert user[5:] == [f"/home/{_answers.LOGIN_USER}", "/bin/bash"]
     keys = chroot / user[5].lstrip("/") / ".ssh/authorized_keys"
-    assert build.PUBLIC_KEY in keys.read_text()
+    assert _guided_build.PUBLIC_KEY in keys.read_text()
     assert keys.stat().st_uid == int(user[2])

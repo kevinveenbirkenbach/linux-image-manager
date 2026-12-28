@@ -6,13 +6,13 @@ from pathlib import Path
 import pytest
 
 from lim.image.initramfs.update import backup
-from tests.e2e.dialog import MAIN_PATH, run_lim
-from tests.e2e.image import answers, blockdev, prerequisites, stage
-from tests.e2e.image.source import artifacts
+from tests.e2e._dialog import MAIN_PATH, run_lim
+from tests.e2e.image import _answers, _blockdev, _prerequisites, _stage
+from tests.e2e.image.source import _artifacts
 
 pytestmark = [
     pytest.mark.e2e_root,
-    prerequisites.root_tools(),
+    _prerequisites.root_tools(),
     pytest.mark.usefixtures("image_cache"),
 ]
 
@@ -28,10 +28,10 @@ def _flash(world, steps):
 
 
 def _flash_arch(world, target, folder, tools):
-    stage.publish_rootfs(world, folder, tools)
+    _stage.publish_rootfs(world, folder, tools)
     public_key = folder / "id_ed25519.pub"
     public_key.write_text(PUBLIC_KEY)
-    return _flash(world, answers.arch_image(target, str(public_key)))
+    return _flash(world, _answers.arch_image(target, str(public_key)))
 
 
 def _boot_update(world, target, home, flags):
@@ -39,7 +39,7 @@ def _boot_update(world, target, home, flags):
     return run_lim(
         world.lim_arguments(["--type", "boot-update", *flags]),
         main_path=MAIN_PATH,
-        steps=answers.boot_update(target, flags),
+        steps=_answers.boot_update(target, flags),
         env={**world.lim_env(), "HOME": str(home)},
         timeout=FLOW_TIMEOUT,
     )
@@ -48,15 +48,15 @@ def _boot_update(world, target, home, flags):
 @contextlib.contextmanager
 def _copied_root(target, mountpoint):
     root_partition = f"{target}p2"
-    assert blockdev.is_luks(root_partition)
+    assert _blockdev.is_luks(root_partition)
     mapper_name = f"lim-e2e-check-{target.removeprefix('/dev/')}"
     with (
-        blockdev.unlocked(root_partition, answers.LUKS_PHRASE, mapper_name) as mapper,
-        blockdev.mounted(mapper, mountpoint) as root,
+        _blockdev.unlocked(root_partition, _answers.LUKS_PHRASE, mapper_name) as mapper,
+        _blockdev.mounted(mapper, mountpoint) as root,
     ):
         release = "etc/lim-e2e-release"
-        assert (root / release).read_bytes() == (artifacts.ROOTFS / release).read_bytes()
-        assert not (root / artifacts.STOCK_HOST_KEY).exists()
+        assert (root / release).read_bytes() == (_artifacts.ROOTFS / release).read_bytes()
+        assert not (root / _artifacts.STOCK_HOST_KEY).exists()
         yield root
 
 
@@ -69,28 +69,28 @@ def _digest(tree):
 
 
 def _snapshot(target, tmp_path, label):
-    with blockdev.mounted(f"{target}p1", tmp_path / f"{label}-boot") as boot:
+    with _blockdev.mounted(f"{target}p1", tmp_path / f"{label}-boot") as boot:
         boot_files = _digest(boot)
     with _copied_root(target, tmp_path / f"{label}-root") as root:
         return boot_files, _digest(root)
 
 
-@prerequisites.raspberry_chroot()
+@_prerequisites.raspberry_chroot()
 def test_signed_arch_tarball_lands_on_a_luks_root_with_the_pi_configured(world, target, tmp_path):
-    _flash_arch(world, target, tmp_path, artifacts.stand_ins())
+    _flash_arch(world, target, tmp_path, _artifacts.stand_ins())
 
     assert world.downloaded() == [world.arch_image, f"{world.arch_image}.sig"]
     assert world.mirror.key_lookups()
-    luks_uuid = blockdev.uuid(f"{target}p2")
-    boot_uuid = blockdev.uuid(f"{target}p1")
-    with blockdev.mounted(f"{target}p1", tmp_path / "boot") as boot:
+    luks_uuid = _blockdev.uuid(f"{target}p2")
+    boot_uuid = _blockdev.uuid(f"{target}p1")
+    with _blockdev.mounted(f"{target}p1", tmp_path / "boot") as boot:
         assert f"cryptdevice=UUID={luks_uuid}:" in (boot / "cmdline.txt").read_text()
         assert (boot / "config.txt").read_bytes() == (
-            artifacts.ROOTFS / "boot/config.txt"
+            _artifacts.ROOTFS / "boot/config.txt"
         ).read_bytes()
     with _copied_root(target, tmp_path / "root") as root:
         assert not list((root / "boot").iterdir())
-        assert (root / "etc/hostname").read_text().strip() == answers.HOSTNAME
+        assert (root / "etc/hostname").read_text().strip() == _answers.HOSTNAME
         assert (root / "etc/sudoers.d/alarm").is_file()
         assert (root / "home/alarm/.ssh/authorized_keys").read_text() == PUBLIC_KEY
         assert (root / "etc/dropbear/root_key").read_text() == PUBLIC_KEY
@@ -99,14 +99,14 @@ def test_signed_arch_tarball_lands_on_a_luks_root_with_the_pi_configured(world, 
         assert f"/dev/mapper/linux-image-manager-{luks_uuid}  / " in fstab
         assert f"UUID={boot_uuid}" in fstab
         assert "encryptssh" in (root / "etc/mkinitcpio.conf").read_text()
-        assert "mkinitcpio -vP" in (root / artifacts.TOOL_LOG).read_text()
+        assert "mkinitcpio -vP" in (root / _artifacts.TOOL_LOG).read_text()
 
 
 def test_checksummed_disk_image_is_written_to_the_device_as_is(world, target, tmp_path):
-    image = artifacts.disk_image_xz(tmp_path / "disk.img.xz", tmp_path).read_bytes()
+    image = _artifacts.disk_image_xz(tmp_path / "disk.img.xz", tmp_path).read_bytes()
     world.publish_disk(image, image)
 
-    _flash(world, answers.disk_image(target))
+    _flash(world, _answers.disk_image(target))
 
     assert world.downloaded() == [world.disk_image]
     raw = lzma.decompress(image)
@@ -114,9 +114,9 @@ def test_checksummed_disk_image_is_written_to_the_device_as_is(world, target, tm
         assert device.read(len(raw)) == raw
 
 
-@prerequisites.raspberry_chroot()
+@_prerequisites.raspberry_chroot()
 def test_boot_update_adds_a_key_once_and_check_turns_current(world, target, tmp_path):
-    _flash_arch(world, target, tmp_path, artifacts.stand_ins())
+    _flash_arch(world, target, tmp_path, _artifacts.stand_ins())
     new_key = tmp_path / "new.pub"
     new_key.write_text(NEW_KEY)
     home = tmp_path / "home"
@@ -136,15 +136,15 @@ def test_boot_update_adds_a_key_once_and_check_turns_current(world, target, tmp_
     with _copied_root(target, tmp_path / "root") as root:
         assert (root / "etc/dropbear/root_key").read_text() == PUBLIC_KEY + NEW_KEY
         assert (root / "etc/dropbear/root_key").stat().st_mode & 0o777 == 0o600
-        assert (root / artifacts.TOOL_LOG).read_text().count("mkinitcpio -vP") == 3
-    backups = sorted((home / backup.BACKUPS_SUBPATH / answers.HOSTNAME).iterdir())
+        assert (root / _artifacts.TOOL_LOG).read_text().count("mkinitcpio -vP") == 3
+    backups = sorted((home / backup.BACKUPS_SUBPATH / _answers.HOSTNAME).iterdir())
     assert len(backups) == 2
     assert all(entry.stat().st_mode & 0o777 == 0o700 for entry in backups)
 
 
-@prerequisites.raspberry_chroot()
+@_prerequisites.raspberry_chroot()
 def test_boot_update_restores_the_backup_after_a_failed_tor_setup(world, target, tmp_path):
-    without_tor = [tool for tool in artifacts.stand_ins() if tool.stem != "tor"]
+    without_tor = [tool for tool in _artifacts.stand_ins() if tool.stem != "tor"]
     _flash_arch(world, target, tmp_path, without_tor)
     new_key = tmp_path / "new.pub"
     new_key.write_text(NEW_KEY)

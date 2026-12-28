@@ -11,7 +11,7 @@ from lim.image import setup, wizard
 from lim.image.acquire import cache, transfer
 from lim.image.plan import ImagePlan
 from lim.image.security.tang.options import NO_TANG
-from tests.unit.image.wizard.wizard_stubs import stub_image_steps
+from tests.unit.image.wizard._wizard_stubs import stub_image_steps
 
 NAME = "pi.iso"
 

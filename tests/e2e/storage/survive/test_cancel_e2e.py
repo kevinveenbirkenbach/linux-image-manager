@@ -17,17 +17,17 @@ from lim.core import luks
 from lim.core.errors import LimError
 from lim.image import backup
 from lim.storage import encrypt, raid1, single_drive
-from tests.e2e.dialog import MAIN_PATH, Step, _await_marker, _Transcript
-from tests.e2e.storage import blockdev
-from tests.e2e.storage.dialogue import lim_env
+from tests.e2e._dialog import MAIN_PATH, Step, _await_marker, _Transcript
+from tests.e2e.storage import _blockdev
+from tests.e2e.storage._dialogue import lim_env
 
-pytestmark = blockdev.BOOT_STORAGE
+pytestmark = _blockdev.BOOT_STORAGE
 
-OLD_CONTENT = b"old content " * (blockdev.MIB // 12)
+OLD_CONTENT = b"old content " * (_blockdev.MIB // 12)
 WAIT_SECONDS = 120
 
 
-def _name(drive: blockdev.Drive) -> str:
+def _name(drive: _blockdev.Drive) -> str:
     return drive.device.name
 
 
@@ -45,7 +45,7 @@ def test_single_boot_stopped_at_any_step_leaves_no_trace(single, say, state, sto
     seen = stopper.every_stop(register, check)
 
     assert any("luksAddKey" in step for step in seen)
-    assert blockdev.key_slots(drive.partition_path) == 2
+    assert _blockdev.key_slots(drive.partition_path) == 2
 
 
 def test_raid1_boot_stopped_at_any_step_leaves_no_trace(pair, say, state, stopper):
@@ -61,7 +61,7 @@ def test_raid1_boot_stopped_at_any_step_leaves_no_trace(pair, say, state, stoppe
 
     stopper.every_stop(register, check)
 
-    assert [blockdev.key_slots(path) for path in paths] == [2, 2]
+    assert [_blockdev.key_slots(path) for path in paths] == [2, 2]
 
 
 def test_mount_stopped_at_any_step_closes_the_drive_again(single, say, state, stopper):
@@ -77,54 +77,54 @@ def test_mount_stopped_at_any_step_closes_the_drive_again(single, say, state, st
 
     stopper.every_stop(mount, check)
 
-    folder = blockdev.MEDIA / blockdev.lasting_name(drive.partition_path)
+    folder = _blockdev.MEDIA / _blockdev.lasting_name(drive.partition_path)
     assert os.path.ismount(folder)
 
 
 def _run_what_lim_names(said: str) -> None:
     left = [line for line in said.splitlines() if "Left behind: " in line]
     for command in re.findall(r'"([^"]+)"', " ".join(left)):
-        blockdev.run(["bash", "-c", command], stdin_text=None)
+        _blockdev.run(["bash", "-c", command], stdin_text=None)
 
 
-def _assert_free(drives: list[blockdev.Drive], step: str) -> None:
-    paths = [path for drive in drives for path in blockdev.nodes(drive)]
-    assert not any(blockdev.mappings(drive) for drive in drives), step
+def _assert_free(drives: list[_blockdev.Drive], step: str) -> None:
+    paths = [path for drive in drives for path in _blockdev.nodes(drive)]
+    assert not any(_blockdev.mappings(drive) for drive in drives), step
     assert not any(luks.is_luks(path) for path in paths), step
     assert not list(Path(tempfile.gettempdir()).glob("lim-mount-*")), step
 
 
-def _refill(drives: list[blockdev.Drive]) -> None:
+def _refill(drives: list[_blockdev.Drive]) -> None:
     for drive in drives:
-        blockdev.overwrite_head(drive.device.path, OLD_CONTENT)
+        _blockdev.overwrite_head(drive.device.path, OLD_CONTENT)
 
 
-def _assert_said_whose_content_is_gone(drives: list[blockdev.Drive], step: str, said: str) -> None:
+def _assert_said_whose_content_is_gone(drives: list[_blockdev.Drive], step: str, said: str) -> None:
     for drive in drives:
-        kept = blockdev.head(drive.device.path).startswith(OLD_CONTENT)
+        kept = _blockdev.head(drive.device.path).startswith(OLD_CONTENT)
         assert kept != (f"{drive.device.path}, {encrypt.HALF_DONE}" in said), step
 
 
-def _finish_with_mount(drives: list[blockdev.Drive], say, step: str) -> None:
+def _finish_with_mount(drives: list[_blockdev.Drive], say, step: str) -> None:
     for drive in drives[:-1]:
         say(_name(drive))
         with pytest.raises(LimError, match="1 of 2 disks"):
             single_drive.mount()
     say(_name(drives[-1]))
     single_drive.mount()
-    folder = Path(blockdev.mounts_of(blockdev.mappings(drives[0])[0])[0])
-    assert folder.parent == blockdev.MEDIA, step
+    folder = Path(_blockdev.mounts_of(_blockdev.mappings(drives[0])[0])[0])
+    assert folder.parent == _blockdev.MEDIA, step
     assert folder.stat().st_mode & 0o777 == 0o700, step
     say(_name(drives[0]))
     single_drive.umount()
-    for path in [path for drive in drives for path in reversed(blockdev.nodes(drive))]:
-        blockdev.run(["wipefs", "--all", "--force", path], stdin_text=None)
+    for path in [path for drive in drives for path in reversed(_blockdev.nodes(drive))]:
+        _blockdev.run(["wipefs", "--all", "--force", path], stdin_text=None)
 
 
 @pytest.fixture(params=[1, 2], ids=["single", "raid1"])
 def used_drives(drives, tmp_path, request):
     members = [
-        drives(blockdev.sparse(tmp_path / f"{number}.img", 320), partscan=True)
+        drives(_blockdev.sparse(tmp_path / f"{number}.img", 320), partscan=True)
         for number in range(request.param)
     ]
     _refill(members)
@@ -156,11 +156,11 @@ def test_a_stopped_set_up_says_what_is_left_and_can_run_again(used_drives, say, 
 
     stopper.every_stop(set_up, check)
 
-    assert blockdev.mappings(used_drives[0])
+    assert _blockdev.mappings(used_drives[0])
 
 
 def test_a_stopped_backup_leaves_no_image(drives, say, stopper, capsys, tmp_path):
-    drive = drives(blockdev.sparse(tmp_path / "drive.img", 8), partscan=False)
+    drive = drives(_blockdev.sparse(tmp_path / "drive.img", 8), partscan=False)
     folder = tmp_path / "images"
     folder.mkdir()
 
@@ -178,14 +178,14 @@ def test_a_stopped_backup_leaves_no_image(drives, say, stopper, capsys, tmp_path
 
     stopper.every_stop(run, check)
 
-    assert blockdev.sha256(folder / "backup.img") == blockdev.sha256(tmp_path / "drive.img")
+    assert _blockdev.sha256(folder / "backup.img") == _blockdev.sha256(tmp_path / "drive.img")
 
 
 def test_a_stopped_restore_says_that_the_drive_is_incomplete(
     drives, say, stopper, capsys, tmp_path
 ):
-    drive = drives(blockdev.sparse(tmp_path / "drive.img", 8), partscan=False)
-    image = blockdev.sparse(tmp_path / "backup.img", 8)
+    drive = drives(_blockdev.sparse(tmp_path / "drive.img", 8), partscan=False)
+    image = _blockdev.sparse(tmp_path / "backup.img", 8)
 
     def run() -> None:
         capsys.readouterr()
@@ -227,7 +227,7 @@ def _await_hidden_input(terminal: int, deadline: float) -> None:
 
 
 @pytest.mark.parametrize("number", [signal.SIGINT, signal.SIGTERM, signal.SIGHUP])
-@pytest.mark.parametrize("passphrase", ["", f"{blockdev.THROWAWAY_LUKS_PHRASE}\n"])
+@pytest.mark.parametrize("passphrase", ["", f"{_blockdev.THROWAWAY_LUKS_PHRASE}\n"])
 def test_a_signal_while_the_key_is_added_leaves_no_trace(
     single, state, tmp_path, number, passphrase
 ):

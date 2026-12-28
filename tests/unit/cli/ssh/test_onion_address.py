@@ -6,7 +6,7 @@ import pytest
 
 from lim import cli
 from lim.image.security import hostkeys
-from tests.unit.image.initramfs.remote.fakes import saved_record
+from tests.unit.image.initramfs.remote._fakes import saved_record
 
 FAKE_SSH = Path(__file__).parents[3] / "fixtures/ssh.sh"
 REACHED = {"x.onion.": "x.onion", "X.Onion.": "X.Onion", "x.onion": "x.onion", "pi.lan.": "pi.lan."}

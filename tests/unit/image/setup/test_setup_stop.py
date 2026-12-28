@@ -12,7 +12,7 @@ from lim.core.device import Device
 from lim.core.errors import LimError
 from lim.image.initramfs.initramfs_tools import InitramfsToolsBackend
 from lim.image.session import ImageSession
-from tests.unit.image.initramfs.boot_update_image import (
+from tests.unit.image.initramfs._boot_update_image import (
     signal_before,
     stopped_at_every_line,
 )

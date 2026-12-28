@@ -8,11 +8,11 @@ import pytest
 from lim.image.initramfs.update.remote_target import Connection
 from tests.e2e.fixtures import remote_operator
 from tests.e2e.fixtures.remote_operator import Operator
-from tests.e2e.qemu import harness, timing
-from tests.e2e.qemu.boot import endpoint
-from tests.e2e.qemu.boot import unlock as boot_unlock
-from tests.e2e.qemu.config import QemuSpec
-from tests.e2e.qemu.harness import HarnessConfig
+from tests.e2e.qemu import _harness, _timing
+from tests.e2e.qemu._config import QemuSpec
+from tests.e2e.qemu._harness import HarnessConfig
+from tests.e2e.qemu.boot import _endpoint
+from tests.e2e.qemu.boot import _unlock as boot_unlock
 
 GUEST_NAME = "lim-e2e"
 SYSTEM_ONION_KEY = "SYSTEM_ONION_ADDRESS"
@@ -23,13 +23,13 @@ REBOOT_TIMEOUT = 300
 
 @contextlib.contextmanager
 def running(cfg: HarnessConfig, spec: QemuSpec) -> Iterator[subprocess.Popen]:
-    budget = timing.boot_budget(spec.accel, cfg.unlock_transport)
+    budget = _timing.boot_budget(spec.accel, cfg.unlock_transport)
     with boot_unlock.running(spec, budget) as qemu:
         yield qemu
 
 
 def system_onion(cfg: HarnessConfig) -> str:
-    return boot_unlock.parse_env_file(cfg.work_dir / harness.IMAGE_ENV_NAME)[SYSTEM_ONION_KEY]
+    return boot_unlock.parse_env_file(cfg.work_dir / _harness.IMAGE_ENV_NAME)[SYSTEM_ONION_KEY]
 
 
 def operator_target(cfg: HarnessConfig, spec: QemuSpec, op: Operator) -> Connection:
@@ -70,7 +70,7 @@ def await_system_ssh(
         if qemu.poll() is not None:
             raise RuntimeError(f"QEMU exited (code {qemu.returncode}) before SSH answered.")
         if spec.tor_control is not None:
-            endpoint.forget_failed_lookups(spec.tor_control)
+            _endpoint.forget_failed_lookups(spec.tor_control)
         failure = _answered(target, options)
         if failure is None:
             return

@@ -3,9 +3,9 @@ from pathlib import Path, PurePosixPath
 import pytest
 
 from lim.image.security import unlock
-from tests.e2e import ssh_harness
+from tests.e2e import _ssh_harness
 from tests.e2e.fixtures import remote_operator
-from tests.integration import container
+from tests.integration import _container
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 NAME = "lim-it"
@@ -22,7 +22,7 @@ FULL_LISTING = f"usr/sbin/dropbear\n{LISTING_WITHOUT_DROPBEAR}"
 pytestmark = [
     pytest.mark.e2e_docker,
     pytest.mark.skipif(
-        None in (container.DOCKER, ssh_harness.SSH, ssh_harness.SSH_KEYGEN),
+        None in (_container.DOCKER, _ssh_harness.SSH, _ssh_harness.SSH_KEYGEN),
         reason="needs docker, ssh and ssh-keygen",
     ),
 ]
@@ -31,17 +31,17 @@ pytestmark = [
 @pytest.fixture(scope="module")
 def target(tmp_path_factory):
     state = tmp_path_factory.mktemp("lim-it-target")
-    host_public_key = ssh_harness.keygen(state / "host_key", "ed25519")
-    ssh_harness.keygen(state / "client_key", "ed25519")
-    ssh_harness.keygen(state / "old_key", "ed25519")
+    host_public_key = _ssh_harness.keygen(state / "host_key", "ed25519")
+    _ssh_harness.keygen(state / "client_key", "ed25519")
+    _ssh_harness.keygen(state / "old_key", "ed25519")
     (state / "listing").write_text(FULL_LISTING)
-    name = container.start(REPO_ROOT, state, LOGIN, INITRD)
+    name = _container.start(REPO_ROOT, state, LOGIN, INITRD)
     try:
-        port = container.published_port(name)
-        container.await_ready(name, port)
-        yield container.SshTarget(name, port, state, host_public_key)
+        port = _container.published_port(name)
+        _container.await_ready(name, port)
+        yield _container.SshTarget(name, port, state, host_public_key)
     finally:
-        container.remove(name)
+        _container.remove(name)
 
 
 def _options(target):
@@ -89,7 +89,7 @@ def _temp_dirs(operator, target):
 
 
 def _update_flags(tmp_path):
-    ssh_harness.keygen(tmp_path / "new_key", "ed25519")
+    _ssh_harness.keygen(tmp_path / "new_key", "ed25519")
     return ["--authorized-key", str(tmp_path / "new_key.pub"), "--replace-authorized-keys"]
 
 
@@ -142,7 +142,7 @@ def test_listing_without_dropbear_restores_the_target(
 
 def test_host_key_mismatch_stops_before_any_upload(tmp_path, operator, target, capfd):
     temp_before = _temp_dirs(operator, target)
-    impostor_key = ssh_harness.keygen(tmp_path / "impostor_key", "ed25519")
+    impostor_key = _ssh_harness.keygen(tmp_path / "impostor_key", "ed25519")
     _pin(operator, impostor_key, tmp_path / "impostor")
     code = remote_operator.run_lim(remote_operator.remote_argv(_connection(operator), []))
     captured = capfd.readouterr()

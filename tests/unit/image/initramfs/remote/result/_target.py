@@ -8,8 +8,8 @@ import pytest
 from lim.core.errors import LimError
 from lim.image.initramfs.update import options, register, remote, running
 from lim.image.security import unlock
-from tests.unit.image.initramfs.boot_update_image import KEPT_ONION, make_options
-from tests.unit.image.initramfs.remote.fakes import (
+from tests.unit.image.initramfs._boot_update_image import KEPT_ONION, make_options
+from tests.unit.image.initramfs.remote._fakes import (
     FULL_LISTING,
     LOCAL_MODE,
     rebuilds_images,

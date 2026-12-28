@@ -1,6 +1,6 @@
 import re
 
-from tests.e2e.image.guided.disk import Disk
+from tests.e2e.image.guided._opened_disk import Disk
 from tests.e2e.image.guided.weekly.checks._systems import System
 
 NAMED = re.compile(r"/dev/[^\s:]+|(?:PART)?(?:UUID|LABEL)=[^\s:]+")

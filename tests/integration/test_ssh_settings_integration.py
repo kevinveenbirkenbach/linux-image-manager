@@ -6,8 +6,8 @@ import pytest
 from lim.image.initramfs.update import remote_target
 from lim.image.initramfs.update.remote_target import Connection
 from lim.image.security import hostkeys, remote_unlock
-from tests.e2e import ssh_harness
-from tests.e2e.ssh_harness import UNLOCK_PHRASE
+from tests.e2e import _ssh_harness
+from tests.e2e._ssh_harness import UNLOCK_PHRASE
 
 ADDRESS = "127.0.0.1"
 ALIAS = hostkeys.host_key_alias("pi")
@@ -15,7 +15,7 @@ SYSTEM_ALIAS = hostkeys.system_host_key_alias("pi")
 
 pytestmark = pytest.mark.e2e
 needs_sshd = pytest.mark.skipif(
-    None in (ssh_harness.SSHD, ssh_harness.SSH_KEYGEN), reason="needs sshd and ssh-keygen"
+    None in (_ssh_harness.SSHD, _ssh_harness.SSH_KEYGEN), reason="needs sshd and ssh-keygen"
 )
 
 
@@ -58,8 +58,8 @@ def odd_home(tmp_path, monkeypatch, request):
 
 @pytest.fixture
 def server(tmp_path, odd_home):
-    client_key = ssh_harness.keygen(odd_home / "id", "ed25519")
-    with ssh_harness.FakeInitramfs(tmp_path / "server", client_key, "arch") as server:
+    client_key = _ssh_harness.keygen(odd_home / "id", "ed25519")
+    with _ssh_harness.FakeInitramfs(tmp_path / "server", client_key, "arch") as server:
         hostkeys.known_hosts_path(odd_home).write_text(
             f"{ALIAS} {server.host_public_key}\n{SYSTEM_ALIAS} {server.host_public_key}\n"
         )
@@ -68,7 +68,7 @@ def server(tmp_path, odd_home):
 
 def _reaches(server, argv, home):
     server.received.unlink(missing_ok=True)
-    ssh_harness.deliver(argv, {"HOME": str(home)}, f"{UNLOCK_PHRASE}\n")
+    _ssh_harness.deliver(argv, {"HOME": str(home)}, f"{UNLOCK_PHRASE}\n")
     return server.passphrase_received() == UNLOCK_PHRASE
 
 
@@ -77,7 +77,7 @@ def test_the_saved_ssh_config_finds_the_key_and_the_pins_of_an_odd_home(tmp_path
     config, known_hosts = tmp_path / "config", hostkeys.known_hosts_path(odd_home)
     config.write_text(hostkeys.config_block(ALIAS, ADDRESS, str(odd_home / "id"), known_hosts))
     login = ["-p", str(server.port), "-l", getpass.getuser()]
-    assert _reaches(server, [ssh_harness.SSH, "-F", str(config), *login, ALIAS], odd_home)
+    assert _reaches(server, [_ssh_harness.SSH, "-F", str(config), *login, ALIAS], odd_home)
 
 
 @needs_sshd
@@ -90,5 +90,5 @@ def test_both_remote_commands_find_the_pins_of_an_odd_home(tmp_path, odd_home, s
         remote_unlock.build_unlock_argv(ADDRESS, "", "", ALIAS),
         remote_target.ssh_argv(connection, ["true"], tty=False),
     ):
-        hermetic = ssh_harness.hermetic(argv, server.port, key, "/dev/null")
+        hermetic = _ssh_harness.hermetic(argv, server.port, key, "/dev/null")
         assert _reaches(server, hermetic, odd_home)

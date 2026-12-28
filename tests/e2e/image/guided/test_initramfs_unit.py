@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.e2e.image.guided.initramfs import (
+from tests.e2e.image.guided._initramfs import (
     CPIO_START,
     Initramfs,
     archives,
@@ -30,6 +30,14 @@ class OneTable(Initramfs):
 
     def content(self, name: str) -> bytes:
         return {"cryptroot/crypttab": self.table.encode()}[name]
+
+
+@dataclass(frozen=True)
+class OneAddress(Initramfs):
+    address: str
+
+    def content(self, name: str) -> bytes:
+        return {"etc/tor/onion/hostname": f"{self.address}\n".encode()}[name]
 
 
 @pytest.mark.parametrize(
@@ -85,3 +93,12 @@ def test_an_initramfs_opens_the_disk_that_its_crypttab_names(before):
 def test_an_initramfs_that_does_not_open_exactly_this_disk_is_refused(table):
     with pytest.raises(AssertionError, match="initramfs8 opens another disk"):
         one_table(table).assert_opens("own", ("cryptroot/crypttab",))
+
+
+def test_an_initramfs_that_answers_at_another_address_than_the_saved_one_is_refused(tmp_path):
+    held, other = f"{'a' * 56}.onion", f"{'b' * 56}.onion"
+    initramfs = OneAddress(tmp_path / "initramfs-linux.img", tmp_path, held)
+    initramfs.assert_answers_at(held)
+    refusal = f"answers at '{held}', the saved record names '{other}'"
+    with pytest.raises(AssertionError, match=refusal):
+        initramfs.assert_answers_at(other)

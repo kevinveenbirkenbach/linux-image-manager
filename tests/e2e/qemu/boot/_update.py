@@ -5,9 +5,9 @@ from collections.abc import Iterator
 from pathlib import Path
 
 from lim.image.initramfs import keygen
-from tests.e2e.dialog import Step
+from tests.e2e._dialog import Step
 from tests.e2e.fixtures import account
-from tests.e2e.qemu.config import QemuSpec, qemu_binary
+from tests.e2e.qemu._config import QemuSpec, qemu_binary
 
 UPDATE_TIMEOUT = 1200
 EXPORT_MAPPER = "lim-e2e-boot-update"

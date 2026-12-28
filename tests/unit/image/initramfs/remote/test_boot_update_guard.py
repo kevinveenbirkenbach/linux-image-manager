@@ -9,12 +9,12 @@ from lim.image.initramfs.initramfs_tools import InitramfsToolsBackend
 from lim.image.initramfs.mkinitcpio import MkinitcpioBackend
 from lim.image.initramfs.update import backup, guard, running
 from lim.image.security.tang import boot_files
-from tests.unit.image.initramfs.boot_update_image import (
+from tests.unit.image.initramfs._boot_update_image import (
     digest,
     make_options,
     new_key_file,
 )
-from tests.unit.image.initramfs.remote.fakes import (
+from tests.unit.image.initramfs.remote._fakes import (
     FULL_LISTING,
     ROOT_ENTRY,
     rebuilds_images,

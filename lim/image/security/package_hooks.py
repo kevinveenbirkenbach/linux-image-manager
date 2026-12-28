@@ -1,7 +1,6 @@
 import tempfile
 from pathlib import Path
 
-import lim
 from lim import config
 from lim.core import fsutil, runner, ui
 from lim.core.errors import LimError
@@ -10,7 +9,7 @@ from lim.image.initramfs.transport import Placement
 from lim.image.security.tamper import settings as tamper_settings
 from lim.image.security.tang import boot_files, hashes
 
-LIM_SOURCE = Path(lim.__file__).parent
+LIM_SOURCE = config.PACKAGE_ROOT
 HOOK_SOURCE = config.CONFIGURATION_PATH / "tamper"
 MODULE_DIR = Path("usr/lib/lim")
 ENTRY = "tamper-hook.py"
