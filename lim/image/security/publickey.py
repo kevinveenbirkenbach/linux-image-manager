@@ -1,9 +1,17 @@
 import base64
 import itertools
-import re
 
-KIND = re.compile(r"ssh-(ed25519|rsa)|ecdsa-\S+|sk-\S+")
 LENGTH_BYTES = 4
+ED25519, CURVE, SECURITY_STICK = (32,), (8,), range(1, 256)
+SIZES = {
+    "ssh-ed25519": (ED25519,),
+    "ssh-rsa": (range(1, 9), range(129, 2050)),
+    "ecdsa-sha2-nistp256": (CURVE, (65,)),
+    "ecdsa-sha2-nistp384": (CURVE, (97,)),
+    "ecdsa-sha2-nistp521": (CURVE, (133,)),
+    "sk-ssh-ed25519@openssh.com": (ED25519, SECURITY_STICK),
+    "sk-ecdsa-sha2-nistp256@openssh.com": (CURVE, (65,), SECURITY_STICK),
+}
 
 
 def _parts(encoded: str) -> list[bytes]:
@@ -22,10 +30,14 @@ def _parts(encoded: str) -> list[bytes]:
 
 
 def _is_key(kind: str, encoded: str) -> bool:
-    if not KIND.fullmatch(kind):
+    if kind not in SIZES:
         return False
-    parts = _parts(encoded)
-    return parts[:1] == [kind.encode()] and any(parts[1:])
+    parts, sizes = _parts(encoded), ((len(kind),), *SIZES[kind])
+    return (
+        parts[:1] == [kind.encode()]
+        and len(parts) == len(sizes)
+        and all(len(part) in allowed for part, allowed in zip(parts, sizes, strict=True))
+    )
 
 
 def holds_one(text: str) -> bool:

@@ -43,6 +43,7 @@ def test_a_relative_key_path_is_kept_whole(key, answers, monkeypatch):
         ("cut.pub", f"ssh-ed25519 {BLOB[:-4]}\n"),
         ("other.pub", f"ssh-rsa {BLOB}\n"),
         ("empty.pub", "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5\n"),
+        ("short.pub", "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAAXg=\n"),
         ("none.pub", "ssh-ed25519 user@host\n"),
         ("${HOME}.pub", PUBLIC_KEY),
     ],
