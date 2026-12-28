@@ -7,6 +7,7 @@ import pytest
 from lim import cli
 from lim.image.acquire import choosers, questions
 from lim.image.plan import ImagePlan
+from tests._keys import PUBLIC_KEY
 
 TOO_LONG = "x" * 300
 
@@ -22,7 +23,7 @@ def test_an_image_file_with_a_name_too_long_is_asked_again(tmp_path, answers, ca
 
 def test_a_key_file_lim_cannot_look_up_is_asked_again(tmp_path, answers):
     key = tmp_path / "id.pub"
-    key.write_text("ssh-ed25519 AAAA user@host\n")
+    key.write_text(PUBLIC_KEY)
     answers(str(tmp_path / TOO_LONG), str(key))
     assert questions.ask_public_key("Key:", required=True) == key
 
@@ -30,7 +31,7 @@ def test_a_key_file_lim_cannot_look_up_is_asked_again(tmp_path, answers):
 def test_a_key_file_lim_may_not_read_is_asked_again(tmp_path, answers, monkeypatch, capsys):
     locked, key = tmp_path / "locked.pub", tmp_path / "id.pub"
     for path in (locked, key):
-        path.write_text("ssh-ed25519 AAAA user@host\n")
+        path.write_text(PUBLIC_KEY)
     read = Path.read_text
 
     def denied(path, **options):

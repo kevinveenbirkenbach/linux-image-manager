@@ -11,6 +11,7 @@ from lim.core.device import Device
 from lim.image import wizard
 from lim.image.security import unlock
 from lim.image.session import ImageSession
+from tests._keys import PUBLIC_KEY
 from tests.unit.image.wizard._wizard_stubs import stub_image_steps
 
 
@@ -27,7 +28,7 @@ def guided(tmp_path, answers, monkeypatch):
     home = tmp_path / "home"
     entry = pwd.struct_passwd(("op", "x", os.getuid(), os.getgid(), "", str(home), "/bin/sh"))
     pubkey = tmp_path / "id.pub"
-    pubkey.write_text("ssh-ed25519 AAAA user@host\n")
+    pubkey.write_text(PUBLIC_KEY)
     record = unlock.records_dir(home) / "box.json"
     record.parent.mkdir(parents=True)
     executed = []

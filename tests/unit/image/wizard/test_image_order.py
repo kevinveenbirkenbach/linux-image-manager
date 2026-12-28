@@ -11,6 +11,7 @@ from lim.image import setup
 from lim.image.plan import DiskAnswers, ImagePlan, SystemAnswers
 from lim.image.security import accounts
 from lim.image.security.tang.options import NO_TANG
+from tests._keys import PUBLIC_KEY
 
 pytestmark = pytest.mark.usefixtures("fake_runner")
 
@@ -46,7 +47,7 @@ def work(monkeypatch, tmp_path):
 @pytest.fixture
 def every_answer(answers, home):
     key = home / "id.pub"
-    key.write_text("ssh-ed25519 AAAA user@host\n")
+    key.write_text(PUBLIC_KEY)
     image = ("linux", "y", "n", "y")
     disk = ("y", "ext4", PHRASE, PHRASE, "y", "7")
     passwords = (PASSWORD, "typo", PASSWORD, PASSWORD)

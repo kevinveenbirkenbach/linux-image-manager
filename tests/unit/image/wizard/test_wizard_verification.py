@@ -11,6 +11,7 @@ from lim.image import setup, wizard
 from lim.image.acquire import transfer
 from lim.image.plan import DiskAnswers, ImagePlan
 from lim.image.session import ImageSession
+from tests._keys import PUBLIC_KEY
 
 PHRASE = "correct horse"
 DOOR = "front door"
@@ -132,7 +133,7 @@ def test_a_disk_swapped_since_its_confirmation_is_not_written(tmp_path, fake_run
 class TestInitramfsBackendGuard:
     def _script_wizard(self, image, tmp_path, answers, monkeypatch):
         pubkey = tmp_path / "id.pub"
-        pubkey.write_text("ssh-ed25519 AAAA user@host\n")
+        pubkey.write_text(PUBLIC_KEY)
         monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
         monkeypatch.setattr(
             wizard.choosers,

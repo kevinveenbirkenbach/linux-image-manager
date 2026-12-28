@@ -4,11 +4,10 @@ from pathlib import Path
 from lim.core import fsutil, luks, system, ui
 from lim.image.acquire.transfer import MKFS_FORCE_FLAG_BY_FILESYSTEM
 from lim.image.plan import ImagePlan
-from lim.image.security import hostkeys
+from lim.image.security import hostkeys, publickey
 from lim.image.security.unlock import RECORD_NAME
 
 FILE_SYSTEMS = tuple(MKFS_FORCE_FLAG_BY_FILESYSTEM)
-PUBLIC_KEY = re.compile(r"(^|\s)(ssh-(ed25519|rsa)|ecdsa-\S+|sk-\S+)\s+AAAA", re.MULTILINE)
 LOGIN_NAME = re.compile(r"[a-z_][a-z0-9_-]{0,31}")
 
 
@@ -16,12 +15,14 @@ def _public_key_problem(path: Path) -> str | None:
     if not fsutil.names_a_file(path):
         return f"There is no file {path}."
     try:
-        text = path.read_text(errors="replace")
+        text = path.read_text()
     except OSError as exc:
         return f"lim cannot read {path}: {exc.strerror}."
+    except UnicodeDecodeError:
+        return f"{path} holds signs that are no UTF-8. Take them out; look at the comment first."
     if "PRIVATE KEY" in text:
         return f"{path} is the private key. lim needs the public one; its name ends in .pub."
-    if not PUBLIC_KEY.search(text):
+    if not publickey.holds_one(text):
         return f"{path} holds no SSH public key that lim can use. ssh-keygen -t ed25519 makes one."
     return hostkeys.path_problem(path)
 

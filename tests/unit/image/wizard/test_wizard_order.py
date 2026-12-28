@@ -8,6 +8,7 @@ from lim.core.device import Device
 from lim.core.errors import LimError
 from lim.image import wizard
 from lim.image.plan import ImagePlan
+from tests._keys import PUBLIC_KEY
 from tests.unit.image.wizard._wizard_stubs import stub_image_steps
 
 
@@ -48,7 +49,7 @@ def test_a_machine_that_cannot_build_is_told_before_the_disk_question(
 def test_the_build_gets_every_answer_and_asks_nothing(chosen, answers, monkeypatch, tmp_path):
     built = []
     key = tmp_path / "id.pub"
-    key.write_text("ssh-ed25519 AAAA user@host\n")
+    key.write_text(PUBLIC_KEY)
     monkeypatch.setattr(wizard, "_execute", lambda _plan, collected: built.append(collected))
     password = ("", "", "door", "back door", "door", "door")
     answers("y", "pi4", *password, "", str(key), "", "horse", "typo", "horse", "horse")

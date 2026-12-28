@@ -50,14 +50,31 @@ def test_a_stand_in_keeps_the_rules_of_the_real_program(chroot, name):
         assert (done.returncode, call.says in done.stdout) == (call.code, True), done.stdout
 
 
-def test_a_rule_for_one_user_does_not_count_as_a_rule_for_all(chroot):
+def test_ssh_takes_the_key_and_no_password_from_every_user(chroot):
     config = chroot / "etc/ssh/sshd_config"
-    old = "PasswordAuthentication yes\nMatch User guest\nPasswordAuthentication no\n"
-    config.write_text(old)
+    more = config.with_name("sshd_config.d") / "guest.conf"
+    more.parent.mkdir(exist_ok=True)
+    config.write_text(
+        'Include "sshd_config.d/*.conf" /etc/ssh/none\n#PasswordAuthentication yes\n'
+        "SkeyAuthentication yes\n"
+        "Match User guest\n\tpasswordauthentication=yes\nPubkeyAuthentication no\n"
+    )
+    config.chmod(0o640)
+    more.with_name("off.conf").symlink_to("/dev/null")
+    more.write_text("KbdInteractiveAuthentication yes\nMatch User pi\nPasswordAuthentication yes\n")
     for _ in range(2):
         chroot_script(chroot, "ssh-key-only.sh")
-        new = "PasswordAuthentication no\nChallengeResponseAuthentication no\n"
-        assert config.read_text() == new + old
+        assert config.read_text() == (
+            "PubkeyAuthentication yes\nPasswordAuthentication no\n"
+            "ChallengeResponseAuthentication no\n"
+            'Include "sshd_config.d/*.conf" /etc/ssh/none\n#PasswordAuthentication yes\n'
+            "SkeyAuthentication no\n"
+            "Match User guest\n\tpasswordauthentication no\nPubkeyAuthentication yes\n"
+        )
+        assert more.read_text() == (
+            "KbdInteractiveAuthentication no\nMatch User pi\nPasswordAuthentication no\n"
+        )
+        assert stat.S_IMODE(config.stat().st_mode) == 0o640
 
 
 def test_an_image_without_a_first_user_gets_the_login_user(chroot):

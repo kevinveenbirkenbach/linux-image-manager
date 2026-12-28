@@ -49,9 +49,10 @@ class TestTransferDiskImage:
         unlocking = [(cmd, text) for _, cmd, text in fake_runner.calls if cmd[0] == "cryptsetup"]
         assert [text for _, text in unlocking] == [f"{PHRASE}\n"] * 2
         assert not any(PHRASE in " ".join(cmd) for cmd, _ in unlocking)
-        programs = [cmd[0] for cmd in fake_runner.commands()]
-        attached = programs.index("losetup")
-        assert programs[attached : attached + 3] == ["losetup", "udevadm", "mount"]
+        commands = fake_runner.commands()
+        attached = commands.index(fake_runner.find("losetup", "-Pf", "--show")[0])
+        settled = commands[attached + 1 : attached + 3]
+        assert [cmd[:2] for cmd in settled] == [["udevadm", "settle"], ["mount", "-o"]]
         assert fake_runner.find("mount", "-o", "ro", "/dev/loop9p1")
         assert fake_runner.find("mount", "-o", "ro", "/dev/loop9p2")
         assert fake_runner.find("fdisk", "/dev/sda")

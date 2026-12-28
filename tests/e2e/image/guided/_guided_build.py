@@ -2,12 +2,13 @@ import json
 from dataclasses import dataclass
 
 from lim.image.security import hostkeys, unlock
+from tests import _keys
 from tests.e2e._dialog import Step
 from tests.e2e.fixtures import account
 from tests.e2e.image import _answers
 from tests.e2e.image.guided import _leftovers
 
-PUBLIC_KEY = "ssh-ed25519 AAAA-stand-in-public-key lim-e2e\n"
+PUBLIC_KEY = _keys.PUBLIC_KEY
 
 
 @dataclass(frozen=True)

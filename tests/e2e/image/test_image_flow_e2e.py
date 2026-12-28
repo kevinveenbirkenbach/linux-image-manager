@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from lim.image.initramfs.update import backup
+from tests._keys import PUBLIC_KEY
 from tests.e2e._dialog import MAIN_PATH, run_lim
 from tests.e2e.image import _answers, _blockdev, _prerequisites, _stage
 from tests.e2e.image.source import _artifacts
@@ -17,7 +18,6 @@ pytestmark = [
 ]
 
 FLOW_TIMEOUT = 900
-PUBLIC_KEY = "ssh-ed25519 AAAA-stand-in-public-key lim-e2e\n"
 NEW_KEY = "ssh-ed25519 AAAA-second-unlock-key lim-e2e-new\n"
 
 

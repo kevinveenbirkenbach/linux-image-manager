@@ -8,6 +8,7 @@ from lim.image.acquire import questions, retroflag
 from lim.image.plan import ImagePlan, SystemAnswers
 from lim.image.security.tang.options import NO_TANG
 from lim.image.session import ImageSession
+from tests._keys import PUBLIC_KEY
 
 CARD = PluggedDisk("mmcblk0", "plugged")
 
@@ -79,7 +80,7 @@ class TestEveryAnswer:
             (tmp_path / folder).mkdir(parents=True)
         (tmp_path / "etc/hostname").write_text("retropie\n")
         (tmp_path / "etc/ssh/sshd_config").touch()
-        (tmp_path / "id.pub").write_text("ssh-ed25519 AAAA user@host\n")
+        (tmp_path / "id.pub").write_text(PUBLIC_KEY)
         session.boot_mount_path = tmp_path / "boot"
         fake_runner.success_by_fragment["/usr/bin/env"] = True
         installed = []
@@ -130,7 +131,7 @@ class TestEveryAnswer:
     ids=["a key lets the passwords stay", "a new image wants one", "a kept system keeps its own"],
 )
 def test_a_new_image_needs_a_key_or_a_password(tmp_path, answers, written, key, typed):
-    (tmp_path / "id.pub").write_text("ssh-ed25519 AAAA user@host\n")
+    (tmp_path / "id.pub").write_text(PUBLIC_KEY)
     path = str(tmp_path / key) if key else ""
     answers(path, "n", "n", *typed, "", "n")
     said = raspberry.ask_about_the_system(ImagePlan(distribution="arch"), written=written)

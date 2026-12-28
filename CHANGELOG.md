@@ -9,7 +9,7 @@ Added:
 
 Changed:
 
-- Image: with an SSH key the device takes no password over SSH any more
+- Image: with an SSH key, SSH takes no password from any user any more
 - Image: a new system that lim sets up needs an SSH key or a new password
 - Image: lim says when it writes an image with the login of its maker
 - Chroot: lim says that programs of the disk run as root on your machine
@@ -17,13 +17,13 @@ Changed:
 Fixed:
 
 - Guided: password login over SSH is off on every system it sets up
-- Encrypted image: lim waits until Linux shows both parts of the download
-- Guided, image: lim refuses *ssh-dss* keys, as SSH servers do
+- Encrypted image: lim gives Linux time to show both parts of the download
+- Guided, image: lim refuses broken keys and, as SSH servers do, *ssh-dss*
 
 Upgrade notes:
 
 - Older devices: see that their SSH server refuses a login by password
-- Scripts for *lim --type image* without a key: give a new password twice
+- Scripts that write a new system without a key: give a new password twice
 
 Contributors:
 
