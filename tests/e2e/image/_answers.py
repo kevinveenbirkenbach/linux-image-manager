@@ -11,6 +11,7 @@ HOSTNAME = "lim-e2e"
 LOGIN_USER = "keeper"
 LOGIN_PHRASE = "lim e2e login password"
 NEW_PASSPHRASE = ("New passphrase of the disk", "Repeat the passphrase of the disk")
+INSIDE = "You are inside the image now"
 
 
 def _boot_choice(device: str, distribution: list[str], encrypted: str) -> list[Step]:
@@ -36,10 +37,10 @@ def _disk(*, encrypt: bool, zeros: str) -> list[Step]:
     ]
 
 
-def arch_image(device: str, public_key: str) -> list[Step]:
+def arch_image(device: str, public_key: str, tor: str) -> list[Step]:
     return [
         *_boot_choice(device, ["arch", ARCH_RPI_VERSION], "y"),
-        Step("remotely unlockable via a Tor onion service", "n"),
+        Step("remotely unlockable via a Tor onion service", tor),
         *_disk(encrypt=True, zeros="N"),
         Step("SSH public key", public_key),
         Step("renamed to administrator", "n"),
@@ -72,12 +73,18 @@ def encrypted_raspios_image(device: str) -> list[Step]:
     return _boot_choice(device, ["raspios", RASPIOS_VARIANT], "y")
 
 
+def encrypted_retropie_image(device: str) -> list[Step]:
+    return _boot_choice(device, ["retropie", RETROPIE_VERSION], "y")
+
+
 def retropie_image(device: str, public_key: str) -> list[Step]:
+    written, *erased = _disk(encrypt=False, zeros="N")
     return [
-        *_boot_choice(device, ["retropie", RETROPIE_VERSION], "y"),
-        Step("remotely unlockable via a Tor onion service", "y"),
+        *_boot_choice(device, ["retropie", RETROPIE_VERSION], "n"),
         Step("Should it be downloaded again", "n"),
-        *_disk(encrypt=True, zeros="N"),
+        written,
+        Step("File system the image uses", ""),
+        *erased,
         Step("SSH public key", public_key),
         Step("renamed to administrator", "y"),
         Step("have sudo rights", "y"),
@@ -120,3 +127,12 @@ def boot_update(device: str, flags: list[str]) -> list[Step]:
     name = device.removeprefix("/dev/")
     typed = [] if "--check" in flags else [Step("Type the device name", name)]
     return [Step("its device name", name), *typed, Step("luksOpen", LUKS_PHRASE)]
+
+
+def chroot(device: str, command: str) -> list[Step]:
+    name = device.removeprefix("/dev/")
+    return [
+        Step("its device name", name),
+        Step("luksOpen", LUKS_PHRASE),
+        Step(INSIDE, command),
+    ]

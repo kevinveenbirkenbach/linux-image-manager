@@ -7,7 +7,7 @@ from lim import cli
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SKILLS = REPO_ROOT / "skills"
-LIM_COMMAND = re.compile(r"lim --type ([a-z0-9-]+)")
+LIM_COMMAND = re.compile(r"lim --type\s+([a-z0-9-]+)")
 README_COMMAND_ROW = re.compile(r"^\| `([a-z][a-z0-9-]*)` +\|", re.MULTILINE)
 YAML_PARSING = re.compile(r"import yaml|yaml\.safe_load|yaml\.load|\byq\b")
 SKILL_REFERENCE = re.compile(r"`(lim-[a-z0-9-]+)` skill")

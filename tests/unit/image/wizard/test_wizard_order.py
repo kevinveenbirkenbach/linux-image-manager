@@ -46,6 +46,20 @@ def test_a_machine_that_cannot_build_is_told_before_the_disk_question(
     assert chosen == []
 
 
+@pytest.mark.parametrize(
+    "image", [{"distribution": "retropie", "raspberry_pi_version": "4"}, {"distribution": "torbox"}]
+)
+def test_an_image_lim_cannot_encrypt_is_refused_before_the_disk_question(
+    chosen, answers, monkeypatch, image
+):
+    choosers = wizard.choosers
+    monkeypatch.setattr(choosers, "choose_linux_image", lambda plan: vars(plan).update(image))
+    answers("y")
+    with pytest.raises(LimError, match=f"cannot encrypt {image['distribution']}"):
+        wizard.run_guided(None, auto_confirm=False)
+    assert chosen == []
+
+
 def test_the_build_gets_every_answer_and_asks_nothing(chosen, answers, monkeypatch, tmp_path):
     built = []
     key = tmp_path / "id.pub"
@@ -60,6 +74,19 @@ def test_the_build_gets_every_answer_and_asks_nothing(chosen, answers, monkeypat
     assert (collected.hostname, collected.login_user) == ("pi4", "pi")
     assert (collected.login_password, collected.luks_passphrase) == ("door", "horse")
     assert collected.pubkey == key
+
+
+def test_guided_asks_for_another_key_when_dropbear_would_refuse_it(
+    answers, monkeypatch, tmp_path, chosen
+):
+    built, good, wrong = [], tmp_path / "good.pub", tmp_path / "wrong.pub"
+    good.write_text(PUBLIC_KEY)
+    wrong.write_text(f'from="10.0.0.0/8" {PUBLIC_KEY}')
+    monkeypatch.setattr(wizard, "_execute", lambda _plan, collected: built.append(collected))
+    answers("y", "pi4", "pi", "door", "door", str(wrong), str(good), "horse", "horse")
+    wizard.run_guided(None, auto_confirm=False)
+    assert chosen == ["sda"]
+    assert [collected.pubkey for collected in built] == [good]
 
 
 def test_a_no_at_the_start_builds_nothing(chosen, answers, monkeypatch):

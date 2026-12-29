@@ -55,15 +55,21 @@ class TestEncryptionPath:
         return lambda image: self._script_setup(image, tmp_path, monkeypatch)
 
     @pytest.mark.parametrize(
-        ("distribution", "wizard_can_encrypt"),
-        [("raspios", True), ("moode", True), ("torbox", False), ("manjaro", False)],
+        ("image", "wizard_can_encrypt"),
+        [
+            ({"distribution": "raspios"}, True),
+            ({"distribution": "moode"}, True),
+            ({"distribution": "torbox"}, False),
+            ({"distribution": "manjaro"}, False),
+            ({"distribution": "retropie", "raspberry_pi_version": "4"}, False),
+        ],
     )
     def test_encryption_without_a_configuration_path_is_refused_before_any_write(
-        self, distribution, wizard_can_encrypt, script, answers
+        self, image, wizard_can_encrypt, script, answers
     ):
-        steps = script({"distribution": distribution})
+        steps = script(image)
         answers("sda", "linux", "y", "y", "y", "ext4")
-        with pytest.raises(LimError, match=distribution) as refusal:
+        with pytest.raises(LimError, match=image["distribution"]) as refusal:
             setup.run_setup(NO_TANG)
         assert ("--type guided" in str(refusal.value)) is wizard_can_encrypt
         assert steps["transfer"] == []

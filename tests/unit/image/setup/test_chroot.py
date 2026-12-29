@@ -118,6 +118,19 @@ def test_chroot_opens_a_shell_without_a_plan(plugged_image, fake_runner):
     ]
 
 
+@pytest.mark.usefixtures("plugged_image", "fake_runner")
+def test_the_warning_that_the_disk_gets_root_rights_comes_before_the_disk_question(
+    monkeypatch, capsys
+):
+    def leave_at_the_question():
+        assert "[WARNING]" in capsys.readouterr().out
+        raise LimError("no disk chosen")
+
+    monkeypatch.setattr(device_module, "select_whole_disk", leave_at_the_question)
+    with pytest.raises(LimError, match="no disk chosen"):
+        chroot.run_chroot()
+
+
 @pytest.mark.usefixtures("fake_runner")
 def test_an_image_without_a_shell_is_a_failure(plugged_image, capsys):
     with pytest.raises(LimError, match="/bin/bash"):

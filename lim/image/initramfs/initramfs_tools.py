@@ -15,6 +15,7 @@ from lim.storage import tables
 _NTP_SERVER_IP = "162.159.200.123"
 _DROPBEAR_KEY_DIRS = ("etc/dropbear/initramfs", "etc/dropbear-initramfs")
 _DROPBEAR_KEY_KINDS = ("ed25519", "ecdsa", "rsa")
+_WITHOUT_INITRAMFS = ("retropie",)
 _RETAINED_SUFFIXES = (".bak", ".dpkg-bak", ".dpkg-old", ".old-dkms")
 INITRAMFS_CONF_PATH = "etc/initramfs-tools/initramfs.conf"
 INITRAMFS_UMASK_LINE = "UMASK=0077"
@@ -199,8 +200,8 @@ class InitramfsToolsBackend(InitramfsBackend):
                 "a device that starts with it could not be unlocked."
             )
 
-    def configures_boot(self, _plan: ImagePlan) -> bool:
-        return True
+    def configures_boot(self, plan: ImagePlan) -> bool:
+        return plan.distribution not in _WITHOUT_INITRAMFS
 
     def configure_bootloader(self, plan: ImagePlan, session: ImageSession, root: Path) -> None:
         hostname = (root / "etc/hostname").read_text().strip()

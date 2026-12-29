@@ -132,6 +132,13 @@ def _back_up(lim, left: _blockdev.Drive, image_stem: Path) -> None:
     _blockdev.run(opens, stdin_text=f"{_blockdev.THROWAWAY_LUKS_PHRASE}\n")
 
 
+def _missing_number(folder: str) -> str:
+    shown = _blockdev.run(["btrfs", "filesystem", "show", folder], stdin_text=None).stdout
+    lines = [line.split() for line in shown.splitlines() if "devid" in line]
+    (lost,) = {"1", "2"} - {line[1] for line in lines if "MISSING" not in line}
+    return lost
+
+
 def _forget(uuid: str) -> None:
     lines = luks.CRYPTTAB_PATH.read_text().splitlines(keepends=True)
     (lost,) = [line for line in lines if f"UUID={uuid}" in line]
@@ -148,14 +155,16 @@ def test_a_replaced_raid1_disk_keeps_the_mount_folder(lim, pair, drives, tmp_pat
     _blockdev.detach(pair[0])
     _blockdev.run(["btrfs", "device", "scan", "--forget"], stdin_text=None)
     _back_up(lim, pair[1], tmp_path / "last-copy")
-    spare = drives(_blockdev.sparse(tmp_path / "spare.img", 320), partscan=False)
-    _blockdev.luks_format(spare.device.path)
-    _blockdev.luks_open(spare.device.path, "lim-e2e-spare")
 
     command = _degraded_command(lim, pair[1])
     _blockdev.run(command, stdin_text=None)
-    replace = ["btrfs", "replace", "start", "-B", "1", _blockdev.mapper_path("lim-e2e-spare")]
-    _blockdev.run([*replace, command[-1]], stdin_text=None)
+    assert (Path(command[-1]) / _blockdev.PAYLOAD_NAME).read_text() == _blockdev.written_on("pair")
+    spare = drives(_blockdev.sparse(tmp_path / "spare.img", 320), partscan=False)
+    _blockdev.luks_format(spare.device.path)
+    _blockdev.luks_open(spare.device.path, "lim-e2e-spare")
+    new, lost = _blockdev.mapper_path("lim-e2e-spare"), _missing_number(command[-1])
+    replace = ["btrfs", "replace", "start", "-B", lost, new, command[-1]]
+    _blockdev.run(replace, stdin_text=None)
     soft = ["-dconvert=raid1,soft", "-mconvert=raid1,soft"]
     _blockdev.run(["btrfs", "balance", "start", *soft, command[-1]], stdin_text=None)
     is_the_lost_one = [Step("Is it the lost disk of this RAID1", "y")] * older

@@ -279,13 +279,15 @@ flowchart TD
 
 ### Missing disk
 
-- [ ] With a registered single disk missing, the machine reaches
+- [x] With a registered single disk missing, the machine reaches
   `multi-user.target`, and `systemctl is-system-running` does not report
-  `maintenance`.
-- [ ] The same holds for a RAID1 when the first and when the second of its
-  disks is missing.
-- [ ] With all disks present, every data disk is mounted before
-  `local-fs.target` is reached.
+  `maintenance` (`test_the_machine_starts_without_a_registered_disk[single-raid1]`).
+- [x] The same holds for a RAID1 when the first and when the second of its
+  disks is missing (`test_the_machine_starts_without_a_registered_disk[first-single]`,
+  `[second-single]`).
+- [x] With all disks present, every data disk is mounted before
+  `local-fs.target` is reached
+  (`test_every_disk_is_mounted_before_the_local_file_systems_are_reached`).
 - [x] `lim --type mount` on the disk that is left prints exactly one line
   about the RAID1; the `mount -o degraded` command in it, run as printed,
   shows the files.
@@ -329,12 +331,15 @@ flowchart TD
   the undo, and the file lim made behind it is gone.
 - [x] A second `single-boot`, a second `raid1-boot` (also with the disks named
   in the other order), a second `mount` and a second `umount` change nothing.
-- [ ] `lim --type mount` of a disk whose fstab line says `ro` mounts it read
+- [x] `lim --type mount` of a disk whose fstab line says `ro` mounts it read
   only on the folder of that line, whether the line names the mapper, `UUID=`,
   a link below `/dev/disk` or a quoted name, and whether crypttab names the disk
   as `UUID=`, `PARTUUID=` or a link below `by-uuid`, `by-partuuid` or `by-id`. A
   line with its mapper goes before one that a copy shares, and in crypttab the
-  `UUID=` of the disk before a `PARTUUID=` that two disks share.
+  `UUID=` of the disk before a `PARTUUID=` that two disks share
+  (`test_mount_of_a_disk_whose_line_says_ro_mounts_it_read_only`,
+  `test_the_line_with_the_name_of_the_disk_goes_before_one_its_copy_shares`,
+  `test_the_uuid_of_the_disk_goes_before_a_partition_uuid_two_disks_share`).
 - [x] An fstab line with the label of the chosen disk is neither used by `mount`
   nor changed by `single-boot`; both print the line and the `UUID=` to write.
   After that change the line is kept and used. A disk with a line of its own is
@@ -351,11 +356,13 @@ flowchart TD
 - [x] `lim --type backup` refuses an existing image, an unfinished
   `.img.part`, a missing folder, a folder with too little free space and a
   mounted disk; no file appears or changes.
-- [ ] A backup stopped at any step leaves neither an image nor a `.img.part`.
-- [ ] An image that another program makes while the copy runs stays byte for
+- [x] A backup stopped at any step leaves neither an image nor a `.img.part`
+  (`test_a_backup_stopped_at_any_step_leaves_no_image_and_no_part`).
+- [x] An image that another program makes while the copy runs stays byte for
   byte as it is, and a file that another program puts in the place of the
   `.img.part` neither gets the name of the backup nor is removed. Both hold on a
-  file system without hard links too.
+  file system without hard links too
+  (`test_a_file_another_program_puts_there_meanwhile_stays`).
 - [x] After backup, changed files and `lim --type restore`, the checksum of
   the device equals the checksum of the image, and the files of the day of the
   backup can be read.
@@ -386,7 +393,7 @@ flowchart TD
     swapped names, missing disk, a run stopped at every step, two runs in a
     row, backup and restore compared by checksum.
   - [ ] Each of these tests fails when its fix is taken out.
-  - [ ] n/a in CI for the real start with a missing disk: the runner cannot
-    restart. `test_missing_e2e.py` runs systemd's own generators on the lines
-    lim wrote and checks the units they make; the real starts were done by
-    hand in a QEMU guest.
+  - [x] `make test-qemu-missing-disk` does the real starts with a missing disk
+    in a QEMU guest, because the runner cannot restart; `test_missing_e2e.py`
+    runs systemd's own generators on the lines lim wrote and checks the units
+    they make.

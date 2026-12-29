@@ -61,7 +61,7 @@ class TestFirstDelivery:
                 pass
 
         monkeypatch.setattr(_unlock, "Delivery", Delivered)
-        monkeypatch.setattr(_unlock, "_require_qemu_running", lambda *_args: None)
+        monkeypatch.setattr(_unlock, "require_qemu_running", lambda *_args: None)
         monkeypatch.setattr(_endpoint, "answers", lambda _s: clock.now - started >= answers_after)
         asked = []
         monkeypatch.setattr(_endpoint, "forget_failed_lookups", asked.append)
@@ -84,8 +84,8 @@ class TestRetiredAddress:
     def _unlock(self, monkeypatch, tmp_path, clock, answers_after):
         started, unlocked = clock.now, []
         spec = _spec(work_dir=tmp_path, onion_address="new.onion")
-        monkeypatch.setattr(_unlock, "_started", lambda _spec, _budget: contextlib.nullcontext())
-        monkeypatch.setattr(_unlock, "_require_qemu_running", lambda *_args: None)
+        monkeypatch.setattr(_unlock, "powered_on", lambda _spec, _budget: contextlib.nullcontext())
+        monkeypatch.setattr(_unlock, "require_qemu_running", lambda *_args: None)
         monkeypatch.setattr(_unlock, "_await_boot_ok", lambda *_args: unlocked.append(clock.now))
         monkeypatch.setattr(
             _endpoint,
@@ -117,7 +117,7 @@ def test_a_delivery_ends_with_its_boot(monkeypatch, tmp_path):
     spec, session = _spec(work_dir=tmp_path), tmp_path / "session"
     script = f"echo $$ >{session}; echo {_config.BOOT_OK_MARKER} >{spec.serial_log}; exec sleep 60"
     monkeypatch.setattr(_config, "ssh_argv", lambda _spec: ["sh", "-c", script])
-    monkeypatch.setattr(_unlock, "_require_qemu_running", lambda *_args: None)
+    monkeypatch.setattr(_unlock, "require_qemu_running", lambda *_args: None)
     _unlock._await_boot_ok(spec, None, BootBudget(30, 0, 30, None))
     with pytest.raises(ProcessLookupError):
         os.kill(int(session.read_text()), 0)

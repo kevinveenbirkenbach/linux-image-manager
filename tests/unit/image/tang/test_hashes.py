@@ -79,6 +79,8 @@ def test_the_ssh_marker_may_vanish_but_not_appear_or_change(boot):
     assert hashes.compare(without, marked).added == ("ssh",)
     (boot / "ssh").write_bytes(b"other")
     assert hashes.compare(marked, hashes.hash_boot_dir(boot)).changed == ("ssh",)
+    (boot / "ssh").write_bytes(b"")
+    assert hashes.compare(marked, hashes.hash_boot_dir(boot)).empty()
 
 
 def test_exclusion_matches_whole_path_components_only():

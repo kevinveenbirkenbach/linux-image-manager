@@ -17,6 +17,7 @@ from lim.core import device, runner, system, ui, write_plan
 from lim.core.errors import LimError
 from lim.image import session
 from lim.image.initramfs.update import register
+from tests.e2e.storage.registry import _registry
 
 E2E_MARKERS = ("e2e", "e2e_root", "e2e_fuse", "e2e_vm", "e2e_net", "e2e_docker")
 
@@ -26,6 +27,11 @@ def pytest_addoption(parser):
         "--no-e2e-skips",
         action="store_true",
         help="Fail every selected end-to-end test that would be skipped (CI).",
+    )
+    parser.addoption(
+        _registry.ALLOW_KEY_FILES,
+        action="store_true",
+        help="Run the storage tests although /etc/luks-keys holds key files of this computer.",
     )
 
 

@@ -217,8 +217,17 @@ flowchart TD
   operating system; a unit test proves it.
 - [x] `guided`, `image`, `single` and `chroot` ask again when the name is a
   partition and not a whole disk; a unit test proves it.
-- [ ] `guided`, `image`, `single` and `raid1` ask no question after "That was the
-  last question"; unit tests and the root end-to-end tests prove it.
+- [x] `guided`, `image`, `single` and `raid1` ask no question after "That was the
+  last question"; unit tests and the root end-to-end tests prove it
+  (`test_no_question_comes_after_the_last_one_and_the_work_is_done`,
+  `test_the_new_passphrase_reaches_cryptsetup_only_on_its_input`; every
+  dialogue of `tests/e2e/_dialog.py` fails on such a question).
+- [x] A system that `image` or `guided` cannot encrypt, such as RetroPie, whose
+  kernel starts without an initramfs, ends lim before anything is erased, and
+  `guided` before it asks for the disk
+  (`test_encryption_without_a_configuration_path_is_refused_before_any_write`,
+  `test_an_image_lim_cannot_encrypt_is_refused_before_the_disk_question`,
+  `test_image_flow_refuses_to_encrypt_an_image_it_cannot_boot`).
 - [x] `--auto-confirm` skips only the Enter that starts a command. The typed
   name of the disk is still asked.
 
@@ -232,8 +241,8 @@ flowchart TD
 - [x] A secret comes from the pipe when the other answers do, whole or not at
   all, and what lim does not ask for reaches the program it starts; unit tests
   prove both.
-- [ ] `single` with a full overwrite finishes; a root end-to-end test proves it
-  on a loop device.
+- [x] `single` with a full overwrite finishes; a root end-to-end test proves it
+  on a loop device (`test_single_drive_keeps_data_across_mount_cycles[y]`).
 
 ### Failures
 
@@ -274,8 +283,8 @@ flowchart TD
   `btrfs` tool; unit tests prove both.
 - [x] A download writes one line into a pipe or a log and its bar only on a
   terminal; a unit test proves it.
-- [ ] `backup` still refuses an existing file and an unfinished one; the tests of
-  requirement 009 prove it.
+- [x] `backup` still refuses an existing file and an unfinished one; the tests of
+  requirement 009 prove it (`test_backup_never_overwrites_an_image`).
 
 ### Help
 
@@ -284,19 +293,22 @@ flowchart TD
 - [x] The command table in `README.md` holds the same commands as `COMMANDS`,
   checked by a lint test under `tests/lint/`.
 - [ ] The security notes in `README.md` and `lim --help` claim what they claimed
-  before.
+  before (read against the state before this requirement: the notes on the
+  tamper check and on Tang name more limits now and promise nothing new).
 
 ### Tests
 
 - Unit
-  - [ ] Shared parts in `tests/unit/cli/test_dialogue.py`, storage commands in
+  - [x] Shared parts in `tests/unit/cli/test_dialogue.py`, storage commands in
     `tests/unit/cli/test_storage_dialogues.py`, image commands in
     `tests/unit/image/setup/`; they check behaviour, not a wording.
 - Integration
   - [x] `tests/integration/test_guided_profile_integration.py` runs `guided` up
     to a wrong typed name and asserts that lim says that no disk was changed.
 - E2E
-  - [ ] The scripted dialogues in `tests/e2e/storage/` and `tests/e2e/image/`
-    answer the new questions in their new order.
+  - [x] The scripted dialogues in `tests/e2e/storage/` and `tests/e2e/image/`
+    answer the new questions in their new order
+    (`test_single_drive_keeps_data_across_mount_cycles`,
+    `test_signed_arch_tarball_lands_on_a_luks_root_with_the_pi_configured`).
   - [ ] n/a for the reading itself: whether a text is clear is judged by a
     person on the recorded dialogues.

@@ -7,10 +7,10 @@
   "permissions": {
     "defaultMode": "dontAsk",
     "ask": [
-      "Bash(git push)",
-      "Bash(git push:*)",
       "Bash(git * push)",
-      "Bash(git * push:*)"
+      "Bash(git * push:*)",
+      "Bash(git push)",
+      "Bash(git push:*)"
     ]
   },
   "sandbox": {

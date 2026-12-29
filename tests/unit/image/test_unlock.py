@@ -45,8 +45,9 @@ class TestRecords:
         saved = tmp_path / unlock.RECORDS_SUBPATH / f"{name}.json"
         assert unlock.read_record(saved) == {"target": "x.onion"}
         assert [path.name for path in saved.parent.iterdir()] == [saved.name]
-        with pytest.raises(LimError, match="no valid hostname"):
+        with pytest.raises(LimError, match="no valid hostname") as refused:
             unlock.record_name("h" * 251)
+        assert "at most 250 characters" in str(refused.value)
 
     def test_the_record_and_then_its_directory_are_synced(self, tmp_path, monkeypatch):
         synced = []

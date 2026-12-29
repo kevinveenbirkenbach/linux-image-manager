@@ -97,7 +97,7 @@ def _apply_and_guard(
 
     onion = run.apply_steps(options, target, backend, prepared.tor_packages, rebuild)
     tor = run.refreshes_tor(options, backend, root)
-    guard.require_unlock_entries(backend, root, boot, tor=tor)
+    guard.require_unlock_entries(backend, root, boot, tor=tor, as_before=guard.ALL_NEW)
     boot_files.take_over(root, boot, refresh)
     return onion
 

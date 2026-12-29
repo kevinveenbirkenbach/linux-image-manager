@@ -27,7 +27,7 @@ REQUIRED_TOOLS = [
 
 
 @contextlib.contextmanager
-def _attached(image: Path) -> Iterator[str]:
+def attached(image: Path) -> Iterator[str]:
     loop = account.sudo(["losetup", "--find", "--show", "--partscan", str(image)], None)
     try:
         account.sudo(["udevadm", "settle"], None)
@@ -68,12 +68,12 @@ def _exported(spec: QemuSpec, loop: str) -> QemuSpec:
 
 
 def export_boot(spec: QemuSpec) -> QemuSpec:
-    with _attached(spec.image_path) as loop:
+    with attached(spec.image_path) as loop:
         return _exported(spec, loop)
 
 
 def update(spec: QemuSpec, flags: list[str], later_steps: list[Step]) -> QemuSpec:
-    with account.throwaway() as user, _attached(spec.image_path) as loop:
+    with account.throwaway() as user, attached(spec.image_path) as loop:
         name = loop.removeprefix("/dev/")
         steps = [
             Step("its device name", name),

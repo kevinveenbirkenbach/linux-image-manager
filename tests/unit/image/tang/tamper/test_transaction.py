@@ -79,8 +79,8 @@ class TestFailedTransaction:
         assert system.record_names() == left
         assert records.current_name(system.root) is None
 
-    def test_a_partial_package_change_is_taken_over_without_report(
-        self, system, watcher, fake_packages
+    def test_a_partial_package_change_is_taken_over_and_logged_without_report(
+        self, system, watcher, fake_packages, capsys
     ):
         _fail_transaction(system, fake_packages, b"firmware v2")
         fake_packages.add("vim", {})
@@ -88,6 +88,8 @@ class TestFailedTransaction:
         assert "start4.elf" in system.stored()
         assert system.stored()["start4.elf"] == sha(b"firmware v2")
         assert [kind for kind, _ in watcher] == ["failed-update"]
+        logged = capsys.readouterr().err.splitlines()
+        assert [line for line in logged if "start4.elf" in line and "partial package" in line]
 
     def test_the_initramfs_is_a_failed_update_at_every_check(self, system, watcher, fake_packages):
         _fail_transaction(system, fake_packages, b"firmware v2")

@@ -186,7 +186,7 @@ def renumber(path):
 
 class Watched:
     def __init__(self, tmp_path):
-        _backend, self.root = running_root(tmp_path)
+        self.root = running_root(tmp_path)[1]
         self.boot = self.root / "boot/firmware"
         self.backups = tmp_path / "backups"
         self.store = watch_image(self.root, Path("/boot/firmware"))

@@ -104,8 +104,8 @@ def stage_removal(backend: InitramfsBackend, where: Target, staged: list[binding
     if boot_files.watched(where.root):
         package_hooks.install(backend, where.root)
     ui.info(
-        f"Removing {len(pending.stale)} Clevis keyslot(s) after the rebuild; the dropbear "
-        "unlock stays as it is."
+        f"Removing {len(pending.stale)} Clevis keyslot(s) after the rebuild; dropbear "
+        "itself is left as it is."
     )
 
 

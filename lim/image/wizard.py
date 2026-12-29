@@ -13,7 +13,12 @@ from lim.image.security import accounts, hostkeys, unlock
 from lim.image.security.encryption import configure_encryption
 from lim.image.security.tang.options import NO_TANG
 from lim.image.session import ImageSession, chroot_run, chroot_script
-from lim.packages import install_packages, populate_pacman_keys
+from lim.packages import (
+    PACMAN_DISTRIBUTIONS,
+    install_packages,
+    populate_pacman_keys,
+    update_pacman_system,
+)
 
 PUBLIC_KEY_PROMPT = "Path to your SSH public key, such as ~/.ssh/id_ed25519.pub:"
 SUDOERS_DROP_IN = "/etc/sudoers.d/lim-login-user"
@@ -107,7 +112,7 @@ def _collect(
     hostname, replace_record = _ask_hostname(host_user, auto_confirm=auto_confirm)
     login_user = questions.ask_login_user()
     login_password = questions.ask_login_password()
-    pubkey = questions.ask_public_key(PUBLIC_KEY_PROMPT, required=True)
+    pubkey = questions.ask_unlock_key(PUBLIC_KEY_PROMPT)
     luks_passphrase = questions.ask_luks_passphrase()
     ui.last_question()
     return _Answers(
@@ -209,6 +214,8 @@ def _execute(plan: ImagePlan, answers: _Answers) -> None:
         session.mount_chroot_binds()
         session.copy_resolv_conf()
         populate_pacman_keys(plan.distribution, session.root_mount_path)
+        if plan.distribution in PACMAN_DISTRIBUTIONS:
+            update_pacman_system(session.root_mount_path)
         onion = configure_encryption(plan, session, authorized_keys, NO_TANG)
         install_packages(plan.distribution, session.root_mount_path, "sudo")
         _configure_login_user(session, answers.login_user, answers.login_password, answers.pubkey)

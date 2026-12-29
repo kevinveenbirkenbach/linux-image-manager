@@ -26,6 +26,7 @@ class QemuSpec:
     ssh_key_path: Path
     cpus: int
     tor_control: Path | None
+    data_disks: tuple[Path, ...]
     onion_address: str = ""
     socks_port: int = 9050
     memory_mb: int = 2048
@@ -52,13 +53,15 @@ def qemu_binary(arch: str) -> str:
 def kernel_cmdline(spec: QemuSpec) -> str:
     console = _SERIAL_CONSOLE[spec.arch]
     if spec.os_family == "debian":
-        crypt = f"root=/dev/mapper/{spec.mapper_name} rw"
+        root = f"root=/dev/mapper/{spec.mapper_name} rw"
+    elif spec.os_family == "plain":
+        root = "root=/dev/vda rw"
     else:
-        crypt = (
+        root = (
             f"cryptdevice=UUID={spec.luks_uuid}:{spec.mapper_name} "
             f"root=/dev/mapper/{spec.mapper_name} rw"
         )
-    return f"{crypt} ip=::::lim-e2e:eth0:dhcp net.ifnames=0 console=tty0 console={console}"
+    return f"{root} ip=::::lim-e2e:eth0:dhcp net.ifnames=0 console=tty0 console={console}"
 
 
 def is_foreign(arch: str, host_machine: str) -> bool:
@@ -71,6 +74,11 @@ def _cpu_args(spec: QemuSpec) -> list[str]:
     if spec.accel == "kvm":
         return ["-cpu", "host", "-accel", "kvm"]
     return ["-cpu", _TCG_CPU[spec.arch], "-accel", "tcg"]
+
+
+def _data_disk_args(spec: QemuSpec) -> list[str]:
+    drives = [f"file={disk},if=virtio,format=raw" for disk in spec.data_disks]
+    return [part for drive in drives for part in ("-drive", drive)]
 
 
 def qemu_argv(spec: QemuSpec) -> list[str]:
@@ -95,6 +103,7 @@ def qemu_argv(spec: QemuSpec) -> list[str]:
         kernel_cmdline(spec),
         "-drive",
         f"file={spec.image_path},if=virtio,format=raw",
+        *_data_disk_args(spec),
         "-netdev",
         netdev,
         "-device",
@@ -110,10 +119,8 @@ def ssh_proxy_command(socks_port: int) -> str:
     return f"ncat --proxy 127.0.0.1:{socks_port} --proxy-type socks5 %h %p"
 
 
-def ssh_argv(spec: QemuSpec) -> list[str]:
-    argv = [
-        "ssh",
-        "-tt",
+def _login_options(spec: QemuSpec) -> list[str]:
+    return [
         "-o",
         f"HostKeyAlias={HOST_KEY_ALIAS}",
         "-o",
@@ -125,6 +132,15 @@ def ssh_argv(spec: QemuSpec) -> list[str]:
         "-i",
         str(spec.ssh_key_path),
     ]
+
+
+def system_ssh_argv(spec: QemuSpec, command: str) -> list[str]:
+    port = str(spec.direct_ssh_port)
+    return ["ssh", *_login_options(spec), "-p", port, "root@127.0.0.1", command]
+
+
+def ssh_argv(spec: QemuSpec) -> list[str]:
+    argv = ["ssh", "-tt", *_login_options(spec)]
     if spec.direct_ssh_port:
         argv += ["-p", str(spec.direct_ssh_port), "root@127.0.0.1"]
     else:

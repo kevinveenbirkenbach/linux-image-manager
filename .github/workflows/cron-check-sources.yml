@@ -13,7 +13,7 @@ on:
       - lim/image/acquire/choosers.py
       - lim/image/plan.py
       - .github/scripts/check_sources.py
-      - .github/workflows/check-sources.yml
+      - .github/workflows/cron-check-sources.yml
 
 permissions:
   contents: read

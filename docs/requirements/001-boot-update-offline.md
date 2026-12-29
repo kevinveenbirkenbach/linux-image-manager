@@ -163,6 +163,18 @@ flowchart TD
   same way; so does one after which no initramfs lies on the boot partition.
   On a running system, lim refuses before any change when `/etc/fstab` names
   a partition at `/boot` or `/boot/firmware` and nothing is mounted there.
+- [x] `boot-update` has an offline check: with the disk plugged in here, nothing
+  starts from the new initramfs, so lim lists every one it built and looks for
+  dropbear, the authorized keys, on Debian the entry of the encrypted root, and
+  for Tor and its onion key when the disk has Tor unlock. When one of them is
+  missing, lim restores the backup in the same way and names what is missing
+  (`test_missing_initramfs_entry_on_plugged_disk_restores_backup`,
+  `test_an_initramfs_of_arch_that_lacks_a_part_restores_the_backup`,
+  `test_a_disk_without_tor_needs_no_tor_in_its_initramfs`,
+  `test_a_disk_without_tor_still_needs_dropbear`). A run that only removes the
+  Tang binding goes on without dropbear when no initramfs held it before, and
+  says that the disk opens only at the device itself
+  (`test_a_disk_that_never_had_dropbear_loses_its_tang_binding`).
 - [x] Only an initramfs that `--accept-boot-file` names may stay as it was,
   and only in a run that adds no Tor unlock, unlock key or Tang binding and
   rotates nothing: the device would start from the old one. lim warns that it

@@ -3,16 +3,19 @@ from pathlib import Path
 from lim.core import device as device_module
 from lim.core import fsutil, system, ui
 from lim.image.acquire import questions, retroflag
+from lim.image.initramfs import get_backend
 from lim.image.plan import ImagePlan, SystemAnswers
-from lim.image.security import accounts
+from lim.image.security import accounts, publickey
 from lim.image.security.encryption import configure_encryption
 from lim.image.security.tang.options import TangOptions
 from lim.image.session import ImageSession, chroot_run
 from lim.packages import (
+    APT_DISTRIBUTIONS,
+    PACMAN_DISTRIBUTIONS,
     install_packages,
-    pacman_argv,
     populate_pacman_keys,
     refresh_apt_lists,
+    update_pacman_system,
 )
 
 
@@ -46,10 +49,10 @@ def _configure_hostname(root: Path, hostname: str) -> None:
 
 
 def _update_system(plan: ImagePlan, root: Path) -> None:
-    ui.info("Updating the system...")
-    if plan.distribution in ("arch", "manjaro"):
-        chroot_run(root, [*pacman_argv(root), "-Syyu"])
-    elif plan.distribution in ("moode", "retropie", "raspios"):
+    if plan.distribution in PACMAN_DISTRIBUTIONS:
+        update_pacman_system(root)
+    elif plan.distribution in APT_DISTRIBUTIONS:
+        ui.info("Updating the system...")
         refresh_apt_lists(root)
         chroot_run(
             root,
@@ -78,13 +81,20 @@ def _run_retropie_procedures(session: ImageSession, answers: SystemAnswers) -> N
         retroflag.install_shutdown_script(session)
 
 
-def _ask_public_key(*, required: bool) -> str:
-    why = "it unlocks the disk at start" if required else "Enter for none"
-    path = questions.ask_public_key(
-        f"Path to your SSH public key, such as ~/.ssh/id_ed25519.pub ({why}):",
-        required=required,
-    )
-    return "" if path is None else str(path)
+def _ask_public_key(plan: ImagePlan) -> str:
+    question = "Path to your SSH public key, such as ~/.ssh/id_ed25519.pub"
+    if plan.encrypt_system:
+        return str(questions.ask_unlock_key(f"{question} (it unlocks the disk at start):"))
+    while True:
+        path = questions.ask_public_key(f"{question} (Enter for none):", required=False)
+        if path is None:
+            return ""
+        if not publickey.needs_a_newer_server(path.read_text(), plan.distribution):
+            return str(path)
+        ui.ask_again(
+            f"{path} holds the key of a security stick. The SSH server of {plan.distribution} is "
+            "older than OpenSSH 8.2 and ignores it. ssh-keygen -t ed25519 makes one that works."
+        )
 
 
 def _ask_password(*, required: bool) -> str:
@@ -104,7 +114,7 @@ def _ask_about_the_case() -> bool:
 
 
 def ask_about_the_system(plan: ImagePlan, *, written: bool) -> SystemAnswers:
-    public_key_path = _ask_public_key(required=plan.encrypt_system)
+    public_key_path = _ask_public_key(plan)
     return SystemAnswers(
         public_key_path=public_key_path,
         rename_user=ui.confirm(
@@ -167,8 +177,10 @@ def configure_raspberry_image(
     plan: ImagePlan, session: ImageSession, answers: SystemAnswers, tang: TangOptions
 ) -> None:
     _ensure_image_mounted(session)
-    device_module.mark_changed(session.device)
     root = session.root_mount_path
+    if plan.encrypt_system:
+        get_backend(plan.distribution).refuse_finished(root)
+    device_module.mark_changed(session.device)
     _seed_boot_uuid(session)
 
     target_authorized_keys = _configure_users_and_keys(session, answers)

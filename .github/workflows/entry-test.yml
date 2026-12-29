@@ -18,12 +18,12 @@ jobs:
       actions: read
       contents: read
       security-events: write
-    uses: infinito-nexus/quality/.github/workflows/quality.yml@d876cebe5339b535febd0ed32ba39e0902bf5f92 # v1.8.1
+    uses: infinito-nexus/quality/.github/workflows/quality.yml@f0d086c5552aad2def31e07fa2272739695df8b9 # v1.10.1
     with:
       base-ref: ${{ github.event_name == 'workflow_dispatch' && 'HEAD^' || '' }}
 
   lint:
-    uses: infinito-nexus/quality/.github/workflows/tool.yml@d876cebe5339b535febd0ed32ba39e0902bf5f92 # v1.8.1
+    uses: infinito-nexus/quality/.github/workflows/tool.yml@f0d086c5552aad2def31e07fa2272739695df8b9 # v1.10.1
     with:
       tool: ruff
       args: check .
@@ -83,7 +83,7 @@ jobs:
       - run: >-
           bash .github/scripts/apt-install.sh cryptsetup btrfs-progs fdisk util-linux lvm2
           encfs fuse3 rsync dosfstools e2fsprogs mtools libarchive-tools wget gnupg dirmngr
-          xz-utils busybox-static qemu-user-static
+          xz-utils busybox-static qemu-user-static clevis-luks jose tang
       - *pytest
       - run: make test-e2e-root PYTHON=python
       - run: make test-fuse PYTHON=python
@@ -139,7 +139,7 @@ jobs:
     steps:
       - *checkout
       - *python
-      - run: bash .github/scripts/apt-install.sh qemu-system-x86 debootstrap debian-archive-keyring cryptsetup tor dosfstools fdisk tang wireguard-tools openssl
+      - run: bash .github/scripts/apt-install.sh qemu-system-x86 debootstrap debian-archive-keyring cryptsetup tor dosfstools fdisk tang wireguard-tools openssl initramfs-tools-core
       - *kvm
       - *pytest
       - run: make test-qemu-tang PYTHON=python
@@ -156,6 +156,17 @@ jobs:
       - *kvm
       - *pytest
       - run: make test-qemu-boot-update-remote PYTHON=python
+
+  qemu-e2e-missing-disk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - *checkout
+      - *python
+      - run: bash .github/scripts/apt-install.sh qemu-system-x86 debootstrap debian-archive-keyring
+      - *kvm
+      - *pytest
+      - run: make test-qemu-missing-disk PYTHON=python
 
   qemu-e2e-debian-aarch64:
     runs-on: ubuntu-24.04

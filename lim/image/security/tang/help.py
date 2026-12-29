@@ -22,7 +22,11 @@ Tamper check, what it cannot detect:
   - While a failed package transaction's record is left behind, a changed
     initramfs raises only a failed-update report until boot-update rebuilds it.
   - There is no TPM: protection of a stolen device rests on the Tang release
-    window, not on this check.
+    window, not on this check. After a power cut Tang answers only through the
+    relay on the site LAN. For a planned restart it answers only for some
+    minutes after a request with root's watcher key, plus at most one grace
+    period. Until the server confirms its latest transport config, both times
+    are at least twice the longest retry interval it may still use.
 
 --accept-boot-file PATH (boot-update only, repeatable):
   A hand edit of a boot file, such as config.txt or cmdline.txt, raises a

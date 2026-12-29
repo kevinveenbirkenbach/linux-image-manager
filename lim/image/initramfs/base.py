@@ -27,6 +27,9 @@ class InitramfsBackend(ABC):
         self, plan: ImagePlan, session: ImageSession, root: Path
     ) -> None: ...
 
+    def refuse_finished(self, _root: Path) -> None:
+        return None
+
     @abstractmethod
     def configure_initramfs(self, plan: ImagePlan, root: Path) -> None: ...
 
@@ -96,6 +99,9 @@ class InitramfsBackend(ABC):
 
     def root_entries(self) -> dict[str, re.Pattern[str]]:
         return {}
+
+    def passphrase_entries(self) -> dict[str, re.Pattern[str]]:
+        return self.root_entries()
 
     @abstractmethod
     def initramfs_images(self, root: Path, boot: Path) -> list[Path]: ...

@@ -107,6 +107,11 @@ def pacman_argv(root_mount_path: Path) -> list[str]:
     return [*argv, flag]
 
 
+def update_pacman_system(root_mount_path: Path) -> None:
+    ui.info("Updating the system...")
+    image_session.chroot_run(root_mount_path, [*pacman_argv(root_mount_path), "-Syyu"])
+
+
 def install_packages(distribution: str, root_mount_path: Path, package_names: str) -> None:
     ui.info(f"Installing {package_names}...")
     names = package_names.split()

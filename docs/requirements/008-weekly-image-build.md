@@ -115,8 +115,11 @@ Each point holds for both images.
   it brought none (`test_the_log_says_how_many_host_keys_the_image_brought`).
 - [x] lim saved the unlock record, and the pinned host key is the one in the
   initramfs.
-- [ ] A Pi 4 loads the checked initramfs.
-- [ ] The onion address of the saved record is the one in the initramfs.
+- [x] A Pi 4 loads the checked initramfs
+  (`test_a_start_file_that_the_pi_does_not_load_is_refused`; both builds of the
+  weekly run 52378981206 passed this check).
+- [x] The onion address of the saved record is the one in the initramfs
+  (`test_a_saved_record_with_another_onion_address_is_refused`; the same run).
 
 ### Workflow
 

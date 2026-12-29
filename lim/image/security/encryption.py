@@ -37,9 +37,8 @@ def configure_encryption(
         with packages.deferred_initramfs_builds(root):
             tang_flow.bind(backend, tang_flow.target(session), tang)
     backend.create_initramfs(root)
-    guard.require_unlock_entries(
-        backend, root, Path(session.boot_bind_target()), tor=plan.tor_unlock
-    )
+    boot = Path(session.boot_bind_target())
+    guard.require_unlock_entries(backend, root, boot, tor=plan.tor_unlock, as_before=guard.ALL_NEW)
     backend.configure_bootloader(plan, session, root)
     if tang.binds():
         package_hooks.baseline(root, session.boot_mount_path)

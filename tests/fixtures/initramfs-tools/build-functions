@@ -1,0 +1,11 @@
+copy_exec() {
+  place=$DESTDIR$1
+  [ $# -eq 1 ] || place=$DESTDIR$2/${1##*/}
+  mkdir -p "${place%/*}"
+  : > "$place"
+}
+manual_add_modules() {
+  for module in "$@"; do
+    copy_exec "/usr/lib/modules/$module.ko"
+  done
+}
