@@ -25,12 +25,13 @@ The commands come from the README, which stays the place to look them up:
 
 ## 1. Did the two disks go separate ways?
 
-Ask one after the other. "I don't know" counts as yes:
+A disk that is only plugged in takes no part: both must be open. Say that first,
+then ask one after the other. "I don't know" counts as yes:
 
-1. "Was the disk that is left ever opened while the other one was not plugged
-   in?"
-2. "Was the other disk ever opened without this one, here or on another
-   computer?"
+1. "Was the disk that is left ever opened without the other one being open too,
+   even if that one was plugged in?"
+2. "Was the other disk ever opened without this one being open too, here or on
+   another computer?"
 
 When an answer leaves open which of the two disks it was, ask only that and
 wait. A person who cannot tell them apart has answered both with yes.
@@ -38,24 +39,29 @@ wait. A person who cannot tell them apart has answered both with yes.
 When both answers are yes, stop here: two such halves cannot be joined again,
 and trying it can destroy one of them. Do not plug in both together before the
 files of both are safe. When the other one seems to be broken, a cable or a port
-can be the reason: with this one unplugged, let the person try it on another
-port with another cable. When it still cannot be read, do not plug it in again
-and go on with step 3 for the disk that is left. Say that the files only the
-other one held are out of reach here, that a company for data rescue may still
-get them, and that the disk is therefore not thrown away yet. Otherwise each one
-can hold files that the other does not have, so first make the copy of step 3
-from each of them, one after the other and each into a file of its own. Say
-before the first one that this takes the space of both disks. Without space for
-them the same rule counts: only when the person says so in words. Then open one
-alone as in step 4 and copy its files to another place. Wait until the person
-says that this is done, and ask in the next message: "Do some of the copied
-files open there?" Close the disk with `lim --type umount`, unplug it and do the
-same with the other one. Only after a yes for both halves is the RAID1 set up
-again, through the `lim-setup-device` skill: that erases both disks, so now both
-may be plugged in. They are encrypted already, so lim refuses them at first;
-that skill names the way on. The new RAID1 is empty: the person copies the files
-of both halves back. When both hold a file with the same name, each half gets a
-folder of its own there, and the person looks at the two and decides.
+can be the reason. First close this one with `lim --type umount`, and only when
+that ended without an error, unplug it. Then let the person try the other one on
+another port with another cable. When it still cannot be read, unplug it for
+good, plug the disk that is left in again and go on with step 3 for that one.
+Say that the files only the broken one held are out of reach here, that a
+company for data rescue may still get them, and that the disk is therefore not
+thrown away yet. Otherwise each one can hold files that the other does not have,
+so first make the copy of step 3 from each of them, one after the other and each
+into a file of its own. Say before the first one that this takes the space of
+both disks. Without space for them the same rule counts: only when the person
+says so in words. Then open one alone as in step 4 and copy its files to another
+place. Wait until the person says that this is done, and ask in the next
+message: "Do some of the copied files open there?" Close the disk with `lim
+--type umount`, unplug it and do the same with the other one. After a yes for
+both halves, compare the sizes: a RAID1 holds only as much as its smaller disk,
+and the files of both halves must fit in there together. When they do not, the
+person needs two larger disks or leaves files out, and decides that before
+anything is erased. Only then is the RAID1 set up again, through the
+`lim-setup-device` skill: that erases both disks, so now both may be plugged in.
+They are encrypted already, so lim refuses them at first; that skill names the
+way on. The new RAID1 is empty: the person copies the files of both halves back.
+When both hold a file with the same name, each half gets a folder of its own
+there, and the person looks at the two and decides.
 
 When one of the answers is no, the halves still fit together. Say: "Keep it that
 way: never open both of them alone." The disk that nobody opened alone is the
@@ -189,7 +195,8 @@ now, go on with the second disk." With it, one half would be written alone.
 
 ## The old disk came back
 
-This is only for a disk that was away while files were saved on the other one.
+This is only for a disk that was away, which means unplugged or plugged in but
+not open, while files were saved on the other one.
 When both were opened alone, go back to step 1.
 
 1. Close everything: `lim --type umount`. Then unplug the older disk, the one

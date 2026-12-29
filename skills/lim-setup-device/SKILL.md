@@ -48,9 +48,12 @@ because lim asks for its name.
   with `wipefs --all`. That command erases the disk at once and asks nothing.
   Hand it over, with `sudo` in front, which runs it with the rights of the
   administrator, only when the `lim-select-device` skill has just shown that its
-  path is the one of this disk and either the copies have opened or the user is
-  sure that nothing on this disk is needed. "I don't know" is not sure: then the
-  copy comes first. After the command the user starts lim again.
+  path is the one of this disk or of a part of it, and either the copies have
+  opened or the user is sure that nothing on this disk is needed. lim can name a
+  part, such as `/dev/sdb1`: `lsblk -o NAME,SIZE,TYPE,PKNAME <path>` then shows
+  behind it the disk it belongs to, which must be this one. "I don't know"
+  is not sure: then the copy comes first. After the command the user starts lim
+  again.
   When lim now refuses the other disk, begin again for that one: its path, and
   its own opened copy or its own sure "not needed". Then start lim once more.
 

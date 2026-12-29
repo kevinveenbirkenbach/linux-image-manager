@@ -132,11 +132,13 @@ the other:
      shows for the device itself.
    - The device itself: treat it as tampered with. Nobody types the passphrase
      into it any more. The disk is looked at in another computer, after the
-     copy: run the `lim-boot-update` skill, which first only checks the boot
-     files. A file that is changed, though nobody changed it on purpose,
-     confirms it; files that are all current do not rule it out. Then get the
-     files out, see "Files of a tampered disk", and set the device up again
-     through the `lim-setup-device` skill, with a new passphrase.
+     copy: run the `lim-boot-update` skill, only its check of the boot files and
+     not the update. The check settles nothing: a file is also shown as changed
+     when an older lim wrote it or when more people than the administrator may
+     read it, and files that are all current do not rule it out. Whatever it
+     shows, get the files out, see "Files of a tampered disk", and set the
+     device up again through the `lim-setup-device` skill, with a new
+     passphrase.
    - Nobody can tell: ask whoever looks after the network, and type no
      passphrase until then.
 
@@ -147,18 +149,35 @@ this disk is started: no `lim --type chroot` and not the `lim-rescue` skill,
 both run its programs with all rights on this computer. The files are only read.
 Ask for `lsblk -o NAME,SIZE,FSTYPE,TYPE`; `<partition>` is the part of this disk
 with `crypto_LUKS`, the encrypted one. In the person's own terminal, as root,
-which means with `sudo` in front, one after the other:
+which means with `sudo` in front:
 
 ```bash
-cryptsetup open <partition> tampered
-mkdir /mnt/tampered
-mount -o ro,nosuid,nodev,noexec /dev/mapper/tampered /mnt/tampered
+cryptsetup open --readonly <partition> tampered
+cryptsetup status tampered
+blkid -o value -s TYPE /dev/mapper/tampered
 ```
 
-The first line asks for the passphrase. The person copies pictures, documents
-and other files of their own from `/mnt/tampered` to another disk, no programs
-and no settings. Then ask: "Do the copied files open there?" After a yes, close
-the disk:
+Hand these lines over one at a time and look at each answer first. After an
+error, stop: hand over no further line before its cause is found. The first line
+asks for the passphrase. When it says that `tampered` exists already, another
+disk may be open under that name: use a new name in every line. The second line
+must show `<partition>` after `device:` and `read/write` must not stand after
+`mode:`. The third line names the file system, which decides `<options>`:
+`ro,noload` for `ext4`, `ro,nologreplay` for `btrfs`. For any other answer, stop
+and ask for help. Then, again one at a time:
+
+```bash
+mkdir /mnt/tampered
+mount -o <options>,nosuid,nodev,noexec /dev/mapper/tampered /mnt/tampered
+```
+
+So nothing is written to the disk, not even the changes that were still waiting
+when the device lost its power. Say that files saved just before that can
+therefore be missing or damaged. The person copies pictures, documents and other
+files of their own from `/mnt/tampered` to another disk, no programs and no
+settings. Then ask: "Do the copied files open there, the newest ones too?" After
+a no, nothing on this disk is erased and the device is not set up on it: ask for
+help first. After a yes, close the disk:
 
 ```bash
 umount /mnt/tampered
