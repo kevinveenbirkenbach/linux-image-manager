@@ -10,25 +10,34 @@ description: >
 
 An encrypted disk can have several keys, and each one opens it alone. Find out
 which one is left, then replace the lost one. Answer in the person's language,
-ask one question at a time, and explain a technical word where it first
-appears. Every command below is for the person's own terminal; never run one
-yourself. Never ask for a passphrase, a private key or the content of an
-unlock record: ask only whether the person has it. "As root" means with the
-rights of the administrator: `sudo` stands in front of each line.
+ask for one thing at a time and wait for the answer. A message holds one
+question mark at most and no question with "and" between two things: first "Is
+everything copied?", and in the next message "Do some of the copied files open
+there?" Explain a technical word where it first appears. Every command below is
+for the person's own terminal, the window for typed commands; never run one
+yourself. Never ask for a passphrase (the long password that opens the disk), a
+private key or the content of an unlock record (the file in which lim keeps how
+to reach a device): ask only whether the person has it. "As root" means with the
+rights of the administrator: `sudo` stands in front of each line. Say so when
+you first write it. It never stands in front of `lim`, which asks for these
+rights itself. These rules stay in force in every skill you go on to.
 
 ## 1. What is lost, and what is left?
 
 Ask in this order:
 
-1. Which key is gone: the passphrase, the SSH key (the file that lets a
-   computer reach the device from afar), or the key host (the second machine
-   that opens the device by itself at each start)?
+1. Which key is gone, or what was on the thing that is gone: the passphrase, the
+   SSH key (the file that lets a computer reach the device from afar), or the
+   key host (the second machine that opens the device by itself at each start)?
 2. Can somebody else have it now, because a computer was stolen or a note was
    seen? Then it is not lost but stolen. Say so: it has to be replaced even when
    everything still works.
 3. Is the disk open at this moment, because the device runs or the folder shows
-   its files? Then ask that nobody switches it off or closes it before a new
-   key works, and copy the most important files to another place first.
+   its files? Then the most important files are copied to another place first;
+   ask when that is done, and in the next message whether they open there. When
+   the passphrase is gone, ask that nobody switches it off or closes it before a
+   new key works. Whoever still has the passphrase can switch it off after the
+   copy.
 
 Nothing is erased while the person is unsure about one of these answers.
 
@@ -62,21 +71,39 @@ from afar also asks for `--add-tor-unlock` in step 2.
 ## 3. The key host is gone
 
 The disk opens with the passphrase, through the `lim-unlock` skill or at the
-device. Then run the `lim-boot-update` skill and say that the person asks for
-`--remove-tang-unlock`: it takes the key of the old key host out of the disk.
-From then on the device waits for the passphrase after each start, until it
-gets a new key host.
+device. Then the key of the old key host comes out of the disk. lim does this
+only on a disk that is plugged into the computer lim runs on, not over the
+network: the person switches the device off and plugs its card or disk into that
+computer. Run the `lim-boot-update` skill for this disk and say that the person
+asks for `--remove-tang-unlock`. lim names what it takes out, `Removing 1 Clevis
+keyslot(s)`: that is the key of the key host. From then on the device waits for
+the passphrase after each start, until it gets a new key host.
 
 A key host that was stolen can still open the disk of a device that somebody
 also holds. Take its key out today.
 
 ## 4. The passphrase is gone
 
-First search together, one question after the other: a password manager, a
-paper, a second passphrase, Caps Lock, a keyboard that puts letters in other
-places. When a device refuses the passphrase at its own keyboard, try it from
-another computer as well, through the `lim-unlock` skill. Then go through the
-cases below. "I don't know" means looking, not no.
+1. Search together, one place in each message, and wait for the answer:
+   - "Is it in a password manager, a program that keeps passwords, also the one
+     in a browser?"
+   - "Is it on a paper?"
+   - "Is there a second passphrase that could fit?"
+   - "Could Caps Lock or another keyboard have changed the letters?" Say nothing
+     more in this message. Only when the person has a passphrase that the device
+     refuses at its own keyboard, try it from another computer as well, through
+     the `lim-unlock` skill.
+
+   "I don't know" means looking, not no.
+2. Nothing found: ask "Does the disk or the device open at its start by itself,
+   without anybody typing the passphrase?" Never leave this question out, also
+   not when the disk is open right now and everything is copied: a yes means
+   that there is still a key.
+3. Go on by the answer:
+   - Yes, and it is a data disk: see "A key file".
+   - Yes, and it is a device such as a Raspberry Pi: see "The key host".
+   - No, and the disk is open: see "No key, but the disk is open right now".
+   - No, and the disk is closed: see "None of these".
 
 **A key file.** A data disk that a computer opens by itself at each start has
 one there: the line of the disk in `/etc/crypttab`, the list of the disks to
@@ -97,18 +124,21 @@ two disks, each with its own key file.
 
 **The key host.** It opens the disk only during the start, and lim has no way to
 add a new passphrase with it. The device starts only as long as the key host
-answers. Copy all files to another place while it runs, and open some of them
-there. Only when they are complete, set the device up again with the
-`lim-setup-device` skill: that erases the disk.
+answers. Let the person copy all files to another place while it runs, and wait
+until that is done. Then ask whether some of them open there. Only after a yes
+may it be switched off; then set it up again with the `lim-setup-device` skill,
+which erases the disk.
 
-**No key, but the disk is open right now.** Copy all files to another place
-before it is closed or switched off. After that it does not open again.
+**No key, but the disk is open right now.** Only after a no in step 2. Let the
+person copy all files to another place before it is closed or switched off, and
+wait until that is done. Then ask whether some of them open there. Once closed,
+the disk does not open again.
 
-**None of these, and the search found nothing.** Say it as it is: "Nobody can
-open this disk any more, also not the makers of lim. That is what the
-encryption is for." Ask for a backup of the files. When there is none, what was
-on the disk is lost, unless the passphrase turns up later: whoever still hopes
-for that keeps the disk and takes another one.
+**None of these.** The disk is closed and the search found nothing. Say it as it
+is: "Nobody can open this disk any more, also not the makers of lim. That is
+what the encryption is for." Ask for a backup of the files. When there is none,
+what was on the disk is lost, unless the passphrase turns up later: whoever
+still hopes for that keeps the disk and takes another one.
 
 ## 5. The passphrase was stolen
 
@@ -126,17 +156,24 @@ second one tries the new one; no message means that it opens the disk. The last
 one asks for the old one, which then stops working. When a line fails, the next
 ones do not run, and the old passphrase still opens the disk: say so, and find
 the reason before the next try. For a RAID1 run all three lines for both disks,
-else the other half still opens. The same goes for every other disk with that
-passphrase. An image that `lim --type backup` made before opens with the old one
-for ever: make a new image and delete the old one.
+else the other half still opens. When that is done, ask whether another disk has
+the same passphrase; the same goes for each of them. Then ask whether an image
+that `lim --type backup` made before still lies somewhere, also an old one: it
+opens with the old passphrase for ever. Make a new image and delete each of the
+old ones.
 
 ## Copy first
 
-These commands change the keys of the disk. Before the first one, name
-`lim --type backup`: it copies a whole disk that is closed into an image file on
-another disk. A disk that is open stays open, and the person copies its files to
-another place instead. Go on without a copy only when the person says so in
-words.
+These commands change the keys of the disk, so a copy comes before the first
+one:
+
+- The disk is closed: `lim --type backup` copies the whole disk into an image
+  file on another disk. The copy is good when lim ends with "The backup is
+  complete".
+- The disk is open: it stays open, and the person copies its files to another
+  place. Then ask: "Do the copied files open at the other place?"
+
+Go on without a copy only when the person says so in words.
 
 ## Which disk?
 
@@ -144,8 +181,8 @@ words.
 `crypto_LUKS`, which means encrypted. Its name is different on each machine: a
 data disk made by `single` has it on its first part, such as `/dev/sdb1`, a
 RAID1 on the whole disk, such as `/dev/sdb`, and a running Raspberry Pi on the
-second part of its card, `/dev/mmcblk0p2`, or of its SSD, such as `/dev/sda2`.
-Compare size and model with the disk the person means. The commands run on the
-machine the disk is plugged into, for a running Raspberry Pi on the Pi itself.
-In `/etc/crypttab` a disk stands with its UUID, a long number: `lsblk -o
-NAME,UUID` shows which disk has it.
+second part of its card, `/dev/mmcblk0p2`, or of its disk, such as `/dev/sda2`.
+Compare size and model with the disk the person means, and ask only: "Is this
+the disk you mean?" The commands run on the machine the disk is plugged into,
+for a running Raspberry Pi on the Pi itself. In `/etc/crypttab` a disk stands
+with its UUID, a long number: `lsblk -o NAME,UUID` shows which disk has it.

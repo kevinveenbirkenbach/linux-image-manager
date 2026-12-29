@@ -9,28 +9,51 @@ description: >
 
 A RAID1 keeps the same data on two disks. One is gone, so the other one now
 holds the only copy: every step here protects that disk first. Answer in the
-person's language, ask one question at a time, and explain a technical word
-where it first appears. Every command below is for the person's own terminal;
-never run one yourself, and never ask for a passphrase. "As root" means with
-the rights of the administrator: `sudo` stands in front of the command.
+person's language, ask for one thing at a time and wait for the answer. A
+message holds one question mark at most: "Is this the new disk, and is it
+empty?" are two questions. Explain a technical word where it first appears.
+Every command below is for the person's own terminal, the window for typed
+commands; never run one yourself, and never ask for a passphrase, the long
+password that opens the disks. "As root" means with the rights of the
+administrator: `sudo` stands in front of the command. Say so when you first
+write it. It never stands in front of `lim`, which asks for these rights itself.
+RAID1 is the name for two disks that hold the same data; say so the first time
+you use it. These rules stay in force in every skill you go on to.
 
 The commands come from the README, which stays the place to look them up:
 <https://github.com/kevinveenbirkenbach/linux-image-manager#one-disk-of-a-raid1-is-missing>.
 
 ## 1. Did the two disks go separate ways?
 
-Ask first: "Was each disk opened on its own, and files saved on both?" When the
-answer is yes or "I don't know", stop here: two such halves cannot be joined
-again, and trying it can destroy one of them. Never plug in both together. Each
-one holds files that the other does not have, so first make the copy of step 3
-from each of them, one after the other and each into a file of its own. Without
-space for them the same rule counts: only when the person says so in words. Then
-open one alone as in step 4, copy its files to another place, close it with `lim
---type umount`, unplug it and do the same with the other one. Only when the
-person has opened copied files of both halves is the RAID1 set up again: that
-erases both disks.
+Ask one after the other. "I don't know" counts as yes:
 
-When the answer is no, say: "Keep it that way."
+1. "Was the disk that is left ever opened while the other one was not plugged
+   in?"
+2. "Was the other disk ever opened without this one, here or on another
+   computer?"
+
+When an answer leaves open which of the two disks it was, ask only that and
+wait. A person who cannot tell them apart has answered both with yes.
+
+When both answers are yes, stop here: two such halves cannot be joined again,
+and trying it can destroy one of them. Do not plug in both together before the
+files of both are safe. When the other one can no longer be read, its files are
+lost: never plug it in again and go on with step 3 for the disk that is left.
+Otherwise each one can hold files that the other does not have, so first make
+the copy of step 3 from each of them, one after the other and each into a file
+of its own. Say before the first one that this takes the space of both disks.
+Without space for them the same rule counts: only when the person says so in
+words. Then open one alone as in step 4 and copy its files to another place.
+Wait until the person says that this is done, and ask in the next message: "Do
+some of the copied files open there?" Close the disk with `lim --type umount`,
+unplug it and do the same with the other one. Only after a yes for both halves
+is the RAID1 set up again, through the `lim-setup-device` skill: that erases
+both disks, so now both may be plugged in. They are encrypted already, so lim
+refuses them at first; that skill names the way on.
+
+When one of the answers is no, the halves still fit together. Say: "Keep it that
+way: never open both of them alone." The disk that nobody opened alone is the
+older one.
 
 ## 2. Gone or only unplugged?
 
@@ -59,18 +82,21 @@ lim --type backup
 ```
 
 lim asks for the name of the image file. The person types the whole path on the
-other disk, such as `/run/media/anna/big/raid-copy`; a name alone lands in the
-folder the terminal is in. The copy stays encrypted and opens with the same
-passphrase. A disk made from it is a twin: never plug it in beside the original.
+other disk, which is the row of folders that leads to the file, such as
+`/run/media/anna/big/raid-copy`; a name alone lands in the folder the terminal
+is in. The copy stays encrypted and opens with the same passphrase. A disk made
+from it is a twin: never plug it in beside the original.
 
 - No space for a copy: say that every further step works on the only copy and
   that buying or borrowing a disk first is the safe way. Go on without a copy
   only when the person says so in words.
 - The copy breaks off: read the message first. When it names the space or the
-  size of the file, the other disk is the reason: a stick that is formatted as
+  size of the file, the other disk is the reason: a stick in the old format
   FAT32 takes no file above 4 GB. When it names an error while reading, stop:
   this disk is failing too. Open it as in step 4 and copy the most important
-  files first.
+  files first. Step 5 is not for this disk, because it reads all of it for
+  hours: the copied files go onto a RAID1 of two good disks, which the
+  `lim-setup-device` skill sets up.
 
 ## 4. Reach the data
 
@@ -85,12 +111,14 @@ its end: are the files there? Do not go on before they said yes.
 
 ## 5. Put in the new disk
 
-It must be at least as large as the old one, and everything on it is erased.
-Run the `lim-select-device` skill for the new disk, so that its name replaces
-`/dev/sdX`. The commands below do not check whether it is the right disk, so an
-error erases the last copy. Right before the first one, look at
-`lsblk -o NAME,SIZE,MODEL,FSTYPE` once more: size and model are those of the
-new disk, and nothing on it is needed.
+It must be at least as large as the old one, and everything on it is erased. Run
+the `lim-select-device` skill for the new disk. Its fixed name, the path below
+`/dev/disk/by-id/`, replaces `/dev/sdX` in both commands: the short name can
+belong to another disk after a restart. When that is clear, ask as a question of
+its own whether something on this disk is still needed. The commands below do
+not check whether it is the right disk, so an error erases the last copy. Right
+before the first one, look at `lsblk -o NAME,SIZE,MODEL,FSTYPE` once more: size
+and model are those of the new disk.
 
 `<folder>` is the folder from step 4. As root, one after the other, and stop at
 the first error:
@@ -112,13 +140,13 @@ lim --type raid1-boot
 4. `replace` copies the data to the new disk. It can take hours; the computer must
    not go to sleep meanwhile, else it may have to start again.
 5. `balance` gives files that were saved meanwhile their second copy.
-6. `raid1-boot` opens the RAID1 at every start of this machine. The person
-   chooses the disk that was left and the new one. Leave this line out when it
-   did not do that before: then `/etc/crypttab`, the list of the disks to open,
-   has no line with the UUID, the long number, of the disk that was left. `lsblk
-   -o NAME,UUID` shows it on the line of the disk itself, not on the line below
-   it. When lim asks whether a disk was the lost disk of this RAID1, the person
-   says yes only when that is so.
+6. `raid1-boot` opens the RAID1 at every start of this machine. This line goes
+   without `sudo`. The person chooses the disk that was left and the new one.
+   Leave this line out when it did not do that before: then `/etc/crypttab`, the
+   list of the disks to open, has no line with the UUID, the long number, of the
+   disk that was left. `lsblk -o NAME,UUID` shows it on the line of the disk
+   itself, not on the line below it. When lim asks whether a disk was the lost
+   disk of this RAID1, the person says yes only when that is so.
 
 ## 6. Only then clean up
 
@@ -154,11 +182,12 @@ now, go on with the second disk." With it, one half would be written alone.
 ## The old disk came back
 
 This is only for a disk that was away while files were saved on the other one.
-When files were saved on both, go back to step 1.
+When both were opened alone, go back to step 1.
 
-1. Close everything: `lim --type umount`. Then unplug the disk that came back.
-2. Make the copy of step 3 from the disk that stayed.
-3. Plug the other one in again and open both, see "Opening both disks".
+1. Close everything: `lim --type umount`. Then unplug the older disk, the one
+   that nobody opened alone.
+2. Make the copy of step 3 from the disk that stays, which has the new files.
+3. Plug the older one in again and open both, see "Opening both disks".
 4. As root, with the folder that lim names:
 
    ```bash
