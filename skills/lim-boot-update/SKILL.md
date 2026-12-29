@@ -82,10 +82,14 @@ a sentence:
    keys of the old boot side.
 
 When lim stops with a tamper report, show it. A file whose name begins with
-`.lim-` can be left from a run that was killed; then the report itself says to
-delete it on the boot partition and to run the command again, and the user does
-that before the device starts. For every file that the report does not name this
-way, also when it begins with `.lim-`, ask whether the user changed it. Add
+`.lim-` can be left from a run that was killed. The report then names it and the
+way out, but lim cannot know whether that is what happened. So ask: "Was a run
+of lim on this disk cut off, for example because the computer went off or the
+window was closed?" Only after a yes the user deletes the named file on the boot
+partition and runs the command again, before the device starts. After a no or an
+"I don't know" delete nothing and treat the disk as tampered with, see below.
+For every file that the report does not name this way, also when it begins with
+`.lim-`, ask whether the user changed it. Add
 `--accept-boot-file PATH` (the path on the device, such as
 `/boot/firmware/config.txt`) only for a file the user changed on purpose;
 otherwise treat the disk as tampered with: nobody types the passphrase into that
