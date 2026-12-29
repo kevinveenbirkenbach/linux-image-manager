@@ -120,6 +120,16 @@ class TestUnlockRecordSelection:
         assert not (home / backup.BACKUPS_SUBPATH).exists()
         assert sorted(records.iterdir()) == [records / "legacy.json"]
 
+    def test_a_record_whose_name_lim_never_gives_is_not_used(self, tmp_path, home):
+        backend = InitramfsToolsBackend()
+        session = build_image(tmp_path, backend)
+        records = unlock.records_dir(home)
+        records.mkdir(parents=True)
+        (records / "pi\x1b[2J.json").write_text(json.dumps({"luks_uuid": DISK_UUID}))
+        with pytest.raises(LimError, match=r"unreadable records: \['pi\\x1b\[2J'\]"):
+            boot_update.update_image(make_options(rotate_onion=True), session, backend, NO_TANG)
+        assert not (home / backup.BACKUPS_SUBPATH).exists()
+
     def test_record_taken_by_another_disk_meanwhile_is_not_overwritten(
         self, tmp_path, home, monkeypatch
     ):

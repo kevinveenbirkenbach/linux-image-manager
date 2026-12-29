@@ -227,6 +227,15 @@ def test_a_disk_that_cryptsetup_does_not_close_is_named(fake_runner):
     assert _closing(fake_runner) == [CLOSE_DISK, CLOSE_DISK]
 
 
+def test_a_question_that_gets_no_answer_does_not_count_as_closed(
+    fake_runner, monkeypatch, tmp_path
+):
+    monkeypatch.setattr(common, "MAPPER_FOLDER", f"{tmp_path}/")
+    (tmp_path / "disk").touch()
+    common.close_mapping("disk")
+    assert _closing(fake_runner) == [CLOSE_DISK]
+
+
 @pytest.mark.usefixtures("staging", "empty")
 def test_a_new_raid1_whose_file_system_cannot_be_read_gets_no_folder(fake_runner, answers, media):
     answers(*RAID1_ANSWERS)

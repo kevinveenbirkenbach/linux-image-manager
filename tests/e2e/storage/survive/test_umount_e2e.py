@@ -16,6 +16,7 @@ def without_a_file_system(drives, tmp_path):
     drive = drives(_blockdev.sparse(tmp_path / "empty.img", 64), partscan=False)
     _blockdev.luks_format(drive.device.path)
     _blockdev.luks_open(drive.device.path, OPENED)
+    _blockdev.overwrite_head(_blockdev.mapper_path(OPENED), bytes(_blockdev.MIB))
     return drive
 
 

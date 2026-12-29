@@ -9,6 +9,28 @@ from lim.image.security.unlock import LONGEST_NAME, RECORD_NAME
 
 FILE_SYSTEMS = tuple(MKFS_FORCE_FLAG_BY_FILESYSTEM)
 LOGIN_NAME = re.compile(r"[a-z_][a-z0-9_-]{0,31}")
+SYSTEM_ACCOUNTS = frozenset(
+    [
+        "root",
+        "daemon",
+        "bin",
+        "sys",
+        "sync",
+        "games",
+        "man",
+        "lp",
+        "mail",
+        "news",
+        "uucp",
+        "proxy",
+        "www-data",
+        "backup",
+        "list",
+        "irc",
+        "_apt",
+        "nobody",
+    ]
+)
 
 
 def _public_key_problem(path: Path) -> str | None:
@@ -74,11 +96,11 @@ def ask_login_user() -> str:
             ui.ask("Login name to create on the system (Enter for pi):")
             or "pi"  # nocheck: clean.default-value -- prompt advertises pi
         )
-        if LOGIN_NAME.fullmatch(user) and user != "root":
+        if LOGIN_NAME.fullmatch(user) and user not in SYSTEM_ACCOUNTS:
             return user
         ui.ask_again(
             f"{user!r} cannot be used: take small letters, digits, - or _, start with a letter, "
-            "and not root."
+            "and not root or another account of the system itself."
         )
 
 

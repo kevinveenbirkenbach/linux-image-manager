@@ -10,6 +10,7 @@ from lim.storage import tables
 NOTED = "etc/lim/readable-keys.sha256"
 ONION_KEYS = (f"{ONION_STAGING_DIR}/hs_ed25519_secret_key",)
 OTHERS = 0o077
+REPLACING = "replacing"
 
 
 def _real(path: Path) -> Path:
@@ -26,15 +27,18 @@ def _noted(root: Path) -> str:
     return "".join(fsutil.read_exact(path) for path in _files(root, (NOTED,)))
 
 
-def note(backend: InitramfsBackend, root: Path) -> None:
+def _write(root: Path, lines: set[str]) -> None:
     path = root / NOTED
     fsutil.refuse_symlinks(root, path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    readable = _files(root, (*backend.host_key_paths(), *ONION_KEYS))
-    found = {str(file.relative_to(_real(root))): hashes.sha256_file(file) for file in readable}
-    lines = {*_noted(root).splitlines(), *hashes.render(found).splitlines()}
     text = "".join(f"{line}\n" for line in sorted(lines))
     tables.replace_file(path, text.encode(errors="surrogateescape"))
+
+
+def note(backend: InitramfsBackend, root: Path) -> None:
+    readable = _files(root, (*backend.host_key_paths(), *ONION_KEYS))
+    found = {str(file.relative_to(_real(root))): hashes.sha256_file(file) for file in readable}
+    _write(root, {*_noted(root).splitlines(), *hashes.render(found).splitlines()})
 
 
 def note_while_open(backend: InitramfsBackend, root: Path, boot: Path) -> None:
@@ -60,7 +64,24 @@ def _replacing_flags(backend: InitramfsBackend, root: Path) -> list[str]:
     return flags
 
 
+def replacement_starts(backend: InitramfsBackend, root: Path) -> None:
+    if _replacing_flags(backend, root):
+        _write(root, {*_noted(root).splitlines(), REPLACING})
+
+
+def replacement_ended(root: Path) -> None:
+    lines = set(_noted(root).splitlines())
+    if REPLACING in lines:
+        _write(root, lines - {REPLACING})
+
+
 def advise(backend: InitramfsBackend, root: Path) -> None:
+    if REPLACING in _noted(root).splitlines():
+        ui.warning(
+            "A boot-update stopped while it replaced the keys of the remote unlock, so a boot "
+            "file may still hold the old ones. Run boot-update once more: it builds every boot "
+            "file anew."
+        )
     flags = _replacing_flags(backend, root)
     if flags:
         ui.warning(

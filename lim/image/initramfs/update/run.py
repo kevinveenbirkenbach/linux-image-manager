@@ -104,6 +104,8 @@ def apply_steps(
     root = session.root_mount_path
     onion = ""
     boot_rights.close(backend, root, Path(session.boot_bind_target()))
+    if options.rotates():
+        old_keys.replacement_starts(backend, root)
     if options.authorized_keys:
         files.write_authorized_keys(backend, root, options)
     if refreshes_tor(options, backend, root):
@@ -165,7 +167,6 @@ def update_image(
     staged = tang_flow.written_paths(backend, root, tang)
     prepared = prepare(options, session, backend, parent, staged)
     change = tang_flow.Change(backend, tang_flow.target(session), tang, [])
-
     changes_unlock = options.changes_unlock() or tang.binds()
     absent = guard.absent_before(backend, root, boot, needed=changes_unlock or not tang.remove)
 
@@ -198,9 +199,8 @@ def _check(options: BootUpdateOptions, session: ImageSession) -> None:
     session.decrypt_root_read_only()
     session.mount_partitions_read_only()
     root = session.root_mount_path
-    boot_mount = Path(session.boot_bind_target())
     backend = detect_backend(root)
-    current = files.report(backend, root, boot_mount, options)
+    current = files.report(backend, root, Path(session.boot_bind_target()), options)
     old_keys.advise(backend, root)
     duplicates = binding.report_duplicates(session.root_partition_path)
     if current and duplicates:
