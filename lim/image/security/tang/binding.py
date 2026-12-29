@@ -32,6 +32,10 @@ def read_bindings(device: str) -> list[clevis.Binding]:
     return clevis.bindings(runner.output(clevis.metadata_argv(device), sudo=True))
 
 
+def to_tang(device: str) -> list[clevis.Binding]:
+    return [binding for binding in read_bindings(device) if binding.urls]
+
+
 def unbind(root: Path, device: str, found: list[clevis.Binding]) -> None:
     for binding in found:
         ui.info(f"Removing Clevis keyslot {binding.slot} of {device}...")

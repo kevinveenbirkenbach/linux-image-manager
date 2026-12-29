@@ -89,11 +89,13 @@ def _ask_public_key(plan: ImagePlan) -> str:
         path = questions.ask_public_key(f"{question} (Enter for none):", required=False)
         if path is None:
             return ""
-        if not publickey.needs_a_newer_server(path.read_text(), plan.distribution):
+        too_new = publickey.too_new_for(plan.distribution, path.read_text())
+        if not too_new:
             return str(path)
         ui.ask_again(
-            f"{path} holds the key of a security stick. The SSH server of {plan.distribution} is "
-            "older than OpenSSH 8.2 and ignores it. ssh-keygen -t ed25519 makes one that works."
+            f"{path} holds {too_new}. The SSH server of {plan.distribution} is older than OpenSSH "
+            "8.2 and ignores such a line. A key of ssh-keygen -t ed25519 works there, without "
+            "such an option."
         )
 
 

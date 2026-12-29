@@ -1,5 +1,5 @@
 import argparse
-from dataclasses import dataclass, replace
+from dataclasses import astuple, dataclass, replace
 from pathlib import Path
 
 CHECK_OUTDATED = 1
@@ -25,6 +25,10 @@ class BootUpdateOptions:
     rotate_system_host_keys: bool
     unlock_target: str | None
     accept_boot_files: tuple[Path, ...]
+    auto_confirm: bool
+
+    def requested(self) -> bool:
+        return any(astuple(replace(self, auto_confirm=False)))
 
     def changes_unlock(self) -> bool:
         return (
@@ -147,6 +151,7 @@ def from_args(args: argparse.Namespace) -> BootUpdateOptions:
         rotate_system_host_keys=args.rotate_system_host_keys,
         unlock_target=args.unlock_target,
         accept_boot_files=tuple(args.accept_boot_file or ()),
+        auto_confirm=args.auto_confirm,
     )
 
 

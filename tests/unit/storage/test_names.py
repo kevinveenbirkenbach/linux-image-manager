@@ -18,6 +18,7 @@ from tests.unit.storage.test_setup import RAID1_REPORT
 pytestmark = pytest.mark.usefixtures("block_devices")
 
 FIRST = f"/dev/mapper/encrypteddrive-{FIRST_UUID}"
+SECOND = f"/dev/mapper/encrypteddrive-{SECOND_UUID}"
 OPEN_ONE = "/dev/mapper/open-one"
 MOUNTED = f"""{{"filesystems": [
     {{"source": null, "target": "/proc", "fstype": "proc"}},
@@ -155,6 +156,21 @@ def test_umount_closes_the_chosen_disk_last_so_that_it_can_be_taken_up_again(fak
     single_drive.umount()
     closed = [cmd[-1] for cmd in fake_runner.find("luksClose")]
     assert closed == [f"encrypteddrive-{uuid}" for uuid in (SECOND_UUID, FIRST_UUID)]
+
+
+@pytest.mark.parametrize(("stuck", "open_too"), [(SECOND, FIRST), (FIRST, None)])
+def test_umount_names_every_disk_of_a_raid1_that_stays_open(fake_runner, answers, stuck, open_too):
+    fake_runner.success_by_fragment["isLuks /dev/sdb"] = True
+    fake_runner.success_by_fragment["status encrypteddrive"] = True
+    fake_runner.outputs["NAME,TYPE /dev/sdb"] = f"/dev/sdb disk\n{FIRST} crypt"
+    fake_runner.failures.add(f"luksClose {stuck.removeprefix('/dev/mapper/')}")
+    btrfs_says(fake_runner, RAID1_REPORT)
+    answers("sdb")
+    with pytest.raises(LimError, match=f"^{stuck} stays open") as failure:
+        single_drive.umount()
+    named = [path for path in (SECOND, FIRST) if path in str(failure.value)]
+    assert named == [path for path in (stuck, open_too) if path]
+    assert ("unplug none of its disks" in str(failure.value)) == (open_too is not None)
 
 
 @pytest.mark.usefixtures("one_disk")

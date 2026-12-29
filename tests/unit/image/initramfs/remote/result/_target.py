@@ -52,8 +52,9 @@ class Target:
         self._unpack(register.KEY_FILE.name, "KEY_FILE")
         self._unpack(register.REQUEST_FILE.name, "REQUEST_FILE")
         parser = argparse.ArgumentParser()
+        parser.add_argument("--auto-confirm", action="store_true")
         options.add_arguments(parser)
-        flags = command[command.index("--auto-confirm") + 1 :]
+        flags = command[command.index("--auto-confirm") :]
         printed = io.StringIO()
         code = 0
         with contextlib.redirect_stdout(printed):

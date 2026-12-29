@@ -111,7 +111,7 @@ def test_a_flag_asks_the_target_for_that_change_alone(home, fake_ssh, answers, m
     monkeypatch.setattr(cli.system, "ensure_root", lambda: None)
     monkeypatch.setattr(running, "run_running_system", lambda options, _mode: asked.append(options))
     cli.main(target[target.index(f"{TEMP_DIR}/main.py") + 1 :])
-    assert asked == [make_options(**dict.fromkeys(wanted, True))]
+    assert asked == [make_options(auto_confirm=True, **dict.fromkeys(wanted, True))]
 
 
 def test_a_tang_binding_is_refused_with_remote():

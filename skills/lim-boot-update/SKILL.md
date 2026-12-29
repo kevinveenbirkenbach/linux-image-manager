@@ -19,7 +19,10 @@ first.
    ```
 
    It writes nothing and lists each boot file lim manages as current,
-   changed or missing. Ask the user to show its output and explain it.
+   changed or missing. Ask the user to show its output and explain it. When the
+   user wants `--remove-tang-unlock`, add it here too: lim then says when Tang
+   is the last way to unlock the disk from afar, or that it cannot read the
+   initramfs here. In the second case treat Tang as the last way.
 3. Only when the user confirms the update, hand over:
 
    ```text
@@ -34,7 +37,10 @@ first.
    lim offers. On Arch, lim also wants `--rotate-system-host-keys` for new host
    keys: an SSH client that knows the old key of the device then sees a host key
    mismatch, so ask first. lim prints the plan ('rewrites the boot partition')
-   and asks for the typed device name; the user answers lim, not the chat.
+   and asks for the typed device name; the user answers lim, not the chat. With
+   `--remove-tang-unlock` lim asks once more when Tang is the last way to unlock
+   the disk from afar: after a yes it opens only with the passphrase typed at
+   the device itself, after a no nothing is changed.
 4. Report lim's result. After a rotated onion address or host key, say that
    the unlock record was updated only when lim printed `Saved unlock target`
    and `Pinned the initramfs host key`. That also holds when lim then ends with

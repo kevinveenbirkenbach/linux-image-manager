@@ -61,22 +61,24 @@ Commands that erase a disk (`guided`, `image`, `single`, `raid1`, `restore`), `b
 ### Command-Line Options
 
 - **`--type`** *(optional)*: Choose the command to execute (see table above). Without it, `lim` starts `guided`.
-- **`--auto-confirm`** *(optional)*: Start without the first question ("Press Enter to start"). Every later question stays, also the one that asks for the name of the disk. `guided` stops when the hostname has an unlock record already.
+- **`--auto-confirm`** *(optional)*: Start without the first question ("Press Enter to start"). Every later question stays, also the one that asks for the name of the disk. `guided` stops when the hostname has an unlock record already, and `boot-update --remove-tang-unlock` says without a question when it takes the last way to unlock the disk from afar.
 - **`--profile NAME`** *(optional, `guided`)*: Start from a hardware profile; `lim --type profiles` lists them.
 - **`--catalog PATH`** *(optional)*: Use another image catalog instead of the bundled `lim/distributions.yml` (same schema; it may also set `arch_download_url` and `keyserver`). Because that file decides download URLs, checksums and signing keys, it needs **`--catalog-sha256 DIGEST`**: `lim` refuses the file unless its sha256 equals the pinned digest (`sha256sum PATH`). The image flow tests use it to point `lim` at a local mirror and a throwaway signing key.
 - **`--help`** *(optional)*: Display every flag, grouped by the command it belongs to.
 
 ### Answers From a Script
 
-`lim` also takes its answers from a pipe, one line for each question. What `lim` does not ask for itself, such as the passphrase that `cryptsetup` or `ssh` asks for, comes after its answers in the same pipe. `chroot` and `boot-update` can ask one question after that passphrase: whether to install `qemu-user-static`. `raid1-boot` can ask there whether a missing disk was the lost one of the RAID1. New versions can ask in another order, so read the dialogue once more after an update. Against scripts for older versions, this has changed:
+`lim` also takes its answers from a pipe, one line for each question. What `lim` does not ask for itself, such as the passphrase that `cryptsetup` or `ssh` asks for, comes after its answers in the same pipe. `chroot` and `boot-update` can ask after that passphrase whether to install `qemu-user-static`, and `boot-update --remove-tang-unlock` whether the last way to unlock from afar may go. `raid1-boot` can ask there whether a missing disk was the lost one of the RAID1. New versions can ask in another order, so read the dialogue once more after an update. Against scripts for older versions, this has changed:
 
 - **`guided`** starts with "Continue? (y/N)"; there is no Enter before it. The empty line of an old script now means no, and `lim` ends without a change.
+- **`boot-update --remove-tang-unlock`** asks once more when no initramfs of the disk holds dropbear, because Tang is then the last way to unlock it from afar. Without an answer in the pipe it ends with 1 and changes nothing; `--auto-confirm` skips the question. It also skips the Enter at the start, so take that empty line out of the answers.
+- **`boot-update --authorized-key`** ends before it asks for a disk when the file holds no key that `image` would take for an encrypted disk. Take every `command=` out of the line, also `command="cryptroot-unlock"`: `lim` sends that command itself.
 - **Yes and no**: `Y` and `yes` now mean yes too; before, only `y` did.
 - **Where `lim` asks a terminal again**, such as after an unknown disk or `maybe` to a yes/no question, it ends with a failure when the answers come from a pipe. It does not show that answer, because it can be a password in the wrong line.
 - **`remote-unlock`** takes the address of a saved device from a pipe only when it is an IP address, a name with a dot or the name of the device; an empty line means the saved address. Anything else can be the passphrase in the wrong line.
 - **`image`** asks only what fits the image: whether to download it again only when it is on this machine already, and for a file system only when `lim` configures the system, after the question about writing.
 - **`image`** without an SSH key needs a new login password, given twice, when it writes one that it sets up. The empty line of an old script now ends it before anything is written.
-- **`image` and `guided`** ask again for a public key with which nobody could log in: one with an option value that the SSH server refuses, such as `from="laptop.lan"` instead of an address, or a port given by name, because only the device knows its names; one whose ECDSA point is damaged; and on RetroPie the key of a security stick, because its SSH server is older than OpenSSH 8.2. For an encrypted disk they also ask again for a line that dropbear, the small SSH server at the start, cannot use: one with `from=`, one with `command=`, which would run instead of the unlock, and one with tabs or two spaces in a row.
+- **`image` and `guided`** ask again for a public key with which nobody could log in: one with an option value that the SSH server refuses, such as `from="laptop.lan"` instead of an address, or a port given by name, because only the device knows its names; one whose ECDSA point is damaged; and on RetroPie the key of a security stick and one with the option `no-touch-required` or `verify-required`, because its SSH server is older than OpenSSH 8.2. A space between two addresses in `from=` is named. For an encrypted disk they also ask again for a line that dropbear, the small SSH server at the start, cannot use: one with `from=`, one with `command=`, which runs instead of the command that `lim` sends for the unlock, and one with tabs or two spaces in a row.
 - **`image` and `guided`** end when you want RetroPie encrypted, before anything is erased: its kernel starts without an initramfs, so nothing could ask for the passphrase. `image` also ends when you want a finished Arch disk encrypted that `lim` encrypted before, as soon as its root is open and before it changes anything; `lim --type boot-update` changes such a disk.
 - **`guided`** brings an Arch or Manjaro system fully up to date before it installs the first package, so this build takes longer than before.
 - **`guided`, `image`, `single` and `raid1`** ask for the new passphrase twice, before the work. The `YES` for `cryptsetup` is gone.
@@ -357,8 +359,9 @@ inside the image, so it runs the image's own `update-initramfs` or
 `mkinitcpio`, `dropbearkey` and package manager as root in a chroot on your
 machine, with `/dev`, `/sys` and `/proc` bound in. Only update images you
 built and control: a tampered image gets root on the machine that updates it.
-The same goes for `lim --type chroot`, and for `lim --type image` when you keep
-the system that is already on the disk.
+The same goes for `lim --type chroot`, for `lim --type image` when you keep the
+system that is already on the disk, and for `boot-update --check
+--remove-tang-unlock`, which runs the image's own `lsinitramfs` or `lsinitcpio`.
 
 **Boot update keeps a backup:** before its first write, `lim --type
 boot-update` copies the old boot side with its private keys (onion key, SSH
@@ -384,8 +387,11 @@ Tang server through Clevis with `--tang-url`, `--tang-transport`
 keyslot and `lim --type remote-unlock` keep working.
 `--remove-tang-unlock` (boot-update only) removes it together with the
 transport and its keys; the tamper check stays. That also works on a disk whose
-initramfs lost its dropbear before: lim then says that this disk opens only with
-the passphrase typed at the device itself. The transport config is
+initramfs lost its dropbear before: there Tang is the last way to unlock from
+afar, so lim says it and asks before the first change, and `--check
+--remove-tang-unlock` only says it, when it can read the initramfs there.
+Afterwards this disk opens only with the passphrase typed at the device
+itself. The transport config is
 private: lim refuses a file that group or others can read and deletes it after
 a successful bind. Protection of a stolen device rests on the release window of
 the watcher, not on the transport keys, which sit unencrypted in the initramfs.
@@ -429,6 +435,7 @@ The unit suite mocks every tool that reads or changes the system, so it runs saf
 | `make test-fuse` | `e2e_fuse` | the encrypted data folder (`import`, `lock`, `unlock`, `export`) |
 | `make test-qemu`, `test-qemu-debian`, `test-qemu-tor`, `test-qemu-aarch64` | `e2e_vm` | build, boot and unlock an encrypted VM (see [tests/e2e/qemu/README.md](tests/e2e/qemu/README.md)) |
 | `make test-qemu-missing-disk` | `e2e_vm` and `e2e_net` | start a Debian VM without one of its registered data disks |
+| `make test-package-hooks` | `e2e_root` and `e2e_net` | a real APT and a real pacman transaction in a new Debian and a new Arch system, with the boot file hooks of lim; uses `sudo` and needs the internet |
 | `make test-tor` | `e2e_net` | a passphrase over a live onion service |
 | `make test-docker` | `e2e_docker` | pinned host keys against the keys dropbear serves on Arch and Debian |
 | `make test-all` | all | everything your machine can run |

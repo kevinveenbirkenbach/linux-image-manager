@@ -123,3 +123,58 @@ def test_the_key_of_a_security_stick_is_asked_again_where_ssh_is_too_old(
     answers(*paths, "n", "n", "", "pi", "n", *case)
     given = raspberry.ask_about_the_system(ImagePlan(distribution=distribution), written=True)
     assert given.public_key_path == paths[-1]
+
+
+def _asked_on_retropie(answers, *paths):
+    answers(*map(str, paths), "n", "n", "", "pi", "n", "n")
+    given = raspberry.ask_about_the_system(ImagePlan(distribution="retropie"), written=True)
+    return given.public_key_path
+
+
+@pytest.mark.parametrize("option", ["no-touch-required", "verify-required"])
+def test_retropie_asks_again_for_an_option_its_ssh_server_does_not_know(
+    good, answers, capsys, option
+):
+    newer = good.with_name("newer.pub")
+    newer.write_text(f"no-pty,{option.title()} {PUBLIC_KEY}")
+    assert _asked_on_retropie(answers, newer, good) == str(good)
+    told = capsys.readouterr().out
+    assert f"{newer} holds the option {option}. The SSH server of retropie" in told
+
+
+def test_retropie_names_everything_its_ssh_server_does_not_know(good, answers, capsys):
+    newer = good.with_name("newer.pub")
+    newer.write_text(f"verify-required {(PUBLIC_KEYS / STICKS[0]).read_text()}")
+    assert _asked_on_retropie(answers, newer, good) == str(good)
+    told = capsys.readouterr().out
+    assert "holds the key of a security stick and the option verify-required" in told
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        f"verify-required {PUBLIC_KEY}{PUBLIC_KEY}",
+        f'command="echo no-touch-required,verify-required",no-pty {PUBLIC_KEY}',
+    ],
+    ids=["another line works", "only inside a command"],
+)
+def test_retropie_takes_a_key_that_its_ssh_server_lets_in(good, answers, text):
+    good.write_text(text)
+    assert _asked_on_retropie(answers, good) == str(good)
+
+
+@pytest.mark.parametrize(
+    ("value", "named"),
+    [
+        ("10.0.0.0/8, 192.168.0.0/16", True),
+        ("10.0.0.0/8 ,192.168.0.0/16", True),
+        ("10.0.0.0/8 192.168.0.0/16", False),
+        ("192.168.1", False),
+    ],
+)
+def test_a_space_in_a_from_that_is_fine_without_it_is_named(good, answers, capsys, value, named):
+    wrong = good.with_name("wrong.pub")
+    wrong.write_text(f'no-pty,from="{value}" {PUBLIC_KEY}')
+    answers(str(wrong), str(good))
+    assert questions.ask_public_key("key", required=True) == good
+    assert ("holds a space" in capsys.readouterr().out) == named

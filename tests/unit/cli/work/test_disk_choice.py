@@ -35,6 +35,7 @@ def machine(fake_runner, monkeypatch, tmp_path):
     (by_id / "usb-Stick_1").symlink_to(f"/dev/{DISK}")
     monkeypatch.setattr(write_plan, "BY_ID_DIRECTORY", by_id)
     monkeypatch.setattr(system, "is_root", lambda: True)
+    monkeypatch.setenv("SUDO_USER", "op")
     monkeypatch.setattr(device, "is_block_device", lambda _path: True)
     monkeypatch.setattr(crossarch, "ensure_ready", lambda _architecture: None)
     fake_runner.outputs = dict(FIELDS.values())

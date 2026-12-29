@@ -24,6 +24,8 @@ WILDCARD = re.compile(
     re.IGNORECASE,
 )
 NAME = re.compile(r"[^\s/]+")
+OPTIONS = re.compile(OPTION, re.IGNORECASE | re.ASCII)
+FROM = re.compile(rf"\bfrom={VALUE}", re.IGNORECASE)
 
 
 def _is_network(entry: str) -> bool:
@@ -64,6 +66,14 @@ CHECKS = {
     "permitlisten": _listens_somewhere,
     "permitopen": _opens_a_place,
 }
+
+
+def names(options: str) -> set[str]:
+    return {option.partition("=")[0].lower() for option in OPTIONS.findall(options)}
+
+
+def without_spaces_in_from(text: str) -> str:
+    return FROM.sub(lambda found: re.sub(r"[ \t]+", "", found[0]), text)
 
 
 def are_taken(options: str) -> bool:

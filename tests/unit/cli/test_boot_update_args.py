@@ -31,6 +31,7 @@ def test_boot_update_receives_its_options(monkeypatch, tmp_path):
                 rotate_system_host_keys=False,
                 unlock_target=None,
                 accept_boot_files=(),
+                auto_confirm=True,
             ),
             BootUpdateMode(remote=None, address=None, remote_user=None, running_system=False),
             NO_TANG,

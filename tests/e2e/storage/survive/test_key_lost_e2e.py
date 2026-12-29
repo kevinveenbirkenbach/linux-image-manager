@@ -69,3 +69,18 @@ def test_nothing_opens_a_disk_when_every_key_is_lost_and_it_can_only_be_set_up_a
     assert not (folder / _blockdev.PAYLOAD_NAME).exists()
     assert opens(lost.partition_path, NEW_PHRASE)
     assert not opens(lost.partition_path, _blockdev.THROWAWAY_LUKS_PHRASE)
+
+
+def test_only_a_wrong_key_counts_as_one_that_does_not_open_the_disk(tmp_path):
+    disk, empty = (_blockdev.sparse(tmp_path / name, 32) for name in ("disk", "empty"))
+    _blockdev.luks_format(str(disk))
+    key = tmp_path / "key"
+    key.write_text(NEW_PHRASE)
+    assert opens(str(disk), _blockdev.THROWAWAY_LUKS_PHRASE)
+    assert not opens(str(disk), NEW_PHRASE)
+    assert not _blockdev.unlocks_with_keyfile(str(disk), key)
+    for no_disk in (empty, tmp_path / "gone"):
+        with pytest.raises(AssertionError, match="says nothing of the key"):
+            opens(str(no_disk), NEW_PHRASE)
+        with pytest.raises(AssertionError, match="says nothing of the key"):
+            _blockdev.unlocks_with_keyfile(str(no_disk), key)

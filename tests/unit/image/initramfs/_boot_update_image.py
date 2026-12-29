@@ -20,10 +20,11 @@ from lim.image.security import unlock
 from lim.image.security.tang import hashes
 from lim.image.security.tang.options import NO_TANG
 from lim.image.session import ImageSession
+from tests._keys import SECOND_KEY
 from tests.unit.image.tang.tamper.conftest import watch_image
 
 OLD_KEY = "ssh-ed25519 AAAAold old@host"
-NEW_KEY = "ssh-ed25519 AAAAnew new@host"
+NEW_KEY = SECOND_KEY.strip()
 HOST_KEY = "ecdsa-sha2-nistp256 AAAAE2VjZHNh"
 DISK_UUID = "disk-a"
 KEPT_ONION = f"{'keep':a<56}.onion"
@@ -40,6 +41,7 @@ def make_options(**flags):
         "rotate_system_host_keys": False,
         "unlock_target": None,
         "accept_boot_files": (),
+        "auto_confirm": False,
     }
     return BootUpdateOptions(**{**values, **flags})
 

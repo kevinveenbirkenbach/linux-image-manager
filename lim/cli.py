@@ -2,7 +2,7 @@ import argparse
 import os
 import sys
 from collections.abc import Callable
-from dataclasses import astuple, dataclass
+from dataclasses import dataclass
 
 from lim import catalog
 from lim.core import device, profiles, system, ui
@@ -154,8 +154,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--auto-confirm",
         action="store_true",
-        help="Start without waiting for Enter. Every other question stays, and guided stops "
-        "when the hostname has an unlock record already.",
+        help="Start without waiting for Enter. Every other question stays, but guided stops when "
+        "the hostname has an unlock record already, and boot-update --remove-tang-unlock only "
+        "says when it takes the last way to unlock the disk from afar.",
     )
     profiles.add_arguments(parser)
     catalog.add_arguments(parser)
@@ -175,7 +176,7 @@ def _command_arguments(
     if args.type == "boot-update":
         return (options, mode, tang), {}
     named = options.unlock_target is not None or mode.remote_requested()
-    if any(astuple(options)) or mode.running_system or named:
+    if options.requested() or mode.running_system or named:
         parser.error("boot-update options need --type boot-update.")
     if args.type == "image":
         return (tang,), {}

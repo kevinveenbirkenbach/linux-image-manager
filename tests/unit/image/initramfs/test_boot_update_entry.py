@@ -12,6 +12,7 @@ from lim.image import crossarch
 from lim.image.initramfs.initramfs_tools import InitramfsToolsBackend
 from lim.image.initramfs.update import run as boot_update
 from lim.image.security.tang.options import NO_TANG
+from tests._keys import PUBLIC_KEY
 from tests.unit.image.initramfs._boot_update_image import (
     WatchedImage,
     build_image,
@@ -101,6 +102,20 @@ class TestRunBootUpdate:
         key.write_text("ssh-ed25519 AAAA user@host\n")
         with pytest.raises(LimError, match="as a variable"):
             boot_update.run_boot_update(make_options(authorized_keys=(key,)), NO_TANG)
+
+    @pytest.mark.parametrize(
+        "text", ["", f'from="10.0.0.1" {PUBLIC_KEY}', f'command="uptime" {PUBLIC_KEY}']
+    )
+    def test_a_key_that_could_not_unlock_is_refused_before_any_device(
+        self, monkeypatch, tmp_path, text
+    ):
+        monkeypatch.setattr(device_module, "select_unmounted_device", lambda: pytest.fail("device"))
+        good, wrong = tmp_path / "good.pub", tmp_path / "wrong.pub"
+        good.write_text(PUBLIC_KEY)
+        wrong.write_text(text)
+        options = make_options(authorized_keys=(good, wrong), replace_authorized_keys=True)
+        with pytest.raises(LimError, match=r"wrong\.pub holds no key that lim takes"):
+            boot_update.run_boot_update(options, NO_TANG)
 
     @pytest.mark.parametrize(
         "flags",

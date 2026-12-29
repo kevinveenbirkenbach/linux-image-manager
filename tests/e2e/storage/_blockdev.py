@@ -12,6 +12,7 @@ from tests.e2e._dialog import Step
 
 MIB = 1024 * 1024
 TOOL_TIMEOUT_SECONDS = 120
+WRONG_PASSPHRASE = 2
 THROWAWAY_LUKS_PHRASE = "lim-e2e-luks-phrase"
 GPT_ONE_PARTITION_INPUT = "g\nn\n\n\n\nw\n"
 ROOT_TOOLS = (
@@ -145,24 +146,6 @@ def mounts_of(name: str) -> list[str]:
     return report.split()
 
 
-def close_all(drives: list[Drive]) -> None:
-    opened = [name for drive in drives for name in mappings(drive)]
-    for name in opened:
-        for mount_point in mounts_of(name):
-            attempt(["umount", mount_point])
-    for name in opened:
-        attempt(["cryptsetup", "close", name])
-
-
-def release_all(drives: list[Drive], folders: set[Path]) -> None:
-    close_all(drives)
-    for drive in drives:
-        attempt(["losetup", "--detach", drive.device.path])
-    for folder in set(MEDIA.glob("encrypteddrive-*")) - folders:
-        folder.rmdir()
-    attempt(["btrfs", "device", "scan", "--forget"])
-
-
 def partition(drive: Drive) -> None:
     run(["fdisk", drive.device.path], stdin_text=GPT_ONE_PARTITION_INPUT)
     run(["udevadm", "settle"], stdin_text=None)
@@ -179,15 +162,20 @@ def luks_open(device_path: str, mapper_name: str) -> None:
     run(["cryptsetup", "open", device_path, mapper_name], stdin_text=f"{THROWAWAY_LUKS_PHRASE}\n")
 
 
-def opens(device_path: str, phrase: str) -> bool:
-    argv = ["cryptsetup", "open", "--test-passphrase", device_path]
-    done = subprocess.run(argv, input=phrase.encode(), check=False, timeout=TOOL_TIMEOUT_SECONDS)
+def _unlocks(argv: list[str], phrase: str | None) -> bool:
+    done = subprocess.run(argv, input=phrase, text=True, check=False, timeout=TOOL_TIMEOUT_SECONDS)
+    if done.returncode not in (0, WRONG_PASSPHRASE):
+        raise AssertionError(f"{argv} ended with {done.returncode}, so it says nothing of the key")
     return done.returncode == 0
+
+
+def opens(device_path: str, phrase: str) -> bool:
+    return _unlocks(["cryptsetup", "open", "--test-passphrase", device_path], phrase)
 
 
 def unlocks_with_keyfile(device_path: str, keyfile: Path) -> bool:
     argv = ["cryptsetup", "open", "--test-passphrase", "--key-file", str(keyfile), device_path]
-    return attempt(argv).returncode == 0
+    return _unlocks(argv, None)
 
 
 def key_slots(device_path: str) -> int:

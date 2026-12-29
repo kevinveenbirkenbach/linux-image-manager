@@ -141,8 +141,10 @@ A script that pipes answers into lim, or waits for its texts, has to change:
 - What lim does not ask for stays in the pipe: the passphrase that `ssh` or
   `cryptsetup` asks for can follow the answers. Before, lim read the whole pipe
   and the other program got nothing. `chroot` and `boot-update` can ask after
-  that passphrase whether to install `qemu-user-static`, and `raid1-boot`
-  whether a missing disk was the lost one of the RAID1 (requirement 009).
+  that passphrase whether to install `qemu-user-static`, `boot-update
+  --remove-tang-unlock` whether the last way to unlock from afar may go
+  (requirement 003), and `raid1-boot` whether a missing disk was the lost one of
+  the RAID1 (requirement 009).
 - `Y` and `yes` count as yes; before, only `y` did.
 - Where lim asks a terminal again, it ends with a failure when the answers come
   from a pipe. It neither shows that answer nor takes the next line. Before, a
@@ -228,7 +230,9 @@ flowchart TD
   (`test_encryption_without_a_configuration_path_is_refused_before_any_write`,
   `test_an_image_lim_cannot_encrypt_is_refused_before_the_disk_question`,
   `test_image_flow_refuses_to_encrypt_an_image_it_cannot_boot`).
-- [x] `--auto-confirm` skips only the Enter that starts a command. The typed
+- [x] `--auto-confirm` skips only the Enter that starts a command and the
+  question whether the last way to unlock from afar may go, which lim then only
+  says (`test_a_removal_without_questions_says_it_and_goes_on`). The typed
   name of the disk is still asked.
 
 ### Passphrase

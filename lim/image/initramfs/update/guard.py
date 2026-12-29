@@ -6,8 +6,10 @@ from lim.core import fsutil, ui
 from lim.core.errors import LimError
 from lim.image.initramfs import old_keys
 from lim.image.initramfs.base import InitramfsBackend
-from lim.image.security.tang import boot_files, hashes
-from lim.image.session import chroot_output
+from lim.image.initramfs.update.options import BootUpdateOptions
+from lim.image.security.tang import binding, boot_files, hashes
+from lim.image.security.tang.options import TangOptions
+from lim.image.session import ImageSession, chroot_output
 
 UNLOCK_ENTRIES = {
     "dropbear": re.compile(r"(^|[/ ])s?bin/dropbear$"),
@@ -118,21 +120,66 @@ def _listing(backend: InitramfsBackend, root: Path, image: Path) -> str:
     return chroot_output(root, [*backend.initramfs_lister(), f"/{image.relative_to(root)}"])
 
 
+def _never_held_dropbear(backend: InitramfsBackend, root: Path, boot: Path) -> bool:
+    listings = [_listing(backend, root, image) for image in backend.initramfs_images(root, boot)]
+    return bool(listings) and all(
+        listing and "dropbear" in missing_entries(listing, {}, tor=False) for listing in listings
+    )
+
+
 def absent_before(
     backend: InitramfsBackend, root: Path, boot: Path, *, needed: bool
 ) -> frozenset[str]:
     if needed:
         return frozenset()
     try:
-        listings = [
-            _listing(backend, root, image) for image in backend.initramfs_images(root, boot)
-        ]
-    except LimError:
+        never_held = _never_held_dropbear(backend, root, boot)
+    except LimError as exc:
+        ui.warning(
+            "lim cannot read the old initramfs and takes it for one with dropbear: "
+            f"{hashes.escaped(str(exc))}"
+        )
         return frozenset()
-    never_held = listings and all(
-        listing and "dropbear" in missing_entries(listing, {}, tor=False) for listing in listings
-    )
     return frozenset(UNLOCK_ENTRIES) if never_held else frozenset()
+
+
+def _say_it_is_the_last_way() -> None:
+    ui.warning(
+        "No initramfs on this disk holds dropbear, so Tang is the last way to unlock it from afar. "
+        "Without Tang the disk opens only with the passphrase typed at the device itself."
+    )
+
+
+def before_removal(
+    options: BootUpdateOptions, session: ImageSession, backend: InitramfsBackend, tang: TangOptions
+) -> frozenset[str]:
+    root, boot = session.root_mount_path, Path(session.boot_bind_target())
+    needed = options.changes_unlock() or not tang.remove
+    absent = absent_before(backend, root, boot, needed=needed)
+    if absent and binding.to_tang(session.root_partition_path):
+        _say_it_is_the_last_way()
+        if not options.auto_confirm and not ui.confirm("Remove the Tang unlock all the same?"):
+            ui.info("Nothing was changed.")
+            raise SystemExit(0)
+    return absent
+
+
+def check_removal(
+    options: BootUpdateOptions, session: ImageSession, backend: InitramfsBackend, tang: TangOptions
+) -> None:
+    if not tang.remove or not binding.to_tang(session.root_partition_path):
+        return
+    root = session.root_mount_path
+    session.mount_chroot_binds()
+    boot_files.check(root, session.boot_mount_path, options.accept_boot_files)
+    try:
+        if _never_held_dropbear(backend, root, Path(session.boot_bind_target())):
+            _say_it_is_the_last_way()
+    except LimError as exc:
+        ui.warning(
+            "lim cannot read the initramfs of this disk here, so it cannot say whether Tang is the "
+            f"last way to unlock it from afar: {hashes.escaped(str(exc))}"
+        )
 
 
 def _refuse_lost(lacking: dict[Path, list[str]], absent: frozenset[str]) -> None:
