@@ -179,6 +179,12 @@ def luks_open(device_path: str, mapper_name: str) -> None:
     run(["cryptsetup", "open", device_path, mapper_name], stdin_text=f"{THROWAWAY_LUKS_PHRASE}\n")
 
 
+def opens(device_path: str, phrase: str) -> bool:
+    argv = ["cryptsetup", "open", "--test-passphrase", device_path]
+    done = subprocess.run(argv, input=phrase.encode(), check=False, timeout=TOOL_TIMEOUT_SECONDS)
+    return done.returncode == 0
+
+
 def unlocks_with_keyfile(device_path: str, keyfile: Path) -> bool:
     argv = ["cryptsetup", "open", "--test-passphrase", "--key-file", str(keyfile), device_path]
     return attempt(argv).returncode == 0

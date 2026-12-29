@@ -8,11 +8,11 @@ from lim.image import raspberry, setup
 from lim.image.acquire import choosers, questions, tools
 from lim.image.plan import ImagePlan
 from lim.image.security.tang.options import NO_TANG
-from tests._keys import PUBLIC_KEY
+from tests._keys import PUBLIC_KEY, PUBLIC_KEYS
 
 BLOB = PUBLIC_KEY.split()[1]
 PRIVATE_KEY = "-----BEGIN OPENSSH PRIVATE KEY-----\nb3Bl\n"
-POINT = bytes(65)
+POINT = base64.b64decode((PUBLIC_KEYS / "p256.pub").read_text().split()[1])[-65:]
 
 
 def _blob(*parts):
@@ -191,3 +191,10 @@ def test_the_tools_a_build_needs_are_checked(fake_runner, tmp_path, image, neede
     plan = ImagePlan(image_folder=tmp_path, root_filesystem="ext4", **image)
     tools.require_for_the_new_system(plan)
     assert sorted(fake_runner.required) == sorted(needed)
+
+
+def test_a_hostname_over_the_limit_is_told_the_limit_and_asked_again(answers, capsys):
+    longest = "h" * 250
+    answers(f"{longest}h", longest)
+    assert questions.ask_hostname("name", required=True) == longest
+    assert "at most 250" in capsys.readouterr().out

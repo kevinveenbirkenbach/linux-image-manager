@@ -141,6 +141,17 @@ of Arch's login-time encryptssh prompt.
   guest side is never retried; if the onion stays unreachable the boot budget
   runs out and the failure shows the serial console, SSH and client HS logs.
 
+## Real starts with a missing data disk
+
+[`test_qemu_missing_disk_e2e.py`](../vm/test_qemu_missing_disk_e2e.py) needs no
+unlock. `scripts/data-disks.sh` builds a Debian machine whose own disk is not
+encrypted and copies the checked-out `lim` into it. In the running guest
+`lim --type single`, `single-boot`, `raid1` and `raid1-boot` set up three data
+disks. Then the guest starts once with all of them and once without each, and
+the test asks its systemd whether it reached `multi-user.target`. The device
+names shift with the missing disk, as they do on a real machine. Building needs
+root, but neither a loop device nor device-mapper on the host.
+
 ## Running
 
 ```bash
@@ -155,6 +166,9 @@ LIM_E2E_OS=debian LIM_E2E_TRANSPORT=tor pytest -m e2e_vm tests/e2e/vm/test_qemu_
 
 # Raspberry Pi architecture under emulation:
 LIM_E2E_OS=debian LIM_E2E_ARCH=aarch64 pytest -m e2e_vm tests/e2e/vm/test_qemu_unlock_e2e.py -v -s
+
+# Real starts without one of the registered data disks:
+pytest -m e2e_vm tests/e2e/vm/test_qemu_missing_disk_e2e.py -v -s
 ```
 
 `CHUTNEY_PATH` enables a private Tor network; unset, the public one is used.

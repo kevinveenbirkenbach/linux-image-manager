@@ -8,7 +8,7 @@ from lim.core.errors import LimError
 from lim.image.initramfs.initramfs_tools import InitramfsToolsBackend
 from lim.image.initramfs.mkinitcpio import MkinitcpioBackend
 from lim.image.initramfs.update import backup, guard, running
-from lim.image.security.tang import boot_files
+from lim.image.security.tang import boot_files, hashes
 from tests.unit.image.initramfs._boot_update_image import (
     digest,
     make_options,
@@ -76,13 +76,17 @@ class TestImages:
         (tmp_path / "boot").mkdir()
         (tmp_path / "boot/initramfs-linux.img").write_bytes(b"img")
         fake_runner.outputs["lsinitcpio"] = FULL_LISTING.replace(ROOT_ENTRY, "")
-        guard.require_unlock_entries(MkinitcpioBackend(), tmp_path, tmp_path / "boot", tor=True)
+        guard.require_unlock_entries(
+            MkinitcpioBackend(), tmp_path, tmp_path / "boot", tor=True, as_before=guard.ALL_NEW
+        )
         assert fake_runner.find("chroot", str(tmp_path), "lsinitcpio /boot/initramfs-linux.img")
 
     def test_every_debian_image_is_checked(self, tmp_path, fake_runner):
         backend, root = running_root(tmp_path)
         fake_runner.outputs["lsinitramfs"] = FULL_LISTING
-        guard.require_unlock_entries(backend, root, root / "boot/firmware", tor=True)
+        guard.require_unlock_entries(
+            backend, root, root / "boot/firmware", tor=True, as_before=guard.ALL_NEW
+        )
         listed = [command[-1] for command in fake_runner.find("lsinitramfs")]
         assert listed == ["/boot/firmware/initramfs8", "/boot/initrd.img-6.6-v8"]
 
@@ -93,14 +97,20 @@ class TestImages:
         fake_runner.outputs[".bak"] = "usr/sbin/dropbear\n"
         fake_runner.outputs[".old-dkms"] = "usr/sbin/dropbear\n"
         fake_runner.outputs["lsinitramfs"] = FULL_LISTING
-        guard.require_unlock_entries(backend, root, root / "boot/firmware", tor=True)
+        guard.require_unlock_entries(
+            backend, root, root / "boot/firmware", tor=True, as_before=guard.ALL_NEW
+        )
 
     @pytest.mark.usefixtures("fake_runner")
     def test_no_image_is_a_failure(self, tmp_path):
         (tmp_path / "boot").mkdir()
         with pytest.raises(LimError, match="No rebuilt initramfs"):
             guard.require_unlock_entries(
-                InitramfsToolsBackend(), tmp_path, tmp_path / "boot", tor=False
+                InitramfsToolsBackend(),
+                tmp_path,
+                tmp_path / "boot",
+                tor=False,
+                as_before=guard.ALL_NEW,
             )
 
 
@@ -115,7 +125,8 @@ class TestRebuild:
 
         def run(write, partition, accepted):
             monkeypatch.setattr(backend, "rebuild_initramfs", lambda _root: write(image))
-            entries = tuple({"path": name, "old": None, "new": None} for name in accepted)
+            now = hashes.hash_boot_dir(boot) | hashes.hash_boot_dir(boot / partition)
+            entries = tuple({"path": name, "old": None, "new": now[name]} for name in accepted)
             refresh = boot_files.Refresh((), entries, ())
             guard.rebuild(backend, tmp_path, boot / partition, refresh, changes_unlock=False)
 

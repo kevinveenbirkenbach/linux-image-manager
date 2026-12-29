@@ -89,13 +89,15 @@ class Probed:
         self.monkeypatch.setattr(owner, name, probe)
 
 
-def test_no_package_transaction_can_start_from_the_backup_to_the_takeover(watched, monkeypatch):
+def test_no_package_transaction_can_start_from_the_check_to_the_takeover(watched, monkeypatch):
     probed = Probed(watched, monkeypatch)
+    held = {"check": False, "create": False, "rebuild_initramfs": False, "take_over": False}
+    probed.at(boot_files, "check")
     probed.at(backup, "create")
     probed.at(InitramfsToolsBackend, "rebuild_initramfs")
     probed.at(boot_files, "take_over")
     watched.update()
-    assert probed.free == {"create": False, "rebuild_initramfs": False, "take_over": False}
+    assert probed.free == held
     assert could_lock(probed.lock)
 
 

@@ -24,6 +24,7 @@ def _spec(**overrides) -> QemuSpec:
         "ssh_key_path": Path("/work/unlock_key"),
         "cpus": 2,
         "tor_control": None,
+        "data_disks": (),
         "onion_address": "abcd.onion",
         "socks_port": 9052,
     }
@@ -52,6 +53,9 @@ class TestKernelCmdline:
         assert "root=/dev/mapper/cryptroot" in line
         assert ":eth0:dhcp" in line
         assert line.index("console=tty0") < line.index("console=ttyS0")
+
+    def test_a_plain_guest_starts_from_its_first_disk(self):
+        assert "root=/dev/vda rw" in _config.kernel_cmdline(_spec(os_family="plain"))
 
 
 class TestQemuArgv:
@@ -112,11 +116,22 @@ class TestSshInvocation:
         argv = _config.ssh_argv(_spec(unlock_command="cryptroot-unlock"))
         assert argv[-1] == "cryptroot-unlock"
 
+    def test_a_command_of_the_running_system_gets_no_terminal_and_the_pinned_key(self):
+        argv = _config.system_ssh_argv(_spec(direct_ssh_port=2222), "true")
+        assert argv[-4:] == ["-p", "2222", "root@127.0.0.1", "true"]
+        assert "-tt" not in argv
+        assert "StrictHostKeyChecking=yes" in argv
+
 
 class TestDirectTransport:
     def test_qemu_forwards_a_host_port_to_dropbear(self):
         argv = _config.qemu_argv(_spec(direct_ssh_port=2222))
         assert "user,id=net0,hostfwd=tcp:127.0.0.1:2222-:22" in argv
+
+    def test_data_disks_come_after_the_disk_of_the_system(self):
+        argv = _config.qemu_argv(_spec(data_disks=(Path("/work/a.img"), Path("/work/b.img"))))
+        files = [part.split(",")[0] for part in argv if part.startswith("file=")]
+        assert files[:3] == ["file=/work/image.raw", "file=/work/a.img", "file=/work/b.img"]
 
     def test_tor_transport_adds_no_hostfwd(self):
         argv = _config.qemu_argv(_spec())

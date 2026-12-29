@@ -61,9 +61,13 @@ def _free_port() -> int:
         return sock.getsockname()[1]
 
 
-_BUILD_SCRIPT = {"arch": "scripts/arch.sh", "debian": "scripts/debian.sh"}
-_UNLOCK_COMMAND = {"arch": "", "debian": "cryptroot-unlock"}
-_PIN_DISTRIBUTION = {"arch": "arch", "debian": "raspios"}
+_BUILD_SCRIPT = {
+    "arch": "scripts/arch.sh",
+    "debian": "scripts/debian.sh",
+    "plain": "scripts/data-disks.sh",
+}
+_UNLOCK_COMMAND = {"arch": "", "debian": "cryptroot-unlock", "plain": ""}
+_PIN_DISTRIBUTION = {"arch": "arch", "debian": "raspios", "plain": "arch"}
 
 
 def choose_accel(arch: str) -> str:
@@ -172,7 +176,6 @@ def _make_tor_net(cfg: HarnessConfig):
 
 def _load_spec(cfg: HarnessConfig, ssh_key: Path, net: TorNet) -> QemuSpec:
     env = boot_unlock.parse_env_file(cfg.work_dir / IMAGE_ENV_NAME)
-    direct_port = _free_port() if cfg.unlock_transport == "direct" else 0
     return QemuSpec(
         arch=cfg.arch,
         work_dir=cfg.work_dir,
@@ -186,11 +189,12 @@ def _load_spec(cfg: HarnessConfig, ssh_key: Path, net: TorNet) -> QemuSpec:
         ssh_key_path=ssh_key,
         cpus=_timing.guest_cpus(os.cpu_count()),
         tor_control=net.control_socket,
+        data_disks=(),
         socks_port=net.socks_port,
         accel=choose_accel(cfg.arch),
         os_family=cfg.os_family,
         unlock_command=_UNLOCK_COMMAND[cfg.os_family],
-        direct_ssh_port=direct_port,
+        direct_ssh_port=_free_port() if cfg.unlock_transport == "direct" else 0,
     )
 
 
@@ -222,7 +226,7 @@ def prepared(cfg: HarnessConfig) -> Iterator[tuple[Path, TorNet]]:
 def build(cfg: HarnessConfig, ssh_key: Path, net: TorNet) -> QemuSpec:
     print(
         f"[harness] transport={cfg.unlock_transport}, builder={cfg.builder}, "
-        "building encrypted image (several minutes)...",
+        "building the image (several minutes)...",
         flush=True,
     )
     _build_image(cfg, ssh_key, net.test_network_conf)

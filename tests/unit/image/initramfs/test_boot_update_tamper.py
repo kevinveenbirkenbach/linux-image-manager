@@ -167,11 +167,11 @@ def test_accepting_without_stored_hashes_is_refused_before_any_write(image):
     assert not image.backed_up()
 
 
-def test_explained_pending_records_are_deleted_after_the_takeover(image, monkeypatch):
+def test_explained_pending_records_are_deleted_after_the_takeover(image, monkeypatch, capsys):
     _fail_transaction(image, monkeypatch)
     image.update()
-    assert records.names(image.root) == ()
-    assert records.current_name(image.root) is None
+    assert "start4.elf equals the file of a verified package" in capsys.readouterr().out
+    assert (records.names(image.root), records.current_name(image.root)) == ((), None)
     assert image.stored() == image.current()
     assert image.stored()["start4.elf"] == sha(b"firmware v2")
 

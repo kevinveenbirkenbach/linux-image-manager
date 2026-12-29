@@ -212,7 +212,6 @@ def test_a_hostname_that_is_none_is_asked_again(tmp_path, answers, monkeypatch, 
     assert wizard._ask_hostname("root", auto_confirm=False) == ("pi", False)
 
 
-GUIDED_PROFILES = [name for name in profiles.names() if profiles.load(name).command == "guided"]
 IMAGE_PROFILES = [name for name in profiles.names() if profiles.load(name).source is not None]
 
 
@@ -227,10 +226,10 @@ def test_a_profile_preselects_the_plan_its_prompts_would_build(name, answers):
     assert preselected == prompted
 
 
-def test_a_profile_for_another_command_is_refused_by_guided():
-    other = next(name for name in profiles.names() if name not in GUIDED_PROFILES)
-    with pytest.raises(LimError, match="not guided"):
-        wizard.guided_profile(other)
+@pytest.mark.parametrize(("name", "command"), [("x86-mini-pc", "image"), ("raid1-server", "raid1")])
+def test_a_profile_for_another_command_is_refused_by_guided(name, command):
+    with pytest.raises(LimError, match=f"uses lim --type {command}, not guided"):
+        wizard.guided_profile(name)
 
 
 class TestCliRegistration:

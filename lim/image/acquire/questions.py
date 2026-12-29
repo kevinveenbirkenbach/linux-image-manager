@@ -5,7 +5,7 @@ from lim.core import fsutil, luks, system, ui
 from lim.image.acquire.transfer import MKFS_FORCE_FLAG_BY_FILESYSTEM
 from lim.image.plan import ImagePlan
 from lim.image.security import hostkeys, publickey
-from lim.image.security.unlock import RECORD_NAME
+from lim.image.security.unlock import LONGEST_NAME, RECORD_NAME
 
 FILE_SYSTEMS = tuple(MKFS_FORCE_FLAG_BY_FILESYSTEM)
 LOGIN_NAME = re.compile(r"[a-z_][a-z0-9_-]{0,31}")
@@ -23,7 +23,12 @@ def _public_key_problem(path: Path) -> str | None:
     if "PRIVATE KEY" in text:
         return f"{path} is the private key. lim needs the public one; its name ends in .pub."
     if not publickey.holds_one(text):
-        return f"{path} holds no SSH public key that lim can use. ssh-keygen -t ed25519 makes one."
+        return (
+            f"{path} holds no SSH public key that lim can use. ssh-keygen -t ed25519 makes one. "
+            "With options in front of it, the SSH server has to take each value: from needs an "
+            "whole address, one with * or a network, permitopen a host with the number of a port. "
+            "For an encrypted disk leave from out."
+        )
     return hostkeys.path_problem(path)
 
 
@@ -39,14 +44,27 @@ def ask_public_key(prompt: str, *, required: bool) -> Path | None:
         ui.ask_again(problem)
 
 
+def ask_unlock_key(prompt: str) -> Path:
+    while True:
+        path = ask_public_key(prompt, required=True)
+        if path is not None and publickey.unlocks_a_disk(path.read_text()):
+            return path
+        ui.ask_again(
+            f"With the key in {path} nobody could unlock the disk over SSH: dropbear, the small "
+            "SSH server at the start, refuses options such as from or pty, tabs and a second "
+            "space, and a command would run instead of the unlock. Take the line as ssh-keygen "
+            "wrote it, and set the options on the finished system."
+        )
+
+
 def ask_hostname(prompt: str, *, required: bool) -> str:
     while True:
         hostname = ui.ask(prompt)
         if RECORD_NAME.fullmatch(hostname) or not (hostname or required):
             return hostname
         ui.ask_again(
-            f"{hostname!r} is no valid hostname: take letters, digits, - and dots, and start with "
-            "a letter or a digit."
+            f"{hostname!r} is no valid hostname: take at most {LONGEST_NAME} letters, digits, - "
+            "and dots, and start with a letter or a digit."
         )
 
 

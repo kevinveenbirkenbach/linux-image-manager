@@ -177,3 +177,15 @@ def test_a_restore_cut_short_names_the_part_and_the_command_to_run_again(
     assert "/dev/sdz, which may hold only a part of the backup" in said
     assert 'run "lim --type restore" again' in said
     assert device_module.unfinished() == {"/dev/sdz": backup.PARTLY_RESTORED}
+
+
+@pytest.mark.usefixtures("image")
+def test_restore_writes_no_disk_that_was_swapped_while_its_name_was_typed(fake_runner, answers):
+    def swap_and_type() -> str:
+        fake_runner.swapped.add("/dev/sdz")
+        return "sdz"
+
+    answers(swap_and_type)
+    with pytest.raises(LimError, match="/dev/sdz is no longer the disk you confirmed"):
+        backup.run_restore()
+    assert fake_runner.find("dd") == []

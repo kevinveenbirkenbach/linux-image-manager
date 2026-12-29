@@ -76,6 +76,9 @@ Commands that erase a disk (`guided`, `image`, `single`, `raid1`, `restore`), `b
 - **`remote-unlock`** takes the address of a saved device from a pipe only when it is an IP address, a name with a dot or the name of the device; an empty line means the saved address. Anything else can be the passphrase in the wrong line.
 - **`image`** asks only what fits the image: whether to download it again only when it is on this machine already, and for a file system only when `lim` configures the system, after the question about writing.
 - **`image`** without an SSH key needs a new login password, given twice, when it writes one that it sets up. The empty line of an old script now ends it before anything is written.
+- **`image` and `guided`** ask again for a public key with which nobody could log in: one with an option value that the SSH server refuses, such as `from="laptop.lan"` instead of an address, or a port given by name, because only the device knows its names; one whose ECDSA point is damaged; and on RetroPie the key of a security stick, because its SSH server is older than OpenSSH 8.2. For an encrypted disk they also ask again for a line that dropbear, the small SSH server at the start, cannot use: one with `from=`, one with `command=`, which would run instead of the unlock, and one with tabs or two spaces in a row.
+- **`image` and `guided`** end when you want RetroPie encrypted, before anything is erased: its kernel starts without an initramfs, so nothing could ask for the passphrase. `image` also ends when you want a finished Arch disk encrypted that `lim` encrypted before, as soon as its root is open and before it changes anything; `lim --type boot-update` changes such a disk.
+- **`guided`** brings an Arch or Manjaro system fully up to date before it installs the first package, so this build takes longer than before.
 - **`guided`, `image`, `single` and `raid1`** ask for the new passphrase twice, before the work. The `YES` for `cryptsetup` is gone.
 - **Passwords and new passphrases** come from the pipe like every other answer. Before, `lim` asked for the login password at the terminal when there was one.
 
@@ -257,8 +260,8 @@ tests/bot/            # tests of the scripts below .github/scripts
 
 ## Automatic Updates 🤖
 
-- **Dependabot** bumps the GitHub Actions weekly and opens Python security updates; PyYAML is an open version range, so new releases need no bump.
-- **refresh-pins** (weekly) moves *lim/pins.yml* to the newest upstream release of moOde, RetroPie, Manjaro ARM and the RetroFlag shutdown script, with their sha256 digests, and raises the Arch Linux ARM signature floors after verifying the new signature.
+- **Dependabot** bumps the GitHub Actions and the Python packages weekly, seven days after their release at the earliest: minor and patch versions together in one pull request, a new major version in one of its own. PyYAML is an open version range, so new releases need no bump.
+- **refresh-pins** (`cron-refresh-pins.yml`, weekly) moves *lim/pins.yml* to the newest upstream release of moOde, RetroPie, Manjaro ARM and the RetroFlag shutdown script, with their sha256 digests, and raises the Arch Linux ARM signature floors after verifying the new signature.
 - Nothing merges by itself: these pull requests wait for the maintainer like every other one.
 - The sha256 pins guarantee that every user gets exactly the content upstream published. The RetroFlag script is only copied into the image, never run on the build host. Releases are cut by the maintainer after a security audit of the merged pins.
 - CI runs the newest Python 3, and the QEMU test builds Debian *stable*; the runner image stays pinned.
@@ -295,7 +298,7 @@ hardware:
 2. For `guided` and `image`, also set `distribution` and `catalog`: the
    `table` (`arch_rpi_images`, `raspios_images` or `manjaro_gnome_releases`)
    and the `key` of an entry in `lim/distributions.yml`. `guided` needs a
-   Raspberry Pi image, the only kind lim encrypts today.
+   Raspberry Pi image, the only kind lim encrypts today, and any but RetroPie.
 3. Run `make test-unit`: the profile tests load every profile against the
    catalog.
 
@@ -380,14 +383,38 @@ Tang server through Clevis with `--tang-url`, `--tang-transport`
 `--tang-relay-url`. The binding gets its own LUKS keyslot, so your passphrase
 keyslot and `lim --type remote-unlock` keep working.
 `--remove-tang-unlock` (boot-update only) removes it together with the
-transport and its keys; the tamper check stays. The transport config is
+transport and its keys; the tamper check stays. That also works on a disk whose
+initramfs lost its dropbear before: lim then says that this disk opens only with
+the passphrase typed at the device itself. The transport config is
 private: lim refuses a file that group or others can read and deletes it after
 a successful bind. Protection of a stolen device rests on the release window of
 the watcher, not on the transport keys, which sit unencrypted in the initramfs.
 
 The image also records the sha256 of every boot file and reports a mismatch
-after each unlock. `lim --help` states what this tamper check detects, what it
-cannot detect, and how `--accept-boot-file` accepts a hand edit.
+after each unlock. A kernel or firmware update of the package manager raises no
+report. An edit by hand does, also one of `config.txt` or `cmdline.txt`: `lim
+--type boot-update --accept-boot-file PATH`, with the disk plugged in, takes over
+exactly the files you name, one flag for each.
+
+**What the tamper check cannot do:** it runs after the unlock. A changed
+initramfs runs before it, with the unlocked root, and can switch off the check
+or its report, so the check catches only tampering that does not also target
+it. After a failed package transaction a changed initramfs raises only a
+failed-update report until `lim --type boot-update` rebuilds it. `lim --help`
+lists every limit.
+
+**What protects a stolen device:** the release window. After a power cut the
+Tang server answers only through the relay in the network of the site. For a
+planned restart it answers only for some minutes after a request that needs the
+watcher key of root, and at most one grace period longer once it has answered.
+Until the server confirms its latest transport config, both times are at least
+twice the longest retry interval it may still use.
+
+When a run of lim is killed while it writes a boot file, a half-written `.lim-…`
+can stay beside it. The next `boot-update` then stops with a tamper report that
+names this file: delete it on the boot partition and run `boot-update` again
+before the device starts, because a device with the tamper check reports the
+unknown file.
 
 ## Development & Tests 🧪
 
@@ -397,16 +424,32 @@ The unit suite mocks every tool that reads or changes the system, so it runs saf
 |---|---|---|
 | `make test-unit` | none | unit tests only |
 | `make test` | `e2e` | unit tests plus rootless, offline end-to-end tests (onion keygen, SSH host keys, their pinning and the SSH settings) |
-| `make test-e2e-root` | `e2e_root` | storage, boot registration, backup and the image flow against loop devices; uses `sudo` and changes `/etc/crypttab`, `/etc/fstab` (backed up and restored) |
+| `make test-e2e-root` | `e2e_root` | storage, boot registration, backup and the image flow against loop devices; uses `sudo` and changes `/etc/crypttab`, `/etc/fstab` and `/etc/luks-keys` (see [below](#storage-tests-and-your-own-key-files)) |
 | `make test-guided-arch`, `test-guided-raspios` | `e2e_root` and `e2e_net` | `lim --type guided` with today's image of Arch Linux ARM or Raspberry Pi OS Lite on a loop device of 16 GB, up to the finished disk; uses `sudo`, needs the internet and can take hours without an aarch64 machine |
 | `make test-fuse` | `e2e_fuse` | the encrypted data folder (`import`, `lock`, `unlock`, `export`) |
 | `make test-qemu`, `test-qemu-debian`, `test-qemu-tor`, `test-qemu-aarch64` | `e2e_vm` | build, boot and unlock an encrypted VM (see [tests/e2e/qemu/README.md](tests/e2e/qemu/README.md)) |
+| `make test-qemu-missing-disk` | `e2e_vm` and `e2e_net` | start a Debian VM without one of its registered data disks |
 | `make test-tor` | `e2e_net` | a passphrase over a live onion service |
 | `make test-docker` | `e2e_docker` | pinned host keys against the keys dropbear serves on Arch and Debian |
 | `make test-all` | all | everything your machine can run |
 | Workflow [weekly-image](.github/workflows/cron-weekly-image.yml) | `e2e_root` and `e2e_net` | `make test-guided-arch` and `make test-guided-raspios` on an ARM runner of GitHub, every week, by hand and on a pull request that changes the workflow or the tests of the image builds; a red run names the step of `lim` that failed |
 
 `make check` runs the [Quality](https://github.com/infinito-nexus/quality) checks CI runs (`make quality`, needs the `quality` CLI on your `PATH`) and then `make test`. `make install-hooks` enables the versioned git hooks: *pre-commit* runs `make quality test-unit`, *pre-push* runs `make test`. CI passes `--no-e2e-skips`, so an end-to-end test that would be skipped there fails instead.
+
+### Storage tests and your own key files
+
+`make test-e2e-root` lets lim work on the real `/etc/crypttab`, `/etc/fstab` and
+`/etc/luks-keys`. Run it on a machine that you can throw away. The tests keep a
+copy of all three beside the originals and rename it back at the end, so a run
+that is killed leaves every key file in place. The next run then stops and names
+the copies that are left, such as `/etc/.crypttab.lim-e2e-saved`.
+
+They refuse to start when `/etc/luks-keys` already holds key files. To run them
+there all the same:
+
+```bash
+make test-e2e-root PYTEST_FLAGS=--allow-key-files
+```
 
 ### Tor unlock end-to-end test
 

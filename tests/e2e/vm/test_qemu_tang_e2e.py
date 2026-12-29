@@ -23,6 +23,8 @@ _REQUIRED = [
     "mkfs.vfat",
     "losetup",
     "udevadm",
+    "lsinitramfs",
+    "unmkinitramfs",
     "ssh",
     "ssh-keygen",
     "wg",
@@ -42,6 +44,7 @@ pytestmark = [
 HOLD_RETRIES = 4
 LATE_SECONDS = 60
 TAMPERED_FILE = "config.txt"
+TOR_KEY = ".auth_private"
 
 
 @dataclass(frozen=True)
@@ -49,6 +52,7 @@ class TangGuest:
     spec: QemuSpec
     front: _server.TangFront
     config_digest: str
+    first_keyslots: dict[str, dict]
 
 
 def _harness_config(work_dir: Path) -> HarnessConfig:
@@ -73,10 +77,11 @@ def _tang(work_dir: Path) -> Iterator[tuple[_server.TangFront, Path]]:
 
 def _build_and_bind(
     cfg: HarnessConfig, ssh_key: Path, net: TorNet, binding: _guest.Binding
-) -> QemuSpec:
+) -> tuple[QemuSpec, dict[str, dict]]:
     built = _harness.build(cfg, ssh_key, net)
     _guest.prepare(built)
-    return _guest.bind(built, binding)
+    before = _guest.keyslots(built)
+    return _guest.bind(built, binding), before
 
 
 @pytest.fixture(scope="module")
@@ -96,7 +101,8 @@ def wireguard_guest(tmp_path_factory) -> Iterator[TangGuest]:
         digest = _transport.write_config(config, "wireguard", {"config": wg_config})
         url = f"http://{address}:{tang_port}"
         binding = _guest.Binding(url, "wireguard", config, adv, _transport.unanswered_relay_url())
-        yield TangGuest(_build_and_bind(cfg, ssh_key, net, binding), front, digest)
+        spec, before = _build_and_bind(cfg, ssh_key, net, binding)
+        yield TangGuest(spec, front, digest, before)
 
 
 @pytest.fixture(scope="module")
@@ -114,7 +120,8 @@ def tor_guest(tmp_path_factory) -> Iterator[TangGuest]:
         digest = _transport.write_config(config, "tor", section)
         url = f"http://{service.address}"
         binding = _guest.Binding(url, "tor", config, adv, _transport.unanswered_relay_url())
-        yield TangGuest(_build_and_bind(cfg, ssh_key, net, binding), front, digest)
+        spec, before = _build_and_bind(cfg, ssh_key, net, binding)
+        yield TangGuest(spec, front, digest, before)
 
 
 def _reports(tang_guest: TangGuest, kind: str) -> list[_guest.Report]:
@@ -126,6 +133,26 @@ def _assert_unlocked_by_tang(tang_guest: TangGuest) -> None:
     assert tang_guest.front.counts["recovered"] >= 1
     confirmed = [r.payload["transport_config_sha256"] for r in _reports(tang_guest, "confirm")]
     assert confirmed == [tang_guest.config_digest]
+
+
+def test_the_binding_leaves_the_keyslot_of_the_passphrase_as_it_was(wireguard_guest):
+    bound = _guest.keyslots(wireguard_guest.spec)
+    before = wireguard_guest.first_keyslots
+    assert {slot: bound[slot] for slot in before} == before
+    assert len(bound) == len(before) + 1
+
+
+def test_the_initramfs_holds_the_tunnel(wireguard_guest):
+    files = _guest.initramfs_files(wireguard_guest.spec)
+    assert {"wg", "wg0.conf", "lim-tang-transport", "clevis-decrypt-tang"} <= files
+    assert any(name.startswith("wireguard.ko") for name in files)
+
+
+def test_the_tunnel_comes_up_before_a_key_is_fetched(wireguard_guest, tmp_path):
+    started = _guest.start_order(wireguard_guest.spec, tmp_path)
+    tunnel = started.index("lim-tang-transport")
+    assert tunnel < started.index("lim-tang-unlock")
+    assert tunnel < started.index("clevis")
 
 
 def test_guest_unlocks_from_tang_over_wireguard(wireguard_guest):
@@ -172,3 +199,21 @@ def test_guest_unlocks_from_tang_over_tor_without_a_direct_route(tor_guest):
     tor_guest.front.restart("serve")
     _guest.boot_by_tang(tor_guest.spec, "tor")
     _assert_unlocked_by_tang(tor_guest)
+
+
+def test_the_initramfs_holds_the_tor_client_and_its_key(tor_guest):
+    files = _guest.initramfs_files(tor_guest.spec)
+    assert {"tor", "tor-client-torrc", "lim-tang-transport", "clevis-decrypt-tang"} <= files
+    assert any(name.endswith(TOR_KEY) for name in files)
+
+
+def test_without_the_binding_only_the_passphrase_unlocks_the_guest(tor_guest):
+    tor_guest.front.restart("serve")
+    unbound = _guest.unbind(tor_guest.spec)
+    assert _guest.keyslots(unbound) == tor_guest.first_keyslots
+    files = _guest.initramfs_files(unbound)
+    assert not {"tor-client-torrc", "lim-tang-transport"} & files
+    assert not any(name.endswith(TOR_KEY) for name in files)
+    _guest.boot_by_passphrase_after(unbound, 2 * _transport.RETRY_SECONDS)
+    assert _guest.delivered(unbound)
+    assert tor_guest.front.counts["recovered"] == 0

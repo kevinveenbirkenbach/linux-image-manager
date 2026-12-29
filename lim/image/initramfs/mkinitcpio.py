@@ -1,3 +1,4 @@
+import re
 from pathlib import Path
 
 from lim import catalog, config
@@ -22,6 +23,7 @@ MKINITCPIO_HOOKS_PREFIX = (
 MKINITCPIO_HOOKS_SUFFIX = "filesystems fsck"
 DROPBEAR_KEY_TYPES = ("ecdsa", "rsa")
 LIBGCC = "/usr/lib/libgcc_s.so.1"
+PASSPHRASE_HOOK = re.compile(r"(^|[/ ])(hooks/encrypt(ssh)?|systemd-cryptsetup)$")
 
 
 class MkinitcpioBackend(InitramfsBackend):
@@ -129,6 +131,9 @@ class MkinitcpioBackend(InitramfsBackend):
     def initramfs_lister(self) -> list[str]:
         return ["lsinitcpio"]
 
+    def passphrase_entries(self) -> dict[str, re.Pattern[str]]:
+        return {"the hook that asks for the passphrase": PASSPHRASE_HOOK}
+
     def initramfs_images(self, _root: Path, boot: Path) -> list[Path]:
         return sorted(boot.glob("initramfs-*.img"))
 
@@ -152,16 +157,20 @@ class MkinitcpioBackend(InitramfsBackend):
         fsutil.ensure_line_in_file(crypttab_line, crypttab_path)
         ui.info(f"Content of {crypttab_path}:\n{crypttab_path.read_text()}")
 
-    def configure_initramfs(self, plan: ImagePlan, root: Path) -> None:
-        sources, found = effective_hooks(root)
-        if not sources[0].is_file():
-            raise LimError(f"mkinitcpio builds from {sources[0]}, but that file is missing.")
+    def refuse_finished(self, root: Path) -> None:
+        _, found = effective_hooks(root)
         if found is not None and "dropbear" in hook_names(found[1], found[0]):
             raise LimError(
                 f"{found[0]} already has the dropbear hook, so this system was set up for remote "
                 "unlocking before. Change it with lim --type boot-update, or let lim write the "
                 "image again."
             )
+
+    def configure_initramfs(self, plan: ImagePlan, root: Path) -> None:
+        sources, _ = effective_hooks(root)
+        if not sources[0].is_file():
+            raise LimError(f"mkinitcpio builds from {sources[0]}, but that file is missing.")
+        self.refuse_finished(root)
         last_read = [path for path in sources if path.is_file()][-1]
         tor_hook = "tor " if plan.tor_unlock else ""
         with_hooks = replace_hooks(

@@ -1,4 +1,5 @@
 import json
+import subprocess
 from dataclasses import dataclass, replace
 from pathlib import Path
 
@@ -61,6 +62,31 @@ def tamper(spec: QemuSpec, boot_file: str) -> str:
 def bind(spec: QemuSpec, binding: Binding) -> QemuSpec:
     existing_key = Step(BIND_PROMPT_MARKER, spec.passphrase)
     return boot_update.update(spec, binding.flags(), [existing_key])
+
+
+def unbind(spec: QemuSpec) -> QemuSpec:
+    return boot_update.update(spec, ["--remove-tang-unlock"], [])
+
+
+def keyslots(spec: QemuSpec) -> dict[str, dict]:
+    with boot_update.attached(spec.image_path) as loop:
+        dump = ["cryptsetup", "luksDump", "--dump-json-metadata", f"{loop}p2"]
+        return json.loads(account.sudo(dump, None))["keyslots"]
+
+
+def initramfs_files(spec: QemuSpec) -> set[str]:
+    listing = subprocess.run(
+        ["lsinitramfs", str(spec.initramfs_path)], capture_output=True, text=True, check=True
+    )
+    return {Path(line).name for line in listing.stdout.splitlines()}
+
+
+def start_order(spec: QemuSpec, folder: Path) -> list[str]:
+    subprocess.run(["unmkinitramfs", str(spec.initramfs_path), str(folder)], check=True)
+    (scripts,) = [path.parent for path in folder.rglob("scripts/functions")]
+    orders = [(scripts / stage / "ORDER").read_text() for stage in ("init-premount", "local-top")]
+    lines = [line for order in orders for line in order.splitlines()]
+    return [Path(line.split()[0]).name for line in lines if line.startswith("/scripts/")]
 
 
 def _fresh_boot(spec: QemuSpec) -> None:

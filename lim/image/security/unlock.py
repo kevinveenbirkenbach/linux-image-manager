@@ -12,7 +12,8 @@ from lim.image.security import hostkeys
 
 RECORDS_SUBPATH = ".config/lim/unlocks"
 HOSTNAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._-]{0,252}")
-RECORD_NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._-]{0,249}")
+LONGEST_NAME = 250
+RECORD_NAME = re.compile(rf"[A-Za-z0-9_][A-Za-z0-9._-]{{0,{LONGEST_NAME - 1}}}")
 
 
 @dataclass(frozen=True)
@@ -27,7 +28,10 @@ def records_dir(home: Path | None = None) -> Path:
 
 def record_name(hostname: str) -> str:
     if hostname and not RECORD_NAME.fullmatch(hostname):
-        raise LimError(f"{hostname!r} is no valid hostname; refusing it as a file name.")
+        raise LimError(
+            f"{hostname!r} is no valid hostname of at most {LONGEST_NAME} characters; refusing it "
+            "as a file name."
+        )
     return hostname or "device"  # nocheck: clean.default-value -- an empty /etc/hostname is allowed
 
 

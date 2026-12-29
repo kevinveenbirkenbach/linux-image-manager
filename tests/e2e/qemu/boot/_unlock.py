@@ -15,7 +15,7 @@ DELIVERY_INTERVAL = 8
 RETIRED_WATCH = 60
 _POLL_INTERVAL = 2
 _SERIAL_TAIL_LINES = 15
-_SERIAL_TAIL_LINES_ON_TIMEOUT = 45
+SERIAL_TAIL_LINES_ON_TIMEOUT = 45
 _QEMU_STDERR_TAIL_LINES = 10
 _SSH_LOG_TAIL_LINES = 15
 _CLIENT_TOR_TAIL_LINES = 20
@@ -36,7 +36,7 @@ def _stream_new_serial(spec: QemuSpec, offset: int) -> int:
     return len(data)
 
 
-def _serial_tail(spec: QemuSpec, lines: int) -> str:
+def serial_tail(spec: QemuSpec, lines: int) -> str:
     if not spec.serial_log.is_file():
         return "(no serial output captured)"
     tail = spec.serial_log.read_text(errors="replace").splitlines()[-lines:]
@@ -90,11 +90,11 @@ def _stop_qemu(qemu: subprocess.Popen) -> None:
         qemu.wait(timeout=10)
 
 
-def _require_qemu_running(spec: QemuSpec, qemu: subprocess.Popen) -> None:
+def require_qemu_running(spec: QemuSpec, qemu: subprocess.Popen) -> None:
     if qemu.poll() is not None:
         raise RuntimeError(
             f"QEMU exited early (code {qemu.returncode}).\n"
-            f"{_serial_tail(spec, _SERIAL_TAIL_LINES)}{_qemu_stderr_tail(spec)}"
+            f"{serial_tail(spec, _SERIAL_TAIL_LINES)}{_qemu_stderr_tail(spec)}"
         )
 
 
@@ -132,7 +132,7 @@ def _await_boot_ok(spec: QemuSpec, qemu: subprocess.Popen, budget: BootBudget) -
             if _serial_contains(spec, _config.BOOT_OK_MARKER):
                 print("\n[harness] boot-ok marker seen: LUKS root unlocked and booted.")
                 return
-            _require_qemu_running(spec, qemu)
+            require_qemu_running(spec, qemu)
             if delivery is None and probe.answered():
                 next_delivery = time.monotonic()
                 print(
@@ -143,7 +143,7 @@ def _await_boot_ok(spec: QemuSpec, qemu: subprocess.Popen, budget: BootBudget) -
         raise RuntimeError(
             f"Boot-ok marker never appeared within {budget.unlock_timeout}s "
             f"(accel={spec.accel}).\n"
-            f"{_serial_tail(spec, _SERIAL_TAIL_LINES_ON_TIMEOUT)}{_qemu_stderr_tail(spec)}"
+            f"{serial_tail(spec, SERIAL_TAIL_LINES_ON_TIMEOUT)}{_qemu_stderr_tail(spec)}"
             f"{_ssh_log_tail(spec)}{_client_tor_tail(spec)}"
         )
     finally:
@@ -155,7 +155,7 @@ def _answers_within(spec: QemuSpec, qemu: subprocess.Popen, interval: int, secon
     started = time.monotonic()
     probe = _endpoint.Probe(spec, interval, started)
     while time.monotonic() < started + seconds:
-        _require_qemu_running(spec, qemu)
+        require_qemu_running(spec, qemu)
         if probe.answered():
             return True
         time.sleep(_POLL_INTERVAL)
@@ -163,7 +163,7 @@ def _answers_within(spec: QemuSpec, qemu: subprocess.Popen, interval: int, secon
 
 
 @contextlib.contextmanager
-def _started(spec: QemuSpec, budget: BootBudget) -> Iterator[subprocess.Popen]:
+def powered_on(spec: QemuSpec, budget: BootBudget) -> Iterator[subprocess.Popen]:
     spec.serial_log.unlink(missing_ok=True)
     print(f"\n========== booting in QEMU ({spec.arch}, accel={spec.accel}) ==========")
     print(f"Unlock target: {_unlock_target(spec)}  (budget {budget.unlock_timeout}s)")
@@ -182,7 +182,7 @@ def _started(spec: QemuSpec, budget: BootBudget) -> Iterator[subprocess.Popen]:
 
 @contextlib.contextmanager
 def running(spec: QemuSpec, budget: BootBudget) -> Iterator[subprocess.Popen]:
-    with _started(spec, budget) as qemu:
+    with powered_on(spec, budget) as qemu:
         _await_boot_ok(spec, qemu, budget)
         yield qemu
 
@@ -193,11 +193,11 @@ def boot_and_unlock(spec: QemuSpec, budget: BootBudget) -> None:
 
 
 def unlock_without(spec: QemuSpec, budget: BootBudget, retired_onion: str) -> None:
-    with _started(spec, budget) as qemu:
+    with powered_on(spec, budget) as qemu:
         if not _answers_within(spec, qemu, budget.probe_interval, budget.unlock_timeout):
             raise RuntimeError(
                 f"The guest never answered at {spec.onion_address}.\n"
-                f"{_serial_tail(spec, _SERIAL_TAIL_LINES_ON_TIMEOUT)}{_client_tor_tail(spec)}"
+                f"{serial_tail(spec, SERIAL_TAIL_LINES_ON_TIMEOUT)}{_client_tor_tail(spec)}"
             )
         retired = replace(spec, onion_address=retired_onion)
         if _answers_within(retired, qemu, budget.probe_interval, RETIRED_WATCH):

@@ -196,25 +196,30 @@ flowchart TD
 
 ### Deployment
 
-- [ ] The role deploys Tang listening only on the WireGuard address; each
+- [x] The role deploys Tang listening only on the WireGuard address; each
   Tor onion service forwards to its Tang instance's port on that address, so
   a port scan of every address that `ip -o addr` lists on the host finds a
-  Tang port only on the WireGuard address.
+  Tang port only on the WireGuard address (in the role `test_listening.py` and
+  `test_every_tang_onion_leads_to_the_instance_of_its_own_server`).
 - [ ] Each server gets its own Tang instance with its own keys, on its own
   port of the WireGuard address and its own onion service, reachable only
   through that server's WireGuard peer, its onion client authorization or
   its site probe's relay tunnel, so a
   window enables exactly one server and every served recovery request names
   its server.
-- [ ] The role deploys a relay on each site probe: it listens on the site
+- [x] The role deploys a relay on each site probe: it listens on the site
   LAN for that site's servers and forwards to their Tang instances over the
   probe's own WireGuard tunnel. Each instance has a relay path, answered only
   from that probe's tunnel address, and a direct path over the server's
-  WireGuard peer or onion service, and a window enables exactly one of them.
-- [ ] The role writes the exported transport config as a root-owned file
+  WireGuard peer or onion service, and a window enables exactly one of them
+  (`test_listening.py`, `test_power_cut.py`, `test_announced.py`,
+  `test_a_window_opens_one_path_of_one_server`).
+- [x] The role writes the exported transport config as a root-owned file
   with mode 0600 and copies it only over SSH, as requirement 003 decision 8
-  decides, checked by the file's owner and mode after the deploy.
-- [ ] The deploy exports per server the Tang advertisement for requirement
+  decides, checked by the file's owner and mode after the deploy
+  (`test_exported_transport_config_belongs_to_root_alone`; the role copies
+  nothing itself, it names the files the operator copies).
+- [x] The deploy exports per server the Tang advertisement for requirement
   003's `--tang-adv` and the transport config for its
   `--tang-transport-config`, so binding never needs an open window; the
   transport config also carries the relay address of the server's site
@@ -224,8 +229,11 @@ flowchart TD
   minutes and the grace period, naming the server and the three values, and
   it lists every server whose exported transport config changed since the
   last deploy, since the change reaches a server only with its next
-  `lim --type boot-update`.
-- [ ] The role keeps per server an ordered list of the transport configs it
+  `lim --type boot-update`
+  (`test_config_carries_relay_and_timing_of_the_server`,
+  `test_retry_not_shorter_than_window_and_grace_is_refused`,
+  `test_unannounced.py`, `test_cleared_mark_and_a_deploy_give_new_keys`).
+- [x] The role keeps per server an ordered list of the transport configs it
   exported, each with its sha256 and retry interval: the server's active
   entry, which is the one it last confirmed through the watcher channel
   with the sha256 that the boot unit of requirement 003 reports, and every
@@ -238,12 +246,15 @@ flowchart TD
   of all kept entries, the active one included, so an initramfs that
   retries at any interval it may still run neither misses a window between
   two attempts nor loses its retry after a served request. Once the latest
-  export is the active entry, the configured values apply again.
+  export is the active entry, the configured values apply again
+  (`test_history.py`,
+  `test_window_uses_raised_timing_until_latest_export_is_confirmed`,
+  `test_unknown_confirmation_alarms_and_changes_nothing`).
 - [ ] Tang keys, the WireGuard private key and the Tor client keys exist on
   disk only as `systemd-creds` files: after the deploy the role's key
   directories hold only `.cred` files, and Tang reads its keys through
   `LoadCredentialEncrypted=` from its runtime credentials directory.
-- [ ] On a Tang host the inventory marks as having a TPM2, Tang keys, the
+- [x] On a Tang host the inventory marks as having a TPM2, Tang keys, the
   WireGuard private key and the Tor client keys are created with
   `systemd-creds --with-key=host+tpm2`, and the deploy fails naming the host
   when the TPM is unavailable; a test covers both the TPM-bound creation and
@@ -251,19 +262,22 @@ flowchart TD
   creates them with `--with-key=host`, and its README states that theft
   of the whole Tang host exposes the keys. A deploy whose TPM setting differs
   from the one the existing keys were made with stops right after the kill
-  switch and makes no key.
+  switch and makes no key (`test_made.py`,
+  `test_new_seal_stops_after_the_kill_switch_and_makes_no_key`).
 - [x] The deploy refuses an inventory that lists one host as more than one of
   Tang host, server and probe, and names that host.
-- [ ] The firewall rules the role renders contain for each server one rule
+- [x] The firewall rules the role renders contain for each server one rule
   set that lets that server's WireGuard peer reach only its own Tang port,
-  checked by the rendered nftables file.
-- [ ] Every setting (servers with LAN address, MAC and pinned dropbear host
+  checked by the rendered nftables file (`test_reach.py`,
+  `test_each_server_peer_reaches_only_its_own_tang_port`).
+- [x] Every setting (servers with LAN address, MAC and pinned dropbear host
   key, site probes with their relay addresses, per-probe watcher key, site
   endpoint of each probe (public IP or pinned DDNS name), window minutes,
   grace period, Clevis retry interval,
   daily limit, alarm target,
   watcher channel address) comes from the inventory; a missing one fails the
-  deploy naming the key.
+  deploy naming the key (`test_missing_setting_fails_naming_the_key`,
+  `test_missing_setting_fails_the_deploy_naming_the_key`).
 
 ### Watcher channel
 
@@ -276,29 +290,37 @@ flowchart TD
   of that server's own watcher onion service, and a message on it counts for
   that server only; over WireGuard, the watcher key is a peer of its own
   whose address names the server.
-- [ ] The watcher key is deployed into the encrypted root only; the built
+- [x] The watcher key is deployed into the encrypted root only; the built
   initramfs contains no watcher key, checked by its content list, and the
-  kill switch removes and rotates it together with the transport keys.
+  kill switch removes and rotates it together with the transport keys
+  (`test_initramfs.py`, `test_images.py`,
+  `test_kill_switch_revokes_the_watcher_key`,
+  `test_server_with_a_revoked_key_makes_a_new_one`).
 - [ ] Each server gets a systemd unit from the role that announces a planned
   reboot before `reboot.target` and that requirement 003's tamper check uses
   to send its report and its transport config confirmation.
-- [ ] On a probe and on a server with WireGuard no user but root gets a
+- [x] On a probe and on a server with WireGuard no user but root gets a
   connection to the watcher, and no other machine gets one through them. On a
   server with Tor no user but root and the Tor user reaches the Tor client.
   On the Tang host no user but the Tor user connects to the ports behind the
   onions, and any other try counts as a refused recovery request; nothing but
   the tunnel reaches the watcher port. Real connections against the rendered
-  rules check this.
+  rules check this (`test_node.py`, `test_reach.py`,
+  `test_tor_client_of_a_server_answers_on_a_socket_closed_to_others`).
 - [x] The ports of the watcher keep listening while it is stopped and while the
   firewall loads new rules, and a watcher that ends at every start raises an
   alarm; a booted system checks all three.
-- [ ] The deploy registers exactly one public key of the right form per
+- [x] The deploy registers exactly one public key of the right form per
   server and refuses anything else, also a key that is already in use for
   something else. A server that sends no such key keeps its registered one;
-  the deploy goes on for all others and fails at the end, naming that server.
-- [ ] Idle connections of one sender keep no other sender from the watcher:
+  the deploy goes on for all others and fails at the end, naming that server
+  (`test_register.py`, `test_deploy_without_one_machine_stops_and_names_it`).
+- [x] Idle connections of one sender keep no other sender from the watcher:
   when all places are taken, the oldest connection of the sender with the most
-  places closes, and a message that has already arrived still gets its answer.
+  places closes, and a message that has already arrived still gets its answer
+  (`test_idle_connections_of_one_sender_leave_room_for_another`,
+  `test_the_oldest_connection_of_the_crowd_makes_room`,
+  `test_message_that_has_arrived_is_not_dropped_for_a_newcomer`).
 
 ### Probe channel
 
@@ -307,37 +329,50 @@ flowchart TD
   accepted and logged, and the same report through a server's watcher key, an
   initramfs transport key or any other route is refused with an alarm, checked
   by the watcher's unit test.
-- [ ] The watcher compares the probe's WireGuard tunnel endpoint (public IP,
+- [x] The watcher compares the probe's WireGuard tunnel endpoint (public IP,
   or the pinned DDNS name resolved at check time) with the site endpoint in
   the inventory before it opens a power-cut window; a mismatch opens no
-  window and raises an alarm naming the probe and both values.
+  window and raises an alarm naming the probe and both values
+  (`test_endpoint_mismatch_alarm_names_probe_and_both_values`,
+  `test_presence.py`,
+  `test_power_cut_opens_the_relay_only_with_the_probe_at_home`).
 - [ ] The per-probe watcher key and the site endpoint come from the
   inventory, and a missing one fails the deploy naming the key. A text that is
   no WireGuard key stops the Tang host's deploy while its tunnel stays up.
 
 ### Window
 
-- [ ] A decision table test covers each pattern: power cut with the server
+- [x] A decision table test covers each pattern: power cut with the server
   present on the site LAN opens the relay path only, power cut without that
   presence stays closed, announced reboot opens the direct path only, single
   outage stays closed, lost flag stays closed, tamper report stays closed,
   probe endpoint mismatch stays closed, probe message via the wrong key is
-  refused, daily limit reached stays closed.
-- [ ] During a power-cut window the instance refuses a recovery request on
+  refused, daily limit reached stays closed (`test_decision_table`,
+  `test_message_through_any_other_route_is_refused`).
+- [x] During a power-cut window the instance refuses a recovery request on
   the direct path with an alarm, so a copied transport key away from the
-  site gains nothing from a decoy that passes the presence check.
-- [ ] The presence check counts the server as present only when its LAN
+  site gains nothing from a decoy that passes the presence check
+  (`test_a_window_opens_one_path_of_one_server` counts the alarm,
+  `test_power_cut_opens_the_relay_only_with_the_probe_at_home`).
+- [x] The presence check counts the server as present only when its LAN
   address answers with the pinned dropbear host key and the expected MAC; a
-  wrong host key or MAC counts as absent and raises an alarm.
-- [ ] A window with no served recovery request closes after its minutes.
+  wrong host key or MAC counts as absent and raises an alarm
+  (`test_presence.py`, `test_waiting.py`,
+  `test_foreign_device_seen_while_a_window_is_open_still_raises_an_alarm`).
+- [x] A window with no served recovery request closes after its minutes.
   Once its Tang instance has served the first recovery request, the window
   closes a configured grace period after that request, even when this runs
   past its minutes by up to one grace period, so Clevis can always retry a
   lost answer. The watcher reads served
   requests from that instance's log, because Tang answers before Clevis
-  unlocks and no unlock message exists.
-- [ ] A tamper report or a set lost flag closes that server's open window at
-  once, without waiting for its minutes or its grace period.
+  unlocks and no unlock message exists (`test_window.py`,
+  `test_served_request_moves_close_to_grace_after_it`,
+  `test_every_answer_of_tang_is_handled_once_and_a_silent_connection_ends`).
+- [x] A tamper report or a set lost flag closes that server's open window at
+  once, without waiting for its minutes or its grace period
+  (`test_tamper_report_closes_open_window_at_once_and_marks_lost`,
+  `test_lost_flag_closes_open_window_on_next_tick`, which comes within 30
+  seconds).
 - [ ] Every opened window, served recovery request, refused message, tamper
   report and failed-update report produces one alarm with server, reason and
   time. Of the recovery requests that the firewall refuses, the first one per
@@ -347,11 +382,15 @@ flowchart TD
   dropped without a count.
   A failed-update report of requirement 003 neither marks the server as
   lost nor closes its window; only a tamper report does.
-- [ ] A recovery request that Tang answers while the watcher restarts raises
+- [x] A recovery request that Tang answers while the watcher restarts raises
   its alarm once the watcher runs again, and the grace period starts at the
-  time of the answer.
-- [ ] A server that moved to another site and waits there opens no window
-  before its new probe has seen it running.
+  time of the answer
+  (`test_lines_written_while_the_watcher_restarts_are_handled_once`,
+  `test_grace_starts_when_tang_answered_not_when_the_watcher_reads_it`).
+- [x] A server that moved to another site and waits there opens no window
+  before its new probe has seen it running
+  (`test_server_that_moved_to_another_site_had_no_power_cut`,
+  `test_tick_closes_the_relay_window_of_a_server_that_moved_to_another_site`).
 
 ### Kill switch
 
@@ -363,16 +402,21 @@ flowchart TD
   peers in the running tunnel go before the credential step, so both are gone
   even when that deploy then fails on an unavailable TPM; the onion services
   of the server close later in the same deploy.
-- [ ] A tamper report makes the watcher write the server's lost mark into
+- [x] A tamper report makes the watcher write the server's lost mark into
   the role-owned state file, and the next deploy with the inventory flag
   unset still applies the kill switch, checked by the unit test of the
   deploy's lost check (inventory flag OR state mark). The watcher holds no
-  write access to the inventory.
-- [ ] The role command that clears the lost mark deletes it from the state
+  write access to the inventory
+  (`test_lost_check_is_inventory_flag_or_state_mark`,
+  `test_deploy_takes_keys_and_peers_of_the_lost_server`; the inventory lies on
+  the machine that deploys, out of the watcher's reach).
+- [x] The role command that clears the lost mark deletes it from the state
   file and exits non-zero while the inventory flag of that server is still
   set or its old keys still exist, leaving the mark in place; after a
   successful clear and a deploy with the flag unset, the deploy exports new
-  keys.
+  keys (`test_clear_lost.py`,
+  `test_lost_mark_stays_until_a_deploy_took_the_keys`,
+  `test_cleared_mark_and_a_deploy_give_new_keys`).
 - [ ] After the operator clears the flag, the next deploy exports a new
   advertisement and transport config, and `lim --type boot-update` with them
   replaces the binding as requirement 003 specifies: it binds and checks the
@@ -400,13 +444,15 @@ flowchart TD
     of a lost server has run; a host marked without a TPM gets
     `--with-key=host`. The TPM device is faked, so no TPM is needed.
 - Integration
-  - [ ] A container test deploys the role and checks the listening sockets,
-    the credential files, the closed default window, the nftables drop in
-    front of each closed instance with its log still readable, and the mode
-    0600 of the exported transport config.
+  - [ ] n/a for a container: the QEMU machines of the role's CI job `machines`
+    run a real systemd and firewall and check the listening sockets, the
+    credential files, the closed default window, the refusal in front of a
+    closed instance with its alarm and the mode 0600 of the exported
+    transport config (`test_listening.py`, `test_files.py`, `test_closed.py`).
 - E2E
-  - [ ] With requirement 003's QEMU guest on the probe's LAN, a simulated
-    power cut unlocks the guest.
+  - [x] With requirement 003's QEMU guest on the probe's LAN, a simulated
+    power cut unlocks the guest
+    (`test_guest_unlocks_itself_through_the_probe_after_a_power_cut`).
   - [ ] Each of these keeps the guest locked, and its alarm names the
     refusing rule: a single outage, the lost flag, a tamper report, a planned
     reboot announcement forged with the initramfs transport key, a

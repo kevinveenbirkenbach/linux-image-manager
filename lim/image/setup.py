@@ -15,7 +15,7 @@ def _configures_image(plan: ImagePlan) -> bool:
 
 
 def _refuse_unconfigurable_encryption(plan: ImagePlan) -> None:
-    if not plan.encrypt_system or _configures_image(plan):
+    if not plan.encrypt_system or (_configures_image(plan) and can_encrypt(plan)):
         return
     message = f"lim --type image cannot encrypt {plan.distribution}."
     if can_encrypt(plan):

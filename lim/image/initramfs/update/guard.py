@@ -1,4 +1,5 @@
 import re
+from dataclasses import dataclass
 from pathlib import Path
 
 from lim.core import fsutil, ui
@@ -17,6 +18,15 @@ TOR_ENTRIES = {
 }
 
 
+@dataclass(frozen=True)
+class AsBefore:
+    images: frozenset[str]
+    absent: frozenset[str]
+
+
+ALL_NEW = AsBefore(frozenset(), frozenset())
+
+
 def missing_entries(
     listing: str, root_entries: dict[str, re.Pattern[str]], *, tor: bool
 ) -> list[str]:
@@ -29,9 +39,17 @@ def missing_entries(
     ]
 
 
-def _accepted(image: Path, boot: Path, refresh: boot_files.Refresh) -> bool:
-    names = {entry["path"] for entry in refresh.accepted}
-    return hashes.escaped(image.name) in names and image.parent.samefile(boot)
+def _accepted(image: Path, boot: Path, refresh: boot_files.Refresh) -> str | None:
+    if not image.parent.samefile(boot):
+        return None
+    accepted = {entry["path"]: entry["new"] for entry in refresh.accepted}
+    return accepted.get(hashes.escaped(image.name))
+
+
+def _untouched(image: Path, written: int | None, accepted: str | None) -> bool:
+    if fsutil.written_at(image) != written:
+        return False
+    return accepted is None or hashes.sha256_file(image) == accepted
 
 
 def _refuse_untouched(images: list[str]) -> None:
@@ -59,6 +77,15 @@ def _require_bootable(backend: InitramfsBackend, root: Path, boot: Path) -> None
         )
 
 
+def _name_untouched(untouched: list[Path]) -> None:
+    for image in untouched:
+        ui.warning(
+            f"{hashes.escaped(str(image))} stays as it was, because --accept-boot-file names it: "
+            "nothing that this run added is in it, and what the run removed, keys included, still "
+            "is."
+        )
+
+
 def rebuild(
     backend: InitramfsBackend,
     root: Path,
@@ -66,26 +93,66 @@ def rebuild(
     refresh: boot_files.Refresh,
     *,
     changes_unlock: bool,
-) -> set[str]:
+) -> frozenset[str]:
     before = {image: fsutil.written_at(image) for image in backend.initramfs_images(root, boot)}
     backend.rebuild_initramfs(root)
-    untouched = [image for image, written in before.items() if fsutil.written_at(image) == written]
+    accepted = {image: _accepted(image, boot, refresh) for image in before}
+    untouched = [
+        image for image, written in before.items() if _untouched(image, written, accepted[image])
+    ]
     _refuse_untouched(
         [
             hashes.escaped(str(image))
             for image in untouched
-            if changes_unlock or not _accepted(image, boot, refresh)
+            if changes_unlock or accepted[image] is None
         ]
     )
     _require_bootable(backend, root, boot)
-    for image in untouched:
-        ui.warning(
-            f"{hashes.escaped(str(image))} stays as it was, because --accept-boot-file names it: "
-            "nothing that this run added is in it, and what the run removed, keys included, still "
-            "is."
-        )
+    _name_untouched(untouched)
     boot_files.refuse_stale(root, boot, refresh)
-    return {image.name for image in untouched if image.parent.samefile(boot)}
+    return frozenset(image.name for image in untouched if image.parent.samefile(boot))
+
+
+def _listing(backend: InitramfsBackend, root: Path, image: Path) -> str:
+    return chroot_output(root, [*backend.initramfs_lister(), f"/{image.relative_to(root)}"])
+
+
+def absent_before(
+    backend: InitramfsBackend, root: Path, boot: Path, *, needed: bool
+) -> frozenset[str]:
+    if needed:
+        return frozenset()
+    try:
+        listings = [
+            _listing(backend, root, image) for image in backend.initramfs_images(root, boot)
+        ]
+    except LimError:
+        return frozenset()
+    never_held = listings and all(
+        listing and "dropbear" in missing_entries(listing, {}, tor=False) for listing in listings
+    )
+    return frozenset(UNLOCK_ENTRIES) if never_held else frozenset()
+
+
+def _refuse_lost(lacking: dict[Path, list[str]], absent: frozenset[str]) -> None:
+    for image, missing in lacking.items():
+        lost = [label for label in missing if label not in absent]
+        if lost:
+            raise LimError(
+                f"The new initramfs {image} lacks {', '.join(lost)}; after a boot with "
+                "it the disk could not be unlocked from afar."
+            )
+
+
+def _report(lacking: dict[Path, list[str]]) -> None:
+    names = ", ".join(map(str, lacking))
+    if any(lacking.values()):
+        ui.warning(
+            f"The initramfs had no dropbear before this run either: {names}. This disk cannot be "
+            "unlocked from afar; type the passphrase at the device itself."
+        )
+    else:
+        ui.success(f"The new initramfs holds the unlock entries: {names}.")
 
 
 def require_unlock_entries(
@@ -94,23 +161,20 @@ def require_unlock_entries(
     boot: Path,
     *,
     tor: bool,
-    skip: set[str] | frozenset[str] = frozenset(),
+    as_before: AsBefore,
 ) -> None:
     images = [
         image
         for image in backend.initramfs_images(root, boot)
-        if not (image.parent.samefile(boot) and image.name in skip)
+        if not (image.parent.samefile(boot) and image.name in as_before.images)
     ]
-    if skip and not images:
+    if as_before.images and not images:
         return
     if not images:
         raise LimError(f"No rebuilt initramfs image found under {root / 'boot'} or {boot}.")
-    for image in images:
-        listing = chroot_output(root, [*backend.initramfs_lister(), f"/{image.relative_to(root)}"])
-        missing = missing_entries(listing, backend.root_entries(), tor=tor)
-        if missing:
-            raise LimError(
-                f"The new initramfs {image} lacks {', '.join(missing)}; after a boot with "
-                "it the disk could not be unlocked from afar."
-            )
-    ui.success(f"The new initramfs holds the unlock entries: {', '.join(map(str, images))}.")
+    opens = backend.passphrase_entries() if as_before.absent else backend.root_entries()
+    lacking = {
+        image: missing_entries(_listing(backend, root, image), opens, tor=tor) for image in images
+    }
+    _refuse_lost(lacking, as_before.absent)
+    _report(lacking)

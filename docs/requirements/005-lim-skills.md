@@ -187,7 +187,9 @@ flowchart TD
   `lim-select-device`, `lim-unlock`, `lim-rescue` and `lim-boot-update`
   (beside the four of [010](010-help-skills.md)), each as
   `skills/<name>/SKILL.md` whose front matter carries `name` and
-  `description`.
+  `description`
+  (`test_every_skill_front_matter_names_itself_and_describes_itself`; the five
+  folders lie below `skills/`).
 - [x] Every skill another skill calls by name exists under `skills/`,
   checked by a lint test under `tests/lint/`.
 - [x] `make install-skills` is a Makefile target; after it, `ls -l
@@ -202,14 +204,18 @@ flowchart TD
 
 ### Hardware profiles
 
-- [ ] `lim/data/profiles/` holds one YAML file each for Raspberry Pi 4,
+- [x] `lim/data/profiles/` holds one YAML file each for Raspberry Pi 4,
   Raspberry Pi 5, x86 mini-PC and RAID1 server, and the files ship as lim
   package data. Both Raspberry Pi profiles use Raspberry Pi OS, because
   `guided` did not finish with Arch Linux ARM before
-  [006](006-guided-arch.md).
-- [ ] Unlocking an encrypted Raspberry Pi OS disk takes at most a quarter of
+  [006](006-guided-arch.md)
+  (`test_every_shipped_profile_resolves_against_the_catalog`,
+  `test_an_installed_lim_has_every_file_it_reads`).
+- [x] Unlocking an encrypted Raspberry Pi OS disk takes at most a quarter of
   the memory of a 512 MB board, because the kernel, the initramfs and Tor need
-  room too; a unit test checks every Raspberry Pi OS image of the catalog.
+  room too; a unit test checks every Raspberry Pi OS image of the catalog
+  (`test_a_disk_opens_with_a_quarter_of_512_mb`,
+  `test_cryptsetup_gets_the_memory_cost_of_the_image`).
 - [x] The loader lives in `lim/core/profiles.py`, and `lim/` holds no more than
   12 entries.
 - [x] Every profile names architecture, partition layout, the lim command it
@@ -217,8 +223,8 @@ flowchart TD
   the profile unit test.
 - [x] A profile whose command is `guided` or `image` also names distribution
   and catalog reference; a profile whose command is `raid1` needs neither.
-- [ ] The x86 mini-PC profile names `image` and the RAID1 server profile names
-  `raid1`.
+- [x] The x86 mini-PC profile names `image` and the RAID1 server profile names
+  `raid1` (`test_a_profile_for_another_command_is_refused_by_guided`).
 - [x] Every catalog reference in a profile resolves to an existing key of
   `lim/distributions.yml` (for example `arch_rpi_images` `"4"` or
   `raspios_images` `lite64`); an unknown key fails the profile unit test.
@@ -231,35 +237,47 @@ flowchart TD
 
 ### Device safety in lim
 
-- [ ] lim refuses the disk holding the running `/` mount, including every
+- [x] lim refuses the disk holding the running `/` mount, including every
   `/dev/disk/by-id/` alias of it, for every command that selects a device; a
-  unit test proves it with a fake `lsblk` and `findmnt` output.
+  unit test proves it with a fake `lsblk` and `findmnt` output
+  (`test_root_disk_is_refused`, and for every command
+  `test_the_disk_of_the_running_system_is_refused_by_its_link_too`).
 - [x] Every command with a plan step also refuses a device in use: one with a
   mounted partition or mapper, or one the kernel refuses to open exclusively
   because swap, LUKS, LVM, RAID, btrfs or ZFS holds it. This covers what the
   root-disk check cannot name: a ZFS root, the further disks of a btrfs root
   and the stick of a live system. Unit tests prove both refusals, and the root
   end-to-end test of `raid1` proves them on the two disks of a mounted array.
-- [ ] Each refusal prints a message naming the refused device and exits
+- [x] Each refusal prints a message naming the refused device and exits
   non-zero before the plan of that device is printed and before anything is
-  written.
-- [ ] The plan step runs for `guided`, `image`, `single` and `raid1` and prints
+  written (the same tests, `test_a_mounted_device_is_refused_before_the_plan`
+  and `test_a_device_another_program_holds_is_refused_before_the_plan`).
+- [x] The plan step runs for `guided`, `image`, `single` and `raid1` and prints
   the by-id path, model, size, current partitions and the sentence 'the whole
-  device is erased'; a unit test asserts each of these fields in the output.
-- [ ] The plan step of offline `boot-update` prints the sentence 'rewrites the
-  boot partition'; a unit test asserts it.
-- [ ] `backup`, `chroot` and `mount` print no plan and ask for no typed name;
-  a unit test asserts it.
+  device is erased'; a unit test asserts each of these fields in the output
+  (`test_the_plan_shows_what_is_erased_before_the_name_is_typed`).
+- [x] The plan step of offline `boot-update` prints the sentence 'rewrites the
+  boot partition'; a unit test asserts it
+  (`test_a_wrong_typed_name_stops_the_update_before_decrypting`).
+- [x] `backup`, `chroot` and `mount` print no plan and ask for no typed name;
+  a unit test asserts it
+  (`test_backup_image_is_root_only_and_gets_its_name_when_it_is_complete`,
+  `test_chroot_opens_a_shell_without_a_plan`,
+  `test_mount_asks_only_for_the_device_and_makes_the_folder`).
 - [x] A typed name that differs from the device name aborts with a non-zero
   exit and nothing written; a unit test asserts that no write function is
   called.
-- [ ] The typed name confirms one plugged-in disk, not a device path: right
+- [x] The typed name confirms one plugged-in disk, not a device path: right
   after it, and for an erasing command again before the first command that
   writes, lim compares the kernel's number of that disk (`diskseq`) with the
   one it read for the plan and refuses a disk that was unplugged, swapped or
   taken into use since then. Unit tests prove it for every erasing command,
   and a root end-to-end test of `single` proves that a disk swapped in while
-  lim asks for the name keeps its data.
+  lim asks for the name keeps its data
+  (`test_a_disk_changed_after_its_plan_is_not_written`,
+  `test_a_disk_swapped_after_the_last_question_is_not_written`,
+  `test_restore_writes_no_disk_that_was_swapped_while_its_name_was_typed`,
+  `test_a_drive_swapped_in_after_the_plan_keeps_its_data`).
 - [x] From the typed name until lim ends no other disk gets the name of the
   confirmed one, because lim keeps that disk open; a root end-to-end test of
   the plan step shows it on a loop device. Not covered: a card swapped in its
@@ -268,41 +286,48 @@ flowchart TD
 ### lim-setup-device
 
 - [ ] The skill reads the profiles through `lim --type profiles`, offers them
-  as choices and proposes their answers before asking anything else.
+  as choices and proposes their answers before asking anything else (read in
+  the text of the skill;
+  `test_profiles_lists_every_profile_without_root_or_prompt`).
 - [ ] The skill identifies the device through `lim-select-device`, which asks
   for a `/dev/disk/by-id/` path, answers a kernel name such as `/dev/sda`
-  with the matching by-id paths and asks again.
+  with the matching by-id paths and asks again (read in the text of the skill;
+  `test_every_skill_calls_only_existing_skills`).
 - [x] Neither skill implements the plan step or the root-disk refusal; both
   stay in lim.
 - [ ] For a profile whose command is `guided` the skill prints
-  `lim --type guided --profile <name>` and does not run it itself.
+  `lim --type guided --profile <name>` and does not run it itself (read in the
+  text of the skill).
 - [ ] After lim reports that it saved the unlock record and pinned the host
   key, the skill names the saved record and hands the first boot to
   `lim-unlock`, which hands over `lim --type remote-unlock`; without one of
-  the two it shows lim's warning instead.
+  the two it shows lim's warning instead (read in the text of the skill).
 - [ ] A profile whose lim command is not `guided` stops the skill, names that
   command and, for the x86 mini-PC profile, notes that encryption is Raspberry
-  Pi only today.
+  Pi only today (read in the text of the skill).
 
 ### Operations skills
 
 - [ ] `lim-unlock` hands over `lim --type remote-unlock` for a saved record and
-  lists the saved names in `~/.config/lim/unlocks/` when the name is unknown.
+  lists the saved names in `~/.config/lim/unlocks/` when the name is unknown
+  (read in the text of the skill).
 - [x] `lim-rescue` names `lim --type chroot` as its only lim command, read at
   acceptance; a lint test pinning that text is a text-presence test, which
   the repository's quality check refuses.
-- [ ] After `lim --type chroot` ends, `lsblk` lists no LUKS mapper and no
-  mount that it opened.
+- [x] After `lim --type chroot` ends, `lsblk` lists no LUKS mapper and no
+  mount that it opened (`test_chroot_closes_the_disk_when_its_shell_ends`).
 - [ ] `lim-boot-update` hands over `lim --type boot-update --check` first and
-  asks for its output.
+  asks for its output (read in the text of the skill).
 - [ ] `lim-boot-update` hands over the offline update only after the user
   confirms, and that run prints the plan step and asks for the typed device
-  name.
+  name (read in the text of the skill;
+  `test_a_wrong_typed_name_stops_the_update_before_decrypting`).
 - [ ] For a running device `lim-boot-update` names `lim --type boot-update
   --remote NAME --address HOST --remote-user USER`, first with `--check` and
-  only after the user confirms without it.
+  only after the user confirms without it (read in the text of the skill).
 - [ ] `lim-boot-update` says that the unlock record was updated only when lim
-  reports the record as saved and the host key as pinned.
+  reports the record as saved and the host key as pinned (read in the text of
+  the skill).
 
 ### Tests
 
@@ -313,18 +338,21 @@ flowchart TD
     `tests/unit` subpackage mirrors `lim/core`, and `tests/unit` is at the
     folder limit; a file of their own, because one file with both would pass
     the line limit); they run without root.
-  - [ ] The root-disk refusal, the by-id mapping, the plan output, the
+  - [x] The root-disk refusal, the by-id mapping, the plan output, the
     boot-update plan sentence and the typed-name abort are covered by unit
     tests with a fake `lsblk` and `findmnt` output, placed in existing test
     files or `tests/unit` subpackages; no new file sits at the top level of
-    `tests/unit`.
+    `tests/unit` (`test_root_disk_is_refused`,
+    `test_by_id_aliases_are_the_links_resolving_to_the_device`,
+    `test_the_plan_shows_what_is_erased_before_the_name_is_typed`,
+    `test_a_wrong_typed_name_stops_the_update_before_decrypting`).
   - [x] The `COMMANDS` check of every skill and the no-YAML-parsing check live
     under `tests/lint/` as repository-shape lint and run without root.
 - Integration
-  - [ ] A rootless test drives `lim --type profiles` and
+  - [x] A rootless test drives `lim --type profiles` and
     `lim --type guided --profile <name>` against a fake device tree and
     asserts the profile list, the refused root disk, the plan text and the
-    aborted run on a wrong typed name.
+    aborted run on a wrong typed name (`test_guided_profile_integration.py`).
 - E2E
   - [ ] n/a for a CI run of `lim --type guided --profile` with the Raspberry
     Pi 4 profile followed by a Tor unlock (pick 252a75a3): CI cannot boot a

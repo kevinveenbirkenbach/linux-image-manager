@@ -1,8 +1,12 @@
 import base64
 import re
 
+from lim.image.security import keyoptions
+
 LENGTH_BYTES = 4
 ED25519, SECURITY_STICK = (32,), range(1, 256)
+STICK_PREFIX = "sk-"
+SERVERS_WITHOUT_STICKS = ("retropie",)
 FORMS = {
     "ssh-ed25519": ((), (ED25519,)),
     "ssh-rsa": ((), (range(1, 9), range(129, 2050))),
@@ -12,16 +16,32 @@ FORMS = {
     "sk-ssh-ed25519@openssh.com": ((), (ED25519, SECURITY_STICK)),
     "sk-ecdsa-sha2-nistp256@openssh.com": ((b"nistp256",), ((65,), SECURITY_STICK)),
 }
-SWITCH = (
-    r"(?:no-)?(?:agent-forwarding|port-forwarding|pty|user-rc|x11-forwarding)"
-    r"|no-touch-required|restrict|verify-required"
-)
-SETTING = r"(?:command|from|permitlisten|permitopen)"
-OPTION = rf'(?:{SWITCH}|{SETTING}="(?:\\"|\\(?!")|[^"\\])*")'
+PRIMES_AND_CONSTANTS = {
+    b"nistp256": (
+        2**256 - 2**224 + 2**192 + 2**96 - 1,
+        0x5AC635D8AA3A93E7B3EBBD55769886BC651D06B0CC53B0F63BCE3C3E27D2604B,
+    ),
+    b"nistp384": (
+        2**384 - 2**128 - 2**96 + 2**32 - 1,
+        0xB3312FA7E23EE7E4988E056BE3F82D19181D9C6EFE8141120314088F5013875AC656398D8A2ED19D2A85C8EDD3EC2AEF,
+    ),
+    b"nistp521": (
+        2**521 - 1,
+        0x51953EB9618E1C9A1F929A21A0B68540EEA2DA725B99B315F3B8B489918EF109E156193951EC7E937B1652C0BD3BB1BF073573DF883D2C34F1EF451FD46B503F00,
+    ),
+}
+UNCOMPRESSED = 4
 LINE = re.compile(
-    rf"[ \t]*(?:{OPTION}(?:,{OPTION})*[ \t]+)?([a-z]\S+)[ \t]+(\S+)(?:[ \t].*)?\r?",
-    re.IGNORECASE,
+    rf"[ \t]*(?:({keyoptions.OPTION}(?:,{keyoptions.OPTION})*)[ \t]+)?"
+    r"([a-z]\S+)[ \t]+(\S+)(?:[ \t].*)?\r?",
+    re.IGNORECASE | re.ASCII,
 )
+LINE_FOR_DROPBEAR = re.compile(
+    rf"(?:({keyoptions.OPTION_FOR_DROPBEAR}(?:,{keyoptions.OPTION_FOR_DROPBEAR})*) )?"
+    r"([a-z]\S+) (\S+)(?: [^\x00-\x1f\x7f]*)?\r?",
+    re.IGNORECASE | re.ASCII,
+)
+LONGEST_FOR_DROPBEAR = 4000
 
 
 def _parts(encoded: str) -> list[bytes]:
@@ -39,6 +59,17 @@ def _parts(encoded: str) -> list[bytes]:
     return parts
 
 
+def _lies_on(curve: bytes, point: bytes) -> bool:
+    prime, constant = PRIMES_AND_CONSTANTS[curve]
+    middle = (len(point) + 1) // 2
+    x, y = (int.from_bytes(part, "big") for part in (point[1:middle], point[middle:]))
+    return (
+        point[0] == UNCOMPRESSED
+        and max(x, y) < prime
+        and (y * y - x * x * x + 3 * x - constant) % prime == 0
+    )
+
+
 def _is_key(kind: str, encoded: str) -> bool:
     if kind not in FORMS:
         return False
@@ -49,8 +80,29 @@ def _is_key(kind: str, encoded: str) -> bool:
         parts[: len(fixed)] == fixed
         and len(numbers) == len(sizes)
         and all(len(number) in allowed for number, allowed in zip(numbers, sizes, strict=True))
+        and all(_lies_on(curve, numbers[0]) for curve in names)
     )
 
 
+def _kinds(rows: list[str], form: re.Pattern[str]) -> set[str]:
+    lines = filter(None, map(form.fullmatch, rows))
+    return {
+        kind
+        for options, kind, encoded in (line.groups(default="") for line in lines)
+        if keyoptions.are_taken(options) and _is_key(kind, encoded)
+    }
+
+
 def holds_one(text: str) -> bool:
-    return any(_is_key(*line.groups()) for line in map(LINE.fullmatch, text.split("\n")) if line)
+    return bool(_kinds(text.split("\n"), LINE))
+
+
+def unlocks_a_disk(text: str) -> bool:
+    rows = [row for row in text.split("\n") if len(row.encode()) <= LONGEST_FOR_DROPBEAR]
+    return bool(_kinds(rows, LINE_FOR_DROPBEAR))
+
+
+def needs_a_newer_server(text: str, distribution: str | None) -> bool:
+    return distribution in SERVERS_WITHOUT_STICKS and all(
+        kind.startswith(STICK_PREFIX) for kind in _kinds(text.split("\n"), LINE)
+    )

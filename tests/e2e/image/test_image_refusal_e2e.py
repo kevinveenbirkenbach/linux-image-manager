@@ -33,7 +33,7 @@ def test_image_flow_refuses_an_unauthentic_tarball_before_touching_the_device(
 ):
     served = TARBALL + b"tampered\n" if tampered else TARBALL
     world.publish_arch(TARBALL, served, world.signer if tampered else foreign_signer)
-    steps = _answers.arch_image(target, public_key)
+    steps = _answers.arch_image(target, public_key, "n")
     outcome = world.converse(["--type", "image"], steps, REFUSAL_TIMEOUT)
     _refused(outcome, "Signature verification failed")
     assert _blockdev.is_untouched(target)
@@ -46,11 +46,17 @@ def test_image_flow_refuses_a_disk_image_with_another_checksum(world, target):
     assert _blockdev.is_untouched(target)
 
 
-def test_image_flow_refuses_to_encrypt_an_image_it_cannot_boot(world, target):
+@pytest.mark.parametrize(
+    ("steps", "distribution"),
+    [
+        (_answers.encrypted_disk_image, "manjaro"),
+        (_answers.encrypted_retropie_image, "retropie"),
+    ],
+)
+def test_image_flow_refuses_to_encrypt_an_image_it_cannot_boot(world, target, steps, distribution):
     world.publish_disk(b"pinned disk image\n", b"pinned disk image\n")
-    steps = _answers.encrypted_disk_image(target)
-    outcome = world.converse(["--type", "image"], steps, REFUSAL_TIMEOUT)
-    _refused(outcome, "lim --type image cannot encrypt manjaro")
+    outcome = world.converse(["--type", "image"], steps(target), REFUSAL_TIMEOUT)
+    _refused(outcome, f"lim --type image cannot encrypt {distribution}")
     assert world.downloaded() == []
     assert _blockdev.is_untouched(target)
 

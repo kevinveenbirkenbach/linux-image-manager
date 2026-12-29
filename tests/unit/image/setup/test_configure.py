@@ -55,6 +55,32 @@ class TestStateOfTheDisk:
         assert device_module.unfinished() == {"/dev/mmcblk0": device_module.ERASED}
 
 
+class TestFinishedArchDisk:
+    @pytest.fixture
+    def finished(self, session, tmp_path, fake_runner):
+        (tmp_path / "etc").mkdir()
+        (tmp_path / "etc/mkinitcpio.conf").write_text("HOOKS=(base tor dropbear encryptssh)\n")
+        (tmp_path / "etc/fstab").write_text("/dev/mmcblk0p1 /boot vfat defaults 0 0\n")
+        session.boot_mount_path = tmp_path / "boot"
+        fake_runner.outputs["-s TYPE"] = "crypto_LUKS"
+        fake_runner.outputs["-s UUID"] = "disk-a"
+        return session
+
+    @staticmethod
+    def _files(root):
+        return {path: path.read_text() for path in root.rglob("*") if path.is_file()}
+
+    def test_it_is_refused_as_soon_as_its_root_is_mounted(self, finished, tmp_path, fake_runner):
+        before = self._files(tmp_path)
+        plan = ImagePlan(distribution="arch", raspberry_pi_version="4", encrypt_system=True)
+        with pytest.raises(LimError, match="lim --type boot-update"):
+            raspberry.configure_raspberry_image(plan, finished, None, NO_TANG)
+        assert self._files(tmp_path) == before
+        changes = [cmd[0] for method, cmd, _ in fake_runner.calls if method == "run"]
+        assert changes == ["cryptsetup", "mount", "mount"]
+        assert device_module.unfinished() == {}
+
+
 class TestHostname:
     @pytest.mark.parametrize(
         ("typed", "expected"), [(["My Pi!", "../x", "my-pi"], "my-pi"), ([""], "alarm")]

@@ -123,14 +123,16 @@ flowchart TD
   `skills/lim-raid-half-lost` and `skills/lim-key-lost` each hold a `SKILL.md`
   whose `name` equals the folder and whose `description` names the words a
   person would use, in English and German.
-- [ ] `make install-skills` links them as it links the other five.
+- [x] `make install-skills` links them as it links the other five
+  (`tests/integration/test_install_skills_integration.py`).
 - [ ] Each text answers in the language of the person, explains a technical
   word where it first appears and asks one question at a time.
 - [ ] No text asks for a passphrase, a private key or the content of an unlock
   record.
 - [ ] Every command in a text stands in one of the two lists above, and a command
   of the second is handed over, never run by the agent.
-- [ ] Every skill that a text hands over to exists under `skills/`.
+- [x] Every skill that a text hands over to exists under `skills/`
+  (`test_every_skill_calls_only_existing_skills` in `tests/lint/test_skills.py`).
 
 ### First steps
 
@@ -191,18 +193,21 @@ flowchart TD
 - Unit
   - [ ] n/a: the skills are texts and bring no code of their own.
 - Integration
-  - [ ] The existing lint tests under `tests/lint/` cover the four new folders:
+  - [x] The existing lint tests under `tests/lint/` cover the four new folders:
     every `lim --type` in a text is a command of lim, and every named skill
-    exists.
+    exists (`tests/lint/test_skills.py`).
   - [ ] Two trial talks per end of a path, one in German and one in English, with
     an agent that plays the person; the record of each talk names the end that
     was reached.
 - E2E
-  - [ ] The order of the steps for half a RAID1 is run as root on test disks, and
+  - [x] The order of the steps for half a RAID1 is run as root on test disks, and
     the data is the same before and after
-    (`tests/e2e/storage/survive/test_missing_e2e.py` proves the mount and the
-    replacement today).
-  - [ ] The four cases of "Key lost" are run as root on a test disk: each named
-    key opens it, and in the last case nothing does.
+    (`test_a_replaced_raid1_disk_keeps_the_mount_folder` in
+    `tests/e2e/storage/survive/test_missing_e2e.py`).
+  - [x] The four cases of "Key lost" are run as root on a test disk: each named
+    key opens it, and in the last case nothing does
+    (`tests/e2e/image/flow/test_ssh_key_lost_e2e.py` for the SSH key,
+    `test_key_host_lost_e2e.py` and `test_key_lost_e2e.py` in
+    `tests/e2e/storage/survive/` for the others).
   - [ ] n/a for a real device and a real person: the operator's trial replaces
     it.

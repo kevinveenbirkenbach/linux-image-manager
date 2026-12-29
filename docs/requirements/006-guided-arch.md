@@ -119,33 +119,54 @@ flowchart TD
 
 ### Build
 
-- [ ] `lim --type guided` with Arch Linux ARM for the Raspberry Pi 4 exits 0.
-  After the wizard's last question only `cryptsetup` asks: for its confirmation
-  and for the disk passphrase.
-- [ ] The build prints `Saved unlock target` and `Pinned the initramfs host
-  key`; the unlock record in the user's home names the LUKS UUID of the disk.
+- [x] `lim --type guided` with Arch Linux ARM for the Raspberry Pi 4 exits 0.
+  After the wizard's last question nothing asks: since decision 5 of
+  requirement 007 the wizard itself asks for the disk passphrase
+  (`test_guided_arch_build_ends_with_a_disk_any_socket_can_boot`,
+  `test_no_question_comes_after_the_last_one_and_the_work_is_done`).
+- [x] The build prints `Saved unlock target` and `Pinned the initramfs host
+  key`; the unlock record in the user's home names the LUKS UUID of the disk
+  (`test_guided_arch_build_ends_with_a_disk_any_socket_can_boot`).
 - [x] `pacman-key --init` and `pacman-key --populate archlinuxarm` run once per
   build, before the first `pacman -S`, in `guided` and in `image`.
-- [ ] pacman's signature check stays on: lim changes neither `SigLevel` in
-  `etc/pacman.conf` nor passes a flag that skips the check.
-- [ ] pacman gets an option against its sandbox only when the image runs emulated
+- [x] `lim --type guided` updates the whole system of Arch and Manjaro with
+  `pacman -Syyu` after the key steps and before it installs its first package,
+  because Arch supports no system that is updated in part
+  (`test_guided_updates_the_whole_pacman_system_before_the_first_install`).
+- [x] `lim --type image` refuses to encrypt an Arch disk again that lim finished
+  before, right after its root is mounted: no file of it is changed, and the
+  message names `lim --type boot-update`
+  (`test_it_is_refused_as_soon_as_its_root_is_mounted`).
+- [x] pacman's signature check stays on: lim changes neither `SigLevel` in
+  `etc/pacman.conf` nor passes a flag that skips the check (the same test
+  compares the file, `test_pacman_keeps_its_sandbox_wherever_it_works` the
+  whole call).
+- [x] pacman gets an option against its sandbox only when the image runs emulated
   or the kernel has no Landlock, and the `etc/pacman.conf` of the finished disk
-  does not change.
-- [ ] After lim ends, also after a failed key step, no process has its root
+  does not change (`test_pacman_keeps_its_sandbox_wherever_it_works`,
+  `test_guided_arch_build_ends_with_a_disk_any_socket_can_boot`).
+- [x] After lim ends, also after a failed key step, no process has its root
   folder in lim's working folder, `/proc/self/mounts` lists no mount of it and
-  `/dev/mapper` no mapping named `linux-image-manager-*`.
+  `/dev/mapper` no mapping named `linux-image-manager-*`
+  (`test_todays_image_becomes_an_unlockable_disk`,
+  `test_a_failed_key_step_leaves_nothing_of_the_image_open`).
 
 ### Finished disk
 
-- [ ] `etc/fstab` names the boot partition by its new UUID, the root by its
+- [x] `etc/fstab` names the boot partition by its new UUID, the root by its
   mapper, which carries the new LUKS UUID, and no `/dev/mmcblk0` device, so the
-  same disk works in the SD slot and on USB.
-- [ ] `etc/crypttab` and the kernel command line, in `cmdline.txt` or in the
-  compiled `boot.scr`, name the new LUKS UUID.
-- [ ] The initramfs holds `dropbear`, `tor`, the hooks `netconf`, `tor`,
-  `dropbear` and `encryptssh`, and the user's public key as the authorized key.
-- [ ] The initramfs holds the Ethernet driver of the Raspberry Pi 4, or the
-  kernel has it built in, whatever machine built the image.
+  same disk works in the SD slot and on USB
+  (`test_guided_arch_build_ends_with_a_disk_any_socket_can_boot`).
+- [x] `etc/crypttab` and the kernel command line, in `cmdline.txt` or in the
+  compiled `boot.scr`, name the new LUKS UUID (the same test,
+  `test_a_wrong_uuid_in_the_boot_script_is_refused`).
+- [x] The initramfs holds `dropbear`, `tor`, the hooks `netconf`, `tor`,
+  `dropbear` and `encryptssh`, and the user's public key as the authorized key
+  (`test_the_finished_disk_passes`).
+- [x] The initramfs holds the Ethernet driver of the Raspberry Pi 4, or the
+  kernel has it built in, whatever machine built the image
+  (`test_every_driver_listed_for_the_board_is_named_in_the_initramfs`,
+  `test_todays_image_becomes_an_unlockable_disk`).
 - [x] A HOOKS array other than the one lim knew, for example the systemd hooks,
   does not stop the build.
 
@@ -170,11 +191,12 @@ flowchart TD
   - [ ] n/a: the flow needs a block device, a mount and a chroot, so it is
     covered one level up with root.
 - E2E
-  - [ ] `make test-e2e-root` drives `lim --type guided` with the scripted
+  - [x] `make test-e2e-root` drives `lim --type guided` with the scripted
     dialogue on a loop device, offline, against stand-ins that refuse as the
-    real tools do; it fails when one of the decisions 1, 2, 4 and 5 is taken back.
-  - [ ] `make test-guided-arch` does the same with today's image and mirrors
+    real tools do; it fails when one of the decisions 1, 2, 4 and 5 is taken
+    back (`test_guided_arch_e2e.py`).
+  - [x] `make test-guided-arch` does the same with today's image and mirrors
     and carries the marker `e2e_net`; `make test`, `make test-e2e-root` and
-    `make test-tor` do not run it.
+    `make test-tor` do not run it (`test_guided_net_e2e.py`).
   - [ ] n/a for the boot on a real Raspberry Pi: CI has none; the operator's
     trial replaces it.

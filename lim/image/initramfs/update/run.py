@@ -149,7 +149,7 @@ def _finish(
 def update_image(
     options: BootUpdateOptions, session: ImageSession, backend: InitramfsBackend, tang: TangOptions
 ) -> None:
-    root = session.root_mount_path
+    root, boot = session.root_mount_path, Path(session.boot_bind_target())
     refuse_unsafe(options, backend, root)
     hostname = register.hostname_of(root)
     selected = None
@@ -167,14 +167,14 @@ def update_image(
     change = tang_flow.Change(backend, tang_flow.target(session), tang, [])
 
     changes_unlock = options.changes_unlock() or tang.binds()
+    absent = guard.absent_before(backend, root, boot, needed=changes_unlock or not tang.remove)
 
     def rebuild() -> None:
         change.apply()
-        boot = session.boot_mount_path
-        kept = guard.rebuild(backend, root, boot, refresh, changes_unlock=changes_unlock)
-        guard.require_unlock_entries(
-            backend, root, Path(session.boot_bind_target()), tor=tor, skip=kept
-        )
+        mounted = session.boot_mount_path
+        kept = guard.rebuild(backend, root, mounted, refresh, changes_unlock=changes_unlock)
+        as_before = guard.AsBefore(kept, absent)
+        guard.require_unlock_entries(backend, root, boot, tor=tor, as_before=as_before)
 
     def steps() -> str:
         session.copy_resolv_conf()

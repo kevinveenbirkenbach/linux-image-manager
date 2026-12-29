@@ -16,10 +16,19 @@ from tests._keys import PUBLIC_KEY
 pytestmark = pytest.mark.usefixtures("fake_runner")
 
 PHRASE, PASSWORD = "correct horse", "front door"
+OWN_ANSWERS = {
+    "arch": (["y", "n"], [PHRASE, PHRASE], []),
+    "retropie": (["n"], [], ["y"]),
+}
 
 
 @pytest.fixture
-def work(monkeypatch, tmp_path):
+def distribution():
+    return "arch"
+
+
+@pytest.fixture
+def work(monkeypatch, tmp_path, distribution):
     begun = []
 
     def begin(plan: ImagePlan, *, again: bool) -> None:
@@ -28,11 +37,11 @@ def work(monkeypatch, tmp_path):
             monkeypatch.setattr(ui, ask, lambda text: pytest.fail(f"asked during the work: {text}"))
 
     def choose(plan: ImagePlan) -> None:
-        plan.distribution, plan.raspberry_pi_version = "retropie", "4"
-        plan.image_name, plan.source_url = "retropie.img.gz", "http://h/retropie.img.gz"
+        plan.distribution, plan.raspberry_pi_version = distribution, "4"
+        plan.image_name, plan.source_url = "pinned.img.gz", "http://h/pinned.img.gz"
         plan.image_folder = tmp_path
 
-    (tmp_path / "retropie.img.gz").touch()
+    (tmp_path / "pinned.img.gz").touch()
     monkeypatch.setattr(Device, "optimal_blocksize", property(lambda _self: "4096"))
     monkeypatch.setattr(setup.system, "is_root", lambda: True)
     monkeypatch.setattr(setup.cache, "prepare_image_folder", lambda _plan: None)
@@ -45,17 +54,19 @@ def work(monkeypatch, tmp_path):
 
 
 @pytest.fixture
-def every_answer(answers, home):
+def every_answer(answers, home, distribution):
     key = home / "id.pub"
     key.write_text(PUBLIC_KEY)
-    image = ("linux", "y", "n", "y")
-    disk = ("y", "ext4", PHRASE, PHRASE, "y", "7")
+    encryption, passphrase, case = OWN_ANSWERS[distribution]
+    disk = ("y", "ext4", *passphrase, "y", "7")
     passwords = (PASSWORD, "typo", PASSWORD, PASSWORD)
-    answers("sda", *image, *disk, "~/id.pub", "y", "y", *passwords, "my-pi", "y", "y")
+    system = ("~/id.pub", "y", "y", *passwords, "my-pi", "y", *case)
+    answers("sda", "linux", *encryption, "y", *disk, *system)
     return key
 
 
-def test_every_question_comes_before_the_work(work, answers, every_answer, monkeypatch):
+@pytest.mark.parametrize(("distribution", "passphrase"), [("arch", PHRASE), ("retropie", None)])
+def test_every_question_comes_before_the_work(work, answers, every_answer, monkeypatch, passphrase):
     done = []
     monkeypatch.setattr(
         setup, "_work_on_the_disk", lambda _plan, _session, *rest: done.append(rest[:2])
@@ -65,8 +76,10 @@ def test_every_question_comes_before_the_work(work, answers, every_answer, monke
     [(plan, again)] = work
     [(on_disk, on_system)] = done
     assert again is True
-    assert (plan.encrypt_system, plan.tor_unlock, plan.root_filesystem) == (True, False, "ext4")
-    assert on_disk == DiskAnswers(written=True, passphrase=PHRASE, wipe=True, zeros=7 * 4096)
+    encrypted = passphrase is not None
+    assert (plan.encrypt_system, plan.tor_unlock) == (encrypted, False)
+    assert plan.root_filesystem == "ext4"
+    assert on_disk == DiskAnswers(written=True, passphrase=passphrase, wipe=True, zeros=7 * 4096)
     assert on_system == SystemAnswers(
         public_key_path=str(every_answer),
         rename_user=True,
@@ -74,7 +87,7 @@ def test_every_question_comes_before_the_work(work, answers, every_answer, monke
         password=PASSWORD,
         hostname="my-pi",
         update=True,
-        retroflag=True,
+        retroflag=not encrypted,
     )
 
 
@@ -86,7 +99,7 @@ def test_an_image_that_is_not_authentic_never_reaches_the_disk(work, monkeypatch
 
     monkeypatch.setattr(setup.verify, "verify_image", refuse)
     monkeypatch.setattr(setup, "_work_on_the_disk", lambda *_collected: pytest.fail("written"))
-    with pytest.raises(LimError, match=r"retropie\.img\.gz"):
+    with pytest.raises(LimError, match=r"pinned\.img\.gz"):
         setup.run_setup(NO_TANG)
 
 
@@ -137,6 +150,7 @@ def test_lim_never_guesses_which_login_user_is_meant(tmp_path, fake_runner, rena
 
 
 @pytest.mark.usefixtures("work")
+@pytest.mark.parametrize("distribution", ["retropie"])
 @pytest.mark.parametrize("configured", [True, False])
 @pytest.mark.parametrize("kind", ["crypto_LUKS", "ext4"])
 def test_cryptsetup_is_announced_only_for_a_kept_disk_that_lim_opens(
