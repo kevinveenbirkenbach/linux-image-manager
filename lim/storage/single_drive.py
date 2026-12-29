@@ -157,6 +157,18 @@ def mount() -> None:
     ui.info(BEFORE_UNPLUGGING)
 
 
+def _lock(path: str, left: list[str]) -> None:
+    try:
+        close_mapping(path.removeprefix(MAPPER_FOLDER))
+    except LimError as exc:
+        if not left:
+            raise
+        raise LimError(
+            f"{exc} {', '.join(left)} of the same RAID1 is still open too, so unplug none of its "
+            "disks."
+        ) from exc
+
+
 @one_at_a_time()
 def umount() -> None:
     system.require_tools("cryptsetup")
@@ -172,8 +184,8 @@ def umount() -> None:
         ui.info(f"Unmounting {mount_point}...")
         runner.run(["umount", mount_point], sudo=True)
     chosen_last = sorted(volume.paths, key=chosen.__eq__)
-    for path in chosen_last:
-        close_mapping(path.removeprefix(MAPPER_FOLDER))
+    for number, path in enumerate(chosen_last, start=1):
+        _lock(path, chosen_last[number:])
 
     if len(volume.paths) > 1:
         ui.success("Both disks are unmounted and locked. You can unplug them now.")

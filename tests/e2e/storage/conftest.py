@@ -8,6 +8,24 @@ from tests.e2e.storage._dialogue import lim_env, lim_ok
 from tests.e2e.storage.registry import _registry
 
 
+def close_all(drives: list[_blockdev.Drive]) -> None:
+    opened = [name for drive in drives for name in _blockdev.mappings(drive)]
+    for name in opened:
+        for mount_point in _blockdev.mounts_of(name):
+            _blockdev.attempt(["umount", mount_point])
+    for name in opened:
+        _blockdev.attempt(["cryptsetup", "close", name])
+
+
+def release_all(drives: list[_blockdev.Drive], folders: set[Path]) -> None:
+    close_all(drives)
+    for drive in drives:
+        _blockdev.attempt(["losetup", "--detach", drive.device.path])
+    for folder in set(_blockdev.MEDIA.glob("encrypteddrive-*")) - folders:
+        folder.rmdir()
+    _blockdev.attempt(["btrfs", "device", "scan", "--forget"])
+
+
 @pytest.fixture
 def lim(tmp_path):
     env = lim_env(tmp_path)
@@ -28,7 +46,7 @@ def drives():
         return attached[-1]
 
     yield attach
-    _blockdev.release_all(attached, folders)
+    release_all(attached, folders)
 
 
 @pytest.fixture

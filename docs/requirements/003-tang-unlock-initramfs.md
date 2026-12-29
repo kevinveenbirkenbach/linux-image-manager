@@ -212,7 +212,16 @@ flowchart TD
   (`test_the_removal_takes_out_every_file_and_hook_of_the_transport`,
   `test_the_next_initramfs_holds_nothing_of_a_removed_transport`). An initramfs
   that stays because `--accept-boot-file` names it keeps those keys, and lim warns about
-  it. The tamper check stays,
+  it. When no initramfs of the disk held dropbear before, Tang is the last way
+  to unlock it from afar: lim says so and asks before the first change, only
+  says it with `--auto-confirm`, and `--check` only reports it, or that it cannot
+  read the initramfs there
+  (`test_lim_asks_before_it_takes_the_last_way_from_afar`,
+  `test_a_removal_without_questions_says_it_and_goes_on`,
+  `test_the_check_of_a_removal_only_says_that_the_last_way_would_go`,
+  `test_the_check_says_when_it_cannot_read_the_initramfs`,
+  `test_the_check_of_a_removal_reads_no_initramfs_of_a_changed_boot_partition`).
+  The tamper check stays,
   updated to the lim that runs the removal, and its report of a boot without
   the transport names no transport config.
 - [x] When Tang does not answer within the configured timeout, the boot falls
@@ -238,12 +247,17 @@ flowchart TD
 
 ### Tamper check
 
-- [ ] The encrypted root holds `/etc/lim/boot-files.sha256` covering every
+- [x] The encrypted root holds `/etc/lim/boot-files.sha256` covering every
   file of the boot partition (kernel, initramfs, boot config, firmware,
   bootloader, device trees), refreshed by every lim boot-update and by a
   package manager hook (APT or pacman) that lim installs into the image and
   that runs after every transaction touching the boot partition, so a
-  regular kernel or firmware update raises no tamper report.
+  regular kernel or firmware update raises no tamper report
+  (`test_every_file_is_hashed_with_sorted_relative_paths`,
+  `test_own_writes_are_taken_over`; with real APT and pacman transactions in a
+  real Debian and a real Arch root
+  `test_a_kernel_from_a_package_refreshes_the_list_without_a_report` and
+  `test_a_boot_file_changed_by_hand_is_reported_and_never_taken_over`).
 - [x] The check excludes only the files the system rewrites by design,
   `grubenv` of GRUB and `loader/random-seed` of systemd-boot, so a change of
   either raises no tamper report
@@ -349,6 +363,11 @@ flowchart TD
   replaces it: it binds the new Clevis keyslot first, checks it with
   `clevis luks list`, and only then removes the old one, so
   `cryptsetup luksDump` shows exactly one Clevis keyslot per Tang server.
+  lim knows a Tang server by its addresses: when both are new, it keeps the
+  old keyslot and names it with the command that removes it, and the person
+  removes it after the new server has opened the disk once. Rejected: taking
+  every other Tang keyslot out, because a disk that is bound to two Tang
+  servers on purpose would lose one.
   The files and keys of the old transport leave the image in the same run,
   so after a switch between WireGuard and Tor, or to a new onion address,
   the initramfs starts only the new transport.

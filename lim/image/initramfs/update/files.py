@@ -5,7 +5,7 @@ from lim.core import fsutil, ui
 from lim.core.errors import LimError
 from lim.image.initramfs.base import InitramfsBackend
 from lim.image.initramfs.update.options import CHECK_OUTDATED, BootUpdateOptions
-from lim.image.security import boot_rights, hostkeys
+from lim.image.security import boot_rights, hostkeys, publickey
 from lim.image.security.tang import hashes
 from lim.storage import tables
 
@@ -42,6 +42,8 @@ def refuse_unusable_keys(paths: tuple[Path, ...]) -> None:
         missing = None if path.is_file() else f"Authorized key {path} does not exist."
         if problem := missing or hostkeys.path_problem(path):
             raise LimError(problem)
+        if not publickey.unlocks_a_disk(public_key(path)):
+            raise LimError(publickey.why_no_unlock(path))
 
 
 def public_key(path: Path) -> str:

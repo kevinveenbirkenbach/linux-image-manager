@@ -1,4 +1,4 @@
-.PHONY: install install-skills install-hooks check quality test test-unit test-e2e-root test-guided-arch test-guided-raspios test-fuse test-tor test-qemu test-qemu-debian test-qemu-tor test-qemu-aarch64 test-qemu-boot-update test-qemu-boot-update-remote test-qemu-tang test-qemu-missing-disk test-docker test-remote-integration test-all
+.PHONY: install install-skills install-hooks check quality test test-unit test-e2e-root test-guided-arch test-guided-raspios test-fuse test-tor test-qemu test-qemu-debian test-qemu-tor test-qemu-aarch64 test-qemu-boot-update test-qemu-boot-update-remote test-qemu-tang test-qemu-missing-disk test-docker test-package-hooks test-remote-integration test-all
 
 PREFIX := $(HOME)/.local
 PYTHON := python3
@@ -8,6 +8,7 @@ HEAVY := e2e_root or e2e_fuse or e2e_vm or e2e_net or e2e_docker
 GUIDED_TEST := tests/e2e/image/guided/weekly/test_guided_net_e2e.py
 QEMU_TEST := tests/e2e/vm/test_qemu_unlock_e2e.py
 REMOTE_INTEGRATION := tests/integration
+PACKAGE_HOOKS := tests/e2e/image/flow/packages
 LIMIT_MINUTES := 320
 
 install:
@@ -48,6 +49,9 @@ test-fuse:
 
 test-guided-arch test-guided-raspios: test-guided-%:
 	sudo env "PATH=$$PATH" LIM_E2E_LIMIT_MINUTES=$(LIMIT_MINUTES) $(PYTEST) -m "e2e_root and e2e_net" $(GUIDED_TEST) -k $* -v -s
+
+test-package-hooks:
+	sudo env "PATH=$$PATH" $(PYTEST) -m "e2e_root and e2e_net" $(PACKAGE_HOOKS) -v -s
 
 test-qemu:
 	$(PYTEST) -m e2e_vm $(QEMU_TEST) -v -s

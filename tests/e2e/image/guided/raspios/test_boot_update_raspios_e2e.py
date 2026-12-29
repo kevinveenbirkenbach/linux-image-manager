@@ -2,6 +2,7 @@ import pytest
 
 from lim.image.initramfs import old_keys
 from lim.image.security import hostkeys
+from tests._keys import SECOND_KEY
 from tests.e2e.image import _answers, _prerequisites
 from tests.e2e.image.guided import _guided_build, _opened_disk
 from tests.e2e.image.guided.raspios import _boot_side as boot_side
@@ -10,7 +11,7 @@ from tests.e2e.image.source import _raspios as raspios
 
 pytestmark = [pytest.mark.e2e_root, _prerequisites.root_tools(), _prerequisites.raspberry_chroot()]
 
-NEW_KEY = "ssh-ed25519 AAAA-second-unlock-key lim-e2e-new\n"
+NEW_KEY = SECOND_KEY
 KEYS_FILE = "etc/dropbear/initramfs/authorized_keys"
 RESOLVER = "etc/resolv.conf"
 OWN_RESOLVER = "nameserver 192.0.2.53\n"

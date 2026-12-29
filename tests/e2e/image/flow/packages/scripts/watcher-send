@@ -1,0 +1,4 @@
+#!/bin/sh
+# Param: $1 kind of the report, its JSON arrives on standard input
+
+printf '{"kind": "%s", "report": %s}\n' "$1" "$(cat)" >> /var/lib/lim-reports.jsonl

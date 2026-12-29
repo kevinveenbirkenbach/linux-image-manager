@@ -1,5 +1,37 @@
 # Changelog
 
+## [4.3.0] - 2026-12-29
+
+Added:
+
+- Boot update: lim asks before the last way to unlock from afar goes away
+- Image: lim asks again for keys that could not log in, and says why
+
+Changed:
+
+- Guided: Arch and Manjaro are brought fully up to date first
+- Image, guided: an encrypted RetroPie is refused before anything is erased
+- Image: a finished Arch disk is refused before anything changes
+- Boot update: Tang can also go from a disk that never held dropbear
+- Boot update: a file without a key fit for the unlock is refused at the start
+
+Fixed:
+
+- Guided: a step that fails while it sets up the login user ends the run
+- Guided: an account of the system itself is no login user any more
+- Boot update: an interrupted swap of once-readable keys asks for another run
+- Umount: the message names both disks of a RAID1 that stays open
+
+Upgrade notes:
+
+- Scripts with *--remove-tang-unlock*: add *--auto-confirm*
+- With *--auto-confirm*, take the first empty line out of the answers
+- Scripts end now for an encrypted RetroPie and for keys unfit for the unlock
+
+Contributors:
+
+- [Kevin Veen-Birkenbach](https://veen.world)
+
 ## [4.2.0] - 2026-12-28
 
 Added:

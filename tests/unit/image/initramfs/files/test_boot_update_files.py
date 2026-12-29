@@ -25,6 +25,7 @@ def _options(*keys, replace=False, add_tor=False):
         rotate_system_host_keys=False,
         unlock_target=None,
         accept_boot_files=(),
+        auto_confirm=False,
     )
 
 

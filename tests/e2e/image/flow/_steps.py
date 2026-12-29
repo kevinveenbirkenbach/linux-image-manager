@@ -1,12 +1,12 @@
 import contextlib
 
-from tests._keys import PUBLIC_KEY
+from tests._keys import PUBLIC_KEY, SECOND_KEY
 from tests.e2e._dialog import MAIN_PATH, run_lim
 from tests.e2e.image import _answers, _blockdev, _stage
 from tests.e2e.image.source import _artifacts
 
 FLOW_TIMEOUT = 900
-NEW_KEY = "ssh-ed25519 AAAA-second-unlock-key lim-e2e-new\n"
+NEW_KEY = SECOND_KEY
 
 
 def flash(world, steps):

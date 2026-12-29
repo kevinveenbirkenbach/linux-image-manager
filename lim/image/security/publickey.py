@@ -1,12 +1,15 @@
 import base64
 import re
+from itertools import chain
+from pathlib import Path
 
 from lim.image.security import keyoptions
 
 LENGTH_BYTES = 4
 ED25519, SECURITY_STICK = (32,), range(1, 256)
 STICK_PREFIX = "sk-"
-SERVERS_WITHOUT_STICKS = ("retropie",)
+SERVERS_BEFORE_OPENSSH_8_2 = ("retropie",)
+OPTIONS_THEY_DO_NOT_KNOW = ("no-touch-required", "verify-required")
 FORMS = {
     "ssh-ed25519": ((), (ED25519,)),
     "ssh-rsa": ((), (range(1, 9), range(129, 2050))),
@@ -84,25 +87,45 @@ def _is_key(kind: str, encoded: str) -> bool:
     )
 
 
-def _kinds(rows: list[str], form: re.Pattern[str]) -> set[str]:
+def _usable(rows: list[str], form: re.Pattern[str]) -> list[tuple[str, str]]:
     lines = filter(None, map(form.fullmatch, rows))
-    return {
-        kind
+    return [
+        (options, kind)
         for options, kind, encoded in (line.groups(default="") for line in lines)
         if keyoptions.are_taken(options) and _is_key(kind, encoded)
-    }
+    ]
 
 
 def holds_one(text: str) -> bool:
-    return bool(_kinds(text.split("\n"), LINE))
+    return bool(_usable(text.split("\n"), LINE))
+
+
+def holds_one_without_the_spaces_in_from(text: str) -> bool:
+    return holds_one(keyoptions.without_spaces_in_from(text))
 
 
 def unlocks_a_disk(text: str) -> bool:
     rows = [row for row in text.split("\n") if len(row.encode()) <= LONGEST_FOR_DROPBEAR]
-    return bool(_kinds(rows, LINE_FOR_DROPBEAR))
+    return bool(_usable(rows, LINE_FOR_DROPBEAR))
 
 
-def needs_a_newer_server(text: str, distribution: str | None) -> bool:
-    return distribution in SERVERS_WITHOUT_STICKS and all(
-        kind.startswith(STICK_PREFIX) for kind in _kinds(text.split("\n"), LINE)
+def why_no_unlock(path: Path) -> str:
+    return (
+        f"{path} holds no key that lim takes for the unlock over SSH: dropbear, the small SSH "
+        "server at the start, refuses options such as from or pty, tabs and a second space, and "
+        "a command in the line runs instead of the one lim sends. Take the line as ssh-keygen "
+        "wrote it, and set the options on the finished system."
     )
+
+
+def _newer_parts(options: str, kind: str) -> list[str]:
+    stick = ["the key of a security stick"] if kind.startswith(STICK_PREFIX) else []
+    newer = [name for name in OPTIONS_THEY_DO_NOT_KNOW if name in keyoptions.names(options)]
+    return [*stick, *(f"the option {name}" for name in newer)]
+
+
+def too_new_for(distribution: str | None, text: str) -> str:
+    if distribution not in SERVERS_BEFORE_OPENSSH_8_2:
+        return ""
+    parts = [_newer_parts(*line) for line in _usable(text.split("\n"), LINE)]
+    return " and ".join(dict.fromkeys(chain(*parts))) if all(parts) else ""

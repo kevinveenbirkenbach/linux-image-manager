@@ -220,7 +220,7 @@ class TestBootUpdateFlow:
         monkeypatch.setattr(binding, "report_duplicates", lambda _device: duplicates)
         if duplicates:
             with pytest.raises(SystemExit):
-                boot_update._check(make_options(check=True), session)
+                boot_update._check(make_options(check=True), session, NO_TANG)
             assert "without --check" not in capsys.readouterr().out
         else:
-            boot_update._check(make_options(check=True), session)
+            boot_update._check(make_options(check=True), session, NO_TANG)

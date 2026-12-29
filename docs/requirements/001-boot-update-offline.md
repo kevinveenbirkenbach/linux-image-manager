@@ -172,8 +172,8 @@ flowchart TD
   `test_an_initramfs_of_arch_that_lacks_a_part_restores_the_backup`,
   `test_a_disk_without_tor_needs_no_tor_in_its_initramfs`,
   `test_a_disk_without_tor_still_needs_dropbear`). A run that only removes the
-  Tang binding goes on without dropbear when no initramfs held it before, and
-  says that the disk opens only at the device itself
+  Tang binding goes on without dropbear when no initramfs held it before, after
+  the question of requirement 003, and says that the disk opens only at the device itself
   (`test_a_disk_that_never_had_dropbear_loses_its_tang_binding`).
 - [x] Only an initramfs that `--accept-boot-file` names may stay as it was,
   and only in a run that adds no Tor unlock, unlock key or Tang binding and
@@ -203,6 +203,9 @@ flowchart TD
   exactly those keys in dropbear's `authorized_keys`, mode 0600.
 - [x] `--replace-authorized-keys` without `--authorized-key` exits non-zero
   and writes nothing.
+- [x] A file for `--authorized-key` without a key that dropbear takes for the
+  unlock ends the run before lim asks for a disk
+  (`test_a_key_that_could_not_unlock_is_refused_before_any_device`).
 
 ### Rotation
 

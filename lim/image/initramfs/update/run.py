@@ -163,17 +163,16 @@ def update_image(
     tang_flow.preflight(session.root_partition_path, tang)
     session.mount_chroot_binds()
     refresh = boot_files.check(root, session.boot_mount_path, options.accept_boot_files)
+    absent = guard.before_removal(options, session, backend, tang)
     parent = backup.offline_parent(system.real_home(), unlock.record_name(hostname))
     staged = tang_flow.written_paths(backend, root, tang)
     prepared = prepare(options, session, backend, parent, staged)
     change = tang_flow.Change(backend, tang_flow.target(session), tang, [])
-    changes_unlock = options.changes_unlock() or tang.binds()
-    absent = guard.absent_before(backend, root, boot, needed=changes_unlock or not tang.remove)
+    alters = options.changes_unlock() or tang.binds()
 
     def rebuild() -> None:
         change.apply()
-        mounted = session.boot_mount_path
-        kept = guard.rebuild(backend, root, mounted, refresh, changes_unlock=changes_unlock)
+        kept = guard.rebuild(backend, root, session.boot_mount_path, refresh, changes_unlock=alters)
         as_before = guard.AsBefore(kept, absent)
         guard.require_unlock_entries(backend, root, boot, tor=tor, as_before=as_before)
 
@@ -195,13 +194,14 @@ def update_image(
     old_keys.advise(backend, root)
 
 
-def _check(options: BootUpdateOptions, session: ImageSession) -> None:
+def _check(options: BootUpdateOptions, session: ImageSession, tang: TangOptions) -> None:
     session.decrypt_root_read_only()
     session.mount_partitions_read_only()
     root = session.root_mount_path
     backend = detect_backend(root)
     current = files.report(backend, root, Path(session.boot_bind_target()), options)
     old_keys.advise(backend, root)
+    guard.check_removal(options, session, backend, tang)
     duplicates = binding.report_duplicates(session.root_partition_path)
     if current and duplicates:
         ui.info("The boot files are current; the doubled Clevis keyslots above are what is left.")
@@ -215,7 +215,7 @@ def _run_on(session: ImageSession, options: BootUpdateOptions, tang: TangOptions
     if not session.root_is_luks():
         raise LimError(f"{session.device.path} is not a lim-encrypted image: its root is no LUKS.")
     if options.check:
-        _check(options, session)
+        _check(options, session, tang)
         return
     if options.pins_only():
         session.decrypt_root_read_only()

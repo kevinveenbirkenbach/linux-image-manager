@@ -33,6 +33,21 @@ SYSTEM_ACCOUNTS = frozenset(
 )
 
 
+def _why_no_key_is_usable(path: Path, text: str) -> str:
+    if publickey.holds_one_without_the_spaces_in_from(text):
+        return (
+            f"The from in front of the key in {path} holds a space. The SSH server takes it for a "
+            "part of the address, so write only a comma between two addresses. For an encrypted "
+            "disk leave from out."
+        )
+    return (
+        f"{path} holds no SSH public key that lim can use. ssh-keygen -t ed25519 makes one. "
+        "With options in front of it, the SSH server has to take each value: from needs an "
+        "whole address, one with * or a network, permitopen a host with the number of a port. "
+        "For an encrypted disk leave from out."
+    )
+
+
 def _public_key_problem(path: Path) -> str | None:
     if not fsutil.names_a_file(path):
         return f"There is no file {path}."
@@ -45,12 +60,7 @@ def _public_key_problem(path: Path) -> str | None:
     if "PRIVATE KEY" in text:
         return f"{path} is the private key. lim needs the public one; its name ends in .pub."
     if not publickey.holds_one(text):
-        return (
-            f"{path} holds no SSH public key that lim can use. ssh-keygen -t ed25519 makes one. "
-            "With options in front of it, the SSH server has to take each value: from needs an "
-            "whole address, one with * or a network, permitopen a host with the number of a port. "
-            "For an encrypted disk leave from out."
-        )
+        return _why_no_key_is_usable(path, text)
     return hostkeys.path_problem(path)
 
 
@@ -71,12 +81,7 @@ def ask_unlock_key(prompt: str) -> Path:
         path = ask_public_key(prompt, required=True)
         if path is not None and publickey.unlocks_a_disk(path.read_text()):
             return path
-        ui.ask_again(
-            f"With the key in {path} nobody could unlock the disk over SSH: dropbear, the small "
-            "SSH server at the start, refuses options such as from or pty, tabs and a second "
-            "space, and a command would run instead of the unlock. Take the line as ssh-keygen "
-            "wrote it, and set the options on the finished system."
-        )
+        ui.ask_again(publickey.why_no_unlock(path))
 
 
 def ask_hostname(prompt: str, *, required: bool) -> str:

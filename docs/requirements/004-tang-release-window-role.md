@@ -112,10 +112,12 @@ the thief cannot place a device on the site LAN.
    each site probe reports presence to the watcher over its own WireGuard
    peer with its own per-probe watcher key, built like the servers' watcher
    channel of decision 7; a probe message through any other key or route is
-   refused with an alarm. The watcher opens a power-cut window only while the
-   probe's WireGuard tunnel endpoint, its public IP or a pinned DDNS name
-   resolved at check time, matches the site entry in the inventory; a probe
-   whose endpoint does not match gets no window and an alarm. A dynamic IP
+   refused with an alarm (changed 2026-12-29: that holds for the watcher keys;
+   the firewall drops the rest before the watcher, see decision 13).
+   The watcher opens a power-cut window only while the probe's WireGuard
+   tunnel endpoint, its public IP or a pinned DDNS name resolved at
+   check time, matches the site entry in the inventory; a probe whose
+   endpoint does not match gets no window and an alarm. A dynamic IP
    change only costs the window: the server falls back to the manual dropbear
    unlock. Rejected: the same probe channel without a site binding, because
    stealing the server and the probe together would defeat the power-cut
@@ -154,6 +156,13 @@ the thief cannot place a device on the site LAN.
     account takes one then, the deploy stops and an alarm follows. A server
     that never answered a deploy gets a key that nobody holds in place of its
     watcher key, so its path stays shut and the deploy goes on.
+13. **A transport key at the watcher port raises an alarm** (added 2026-12-29):
+    the firewall drops every packet from the initramfs peer of a server to the
+    watcher port, and the first try in an hour gives one alarm that names the
+    server, so a copied transport key is noticed before it asks Tang. Rejected:
+    a silent drop, which shows the copy only at the recovery request, and
+    letting the packets through so that the watcher refuses them, which opens
+    the watcher to a machine that may be stolen.
 
 ## Approach
 
@@ -282,10 +291,11 @@ flowchart TD
 ### Watcher channel
 
 - [ ] An announcement, tamper report, failed-update report or transport
-  config confirmation sent through a server's own watcher key is accepted
-  and logged; the same message through
-  that server's initramfs transport key, another server's key or any other
-  route is refused with an alarm.
+  config confirmation sent through a server's own watcher key is accepted,
+  and logged when it changes something. The key names the server: a message
+  through another server's key counts for the owner of that key only. The
+  initramfs transport key and any other route do not reach the watcher; a
+  try with the transport key gives the alarm of decision 13.
 - [ ] Over Tor, each server's watcher key is the only client authorization
   of that server's own watcher onion service, and a message on it counts for
   that server only; over WireGuard, the watcher key is a peer of its own
@@ -326,9 +336,10 @@ flowchart TD
 
 - [ ] Each site probe reaches the watcher over a WireGuard peer of its own
   with its own per-probe watcher key; a presence report through that key is
-  accepted and logged, and the same report through a server's watcher key, an
-  initramfs transport key or any other route is refused with an alarm, checked
-  by the watcher's unit test.
+  accepted, and logged when it changes something. The same report through a
+  server's watcher key is refused with an alarm, checked by the watcher's unit
+  test; the initramfs transport key and any other route do not reach the
+  watcher (decision 13).
 - [x] The watcher compares the probe's WireGuard tunnel endpoint (public IP,
   or the pinned DDNS name resolved at check time) with the site endpoint in
   the inventory before it opens a power-cut window; a mismatch opens no
@@ -379,7 +390,7 @@ flowchart TD
   server, way in and hour produces an alarm with the address it came from and
   the others in that hour none, and the rules count every one since they were
   last loaded. A peer that tries a port its tunnel address has no use for is
-  dropped without a count.
+  dropped without a count, except at the watcher port (decision 13).
   A failed-update report of requirement 003 neither marks the server as
   lost nor closes its window; only a tamper report does.
 - [x] A recovery request that Tang answers while the watcher restarts raises
@@ -421,7 +432,9 @@ flowchart TD
   advertisement and transport config, and `lim --type boot-update` with them
   replaces the binding as requirement 003 specifies: it binds and checks the
   new Clevis keyslot first and removes the stale one after, so the server
-  keeps one keyslot per Tang server.
+  keeps one keyslot per Tang server. When both addresses of the Tang server
+  are new, the old keyslot stays until a person removes it, as requirement
+  003 says.
 
 ### Tests
 

@@ -56,8 +56,8 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     tang.add_argument(
         "--remove-tang-unlock",
         action="store_true",
-        help="Remove the Clevis binding and every keyslot bound to the Tang server "
-        "(--type boot-update only).",
+        help="Remove the Clevis binding and every keyslot bound to the Tang server; lim asks first "
+        "when that is the last way to unlock the disk from afar (--type boot-update only).",
     )
 
 

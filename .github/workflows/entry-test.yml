@@ -88,6 +88,16 @@ jobs:
       - run: make test-e2e-root PYTHON=python
       - run: make test-fuse PYTHON=python
 
+  package-hooks-e2e:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - *checkout
+      - *python
+      - run: bash .github/scripts/apt-install.sh debootstrap debian-archive-keyring archlinux-keyring curl gpg gpgv zstd
+      - *pytest
+      - run: make test-package-hooks PYTHON=python
+
   qemu-e2e-arch:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
