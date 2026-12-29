@@ -70,6 +70,7 @@ def test_a_point_that_fits_the_curve_but_is_written_wrong_is_asked_again(good, a
     [
         'permitopen="bad"',
         'permitopen="pi.lan:65536"',
+        'permitopen="pi.lan:0065536"',
         'permitopen="pi.lan:http"',
         'permitlisten="0"',
         'command="date",command="uptime"',
@@ -96,6 +97,7 @@ def test_an_option_that_keeps_everybody_out_is_asked_again(good, answers, option
     "options",
     [
         'permitopen="pi.lan:80",permitopen="[::1]:*"',
+        'permitopen="pi.lan:000080"',
         'permitlisten="8080",permitlisten="localhost:8081"',
         'command="ssh -o from=\\"x\\" pi",no-pty',
         'from="10.0.0.0/8,!10.1.0.0/16,fe80::/10,192.168.1.*,laptop.lan"',

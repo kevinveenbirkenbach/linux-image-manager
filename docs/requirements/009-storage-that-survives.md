@@ -356,7 +356,8 @@ flowchart TD
 - [x] `lim --type backup` refuses an existing image, an unfinished
   `.img.part`, a missing folder, a folder with too little free space and a
   mounted disk; no file appears or changes.
-- [x] A backup stopped at any step leaves neither an image nor a `.img.part`
+- [x] A backup stopped at any step before the image has its name leaves neither
+  an image nor a `.img.part`; stopped after that, the complete image stays
   (`test_a_backup_stopped_at_any_step_leaves_no_image_and_no_part`).
 - [x] An image that another program makes while the copy runs stays byte for
   byte as it is, and a file that another program puts in the place of the

@@ -14,6 +14,9 @@ LINES = [
     'permitopen="bad" ',
     'permitopen="localhost:80",permitopen="[::1]:*" ',
     'permitopen="localhost:0" ',
+    'permitopen="localhost:000080" ',
+    'permitlisten="008080" ',
+    'permitopen="localhost:0065536" ',
     'permitopen="localhost:65536" ',
     'permitopen="::1:80" ',
     'permitlisten="8080" ',
@@ -47,15 +50,15 @@ pytestmark = [
 def test_lim_takes_the_options_with_which_the_ssh_server_lets_the_owner_in(tmp_path):
     identity = tmp_path / "id"
     key = _ssh_harness.keygen(identity, "ed25519")
-    options = ["-o", "StrictHostKeyChecking=no", "-o", f"UserKnownHostsFile={tmp_path / 'known'}"]
     entered, taken = [], []
-    with _ssh_harness.FakeInitramfs(tmp_path / "server", key, "debian") as server:
-        argv = [_ssh_harness.SSH, *options, f"root@{LOCAL}", "true"]
-        login = _ssh_harness.hermetic(argv, server.port, identity, "/dev/null")
-        for line in LINES:
-            (server.work_dir / "authorized_keys").write_text(f"{line}{key}\n")
+    for number, line in enumerate(LINES):
+        folder = tmp_path / str(number)
+        known = ["-o", "StrictHostKeyChecking=no", "-o", f"UserKnownHostsFile={folder / 'known'}"]
+        with _ssh_harness.FakeInitramfs(folder, f"{line}{key}", "debian") as server:
+            argv = [_ssh_harness.SSH, *known, f"root@{LOCAL}", "true"]
+            login = _ssh_harness.hermetic(argv, server.port, identity, "/dev/null")
             done = _ssh_harness.deliver(login, {"HOME": str(tmp_path)}, f"{UNLOCK_PHRASE}\n")
-            entered += [line] if done.returncode == 0 else []
-            taken += [line] if publickey.holds_one(f"{line}{key}\n") else []
+        entered += [line] if done.returncode == 0 else []
+        taken += [line] if publickey.holds_one(f"{line}{key}\n") else []
     assert taken == entered
     assert 0 < len(entered) < len(LINES)

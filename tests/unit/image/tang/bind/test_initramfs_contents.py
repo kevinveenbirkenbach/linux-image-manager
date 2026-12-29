@@ -62,7 +62,8 @@ def _by_mkinitcpio(root, target, scratch):
     names = [name for name in mkinitcpio_hooks.hook_names(array, path) if name.startswith("lim-")]
     installed = [root / "etc/initcpio/install" / name for name in names]
     own = [_in_the_image(script, root, scratch) for script in installed]
-    _build(["bash", FIXTURES / "initcpio/build.sh", *own], target, "BUILDROOT")
+    hooks = root / "etc/initcpio/hooks"
+    _build(["bash", FIXTURES / "initcpio/build.sh", hooks, *own], target, "BUILDROOT")
 
 
 @pytest.fixture(params=["wireguard", "tor"])

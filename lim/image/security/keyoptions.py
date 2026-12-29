@@ -17,7 +17,7 @@ SETTING = re.compile(
     re.IGNORECASE | re.ASCII,
 )
 ONLY_ONCE = ("command", "from")
-PLACE = re.compile(r"(?:\[[^\s\[\]]+\]|[^\s:/\[\]]{0,1024})[:/](\*|[0-9]{1,5})")
+PLACE = re.compile(r"(?:\[[^\s\[\]]+\]|[^\s:/\[\]]{0,1024})[:/](?:\*|0*([0-9]{1,5}))")
 HIGHEST_PORT = 65535
 WILDCARD = re.compile(
     r"[0-9.?]*\*[0-9.*?]*|(?=.*\?)[0-9?]+(?:\.[0-9?]+){3}|(?=.*[*?])[0-9a-f.*?]*:[0-9a-f:.*?]*",
@@ -52,7 +52,7 @@ def _lets_an_address_in(value: str) -> bool:
 
 def _opens_a_place(value: str) -> bool:
     place = PLACE.fullmatch(value)
-    return place is not None and (place[1] == "*" or 0 < int(place[1]) <= HIGHEST_PORT)
+    return place is not None and (place[1] is None or 0 < int(place[1]) <= HIGHEST_PORT)
 
 
 def _listens_somewhere(value: str) -> bool:

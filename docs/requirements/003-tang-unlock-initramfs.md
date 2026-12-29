@@ -200,13 +200,13 @@ flowchart TD
 - [x] The Clevis binding uses its own LUKS keyslot; `cryptsetup luksDump`
   shows the passphrase keyslot unchanged after binding
   (`test_the_binding_leaves_the_keyslot_of_the_passphrase_as_it_was`).
-- [ ] `lim --type boot-update --remove-tang-unlock` removes the binding and
+- [x] `lim --type boot-update --remove-tang-unlock` removes the binding and
   every Clevis keyslot bound to a Tang server, also a duplicate that no
   current advertisement matches, because the transport goes in the same run
   (`test_every_tang_slot_goes_and_the_passphrase_slot_stays`); the dropbear
-  unlock still works afterwards (open until
-  `test_without_the_binding_only_the_passphrase_unlocks_the_guest` has run on
-  GitHub). The same run takes the transport
+  unlock still works afterwards
+  (`test_without_the_binding_only_the_passphrase_unlocks_the_guest`).
+  The same run takes the transport
   hooks, the transport config and its keys out of the image and the
   initramfs, so no later boot waits for the tunnel
   (`test_the_removal_takes_out_every_file_and_hook_of_the_transport`,
