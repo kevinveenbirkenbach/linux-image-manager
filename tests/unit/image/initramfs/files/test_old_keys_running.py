@@ -153,7 +153,12 @@ def test_a_kill_right_after_the_rebuild_does_not_lose_the_advice(
     process.join()
     assert process.exitcode == KILLED
     old_keys.advise(InitramfsToolsBackend(), closed_device)
-    assert advised(capsys) == ["--rotate-host-keys"]
+    said = capsys.readouterr()
+    assert "Run boot-update once more" in said.out
+    assert "with --rotate-host-keys." in " ".join(said.out.split())
+    monkeypatch.setattr(InitramfsToolsBackend, "rebuild_initramfs", rebuild)
+    _run()
+    assert "Run boot-update once more" not in capsys.readouterr().out
 
 
 def test_a_device_without_a_boot_partition_waits_for_no_restart(closed_device, capsys):

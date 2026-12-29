@@ -1,6 +1,7 @@
 import json
 import os
 import pwd
+import re
 
 import pytest
 
@@ -154,8 +155,7 @@ class TestUnlockTargetAlone:
 @pytest.mark.usefixtures("fake_runner")
 def test_refresh_pins_the_system_alias_of_the_record_bound_by_luks_uuid(tmp_path, home):
     backend, session = recorded_image(tmp_path, home, "/k")
-    saved = {"target": KEPT_ONION, "key": "/k", "luks_uuid": DISK_UUID}
-    unlock.save_record(home, os.getuid(), os.getgid(), "box", saved)
+    unlock.save_record(home, os.getuid(), os.getgid(), "box", {"luks_uuid": DISK_UUID})
     (session.root_mount_path / "etc/ssh/ssh_host_ed25519_key.pub").write_text(f"{SYSTEM_KEY}\n")
     boot_update.update_image(make_options(), session, backend, NO_TANG)
     assert hostkeys.system_host_key_alias("box") in _pins(home)
@@ -183,12 +183,12 @@ def test_a_refresh_that_cannot_tell_the_record_says_what_to_run_and_pins_none(
 
 
 @pytest.mark.usefixtures("fake_runner")
-def test_a_refresh_names_no_record_of_another_disk(tmp_path, home, capfd):
+def test_a_refresh_names_no_record_of_another_disk_or_with_an_odd_name(tmp_path, home, capfd):
     backend, session = recorded_image(tmp_path, home, "/k")
-    other = {"target": KEPT_ONION, "key": "/k", "luks_uuid": "another-disk"}
-    unlock.save_record(home, os.getuid(), os.getgid(), "pi", other)
+    for name, disk in (("pi", "another-disk"), ("pi\x1b[2J", DISK_UUID)):
+        unlock.save_record(home, os.getuid(), os.getgid(), name, {"luks_uuid": disk})
     boot_update.update_image(make_options(), session, backend, NO_TANG)
-    assert PIN_RUN not in capfd.readouterr().out
+    assert re.search(f"{PIN_RUN}|\x1b\\[2J", capfd.readouterr().out) is None
 
 
 def _image_root(tmp_path):

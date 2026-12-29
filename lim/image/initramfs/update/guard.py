@@ -4,6 +4,7 @@ from pathlib import Path
 
 from lim.core import fsutil, ui
 from lim.core.errors import LimError
+from lim.image.initramfs import old_keys
 from lim.image.initramfs.base import InitramfsBackend
 from lim.image.security.tang import boot_files, hashes
 from lim.image.session import chroot_output
@@ -178,3 +179,5 @@ def require_unlock_entries(
     }
     _refuse_lost(lacking, as_before.absent)
     _report(lacking)
+    if not as_before.images:
+        old_keys.replacement_ended(root)

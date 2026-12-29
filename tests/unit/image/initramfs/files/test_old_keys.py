@@ -7,6 +7,7 @@ import pytest
 from lim.core.errors import LimError
 from lim.image.initramfs import keygen, old_keys
 from lim.image.initramfs.initramfs_tools import InitramfsToolsBackend
+from lim.image.initramfs.update import guard
 from lim.image.initramfs.update import run as boot_update
 from lim.image.security import boot_rights
 from lim.image.security.tang.options import NO_TANG
@@ -24,6 +25,7 @@ from tests.unit.image.initramfs.files._open_image import (
     mode,
     texts,
 )
+from tests.unit.image.initramfs.remote._fakes import FULL_LISTING
 
 pytestmark = pytest.mark.usefixtures("home", "fake_runner")
 
@@ -136,18 +138,58 @@ def test_the_check_advises_too_and_writes_nothing(plugged, update, capsys):
     assert noted.stat() == before
 
 
-def test_a_run_that_was_killed_after_it_closed_the_rights_is_no_excuse(old_image, update, capsys):
+@pytest.fixture
+def killed_while_building(old_image, update, capsys):
     backend, _session, _image = old_image
-    rebuild = backend.rebuild_initramfs
-    backend.rebuild_initramfs = lambda _root: os.kill(os.getpid(), signal.SIGKILL)
-    killed = multiprocessing.get_context("fork").Process(target=update)
-    killed.start()
-    killed.join()
-    assert killed.exitcode == -signal.SIGKILL
-    backend.rebuild_initramfs = rebuild
-    capsys.readouterr()
+
+    def run(**flags):
+        rebuild = backend.rebuild_initramfs
+        backend.rebuild_initramfs = lambda _root: os.kill(os.getpid(), signal.SIGKILL)
+        killed = multiprocessing.get_context("fork").Process(target=update, kwargs=flags)
+        killed.start()
+        killed.join()
+        assert killed.exitcode == -signal.SIGKILL
+        backend.rebuild_initramfs = rebuild
+        capsys.readouterr()
+
+    return run
+
+
+def test_a_run_that_was_killed_after_it_closed_the_rights_is_no_excuse(
+    update, killed_while_building, capsys
+):
+    killed_while_building()
     update()
     assert advised(capsys) == BOTH
+
+
+def test_a_replacement_that_was_killed_asks_for_one_more_run(
+    old_image, update, killed_while_building, capsys
+):
+    backend, session, _image = old_image
+    root = session.root_mount_path
+    update()
+    killed_while_building(rotate_host_keys=True, rotate_onion=True)
+    old_keys.advise(backend, root)
+    assert "Run boot-update once more" in capsys.readouterr().out
+    update()
+    old_keys.advise(backend, root)
+    assert "WARNING" not in capsys.readouterr().out
+
+
+def test_an_image_that_stays_as_it_was_keeps_the_advice(old_image, update, fake_runner, capsys):
+    backend, session, image = old_image
+    root = session.root_mount_path
+    update()
+    old_keys.replacement_starts(backend, root)
+    fake_runner.outputs["lsinitramfs"] = FULL_LISTING
+    for kept, asks in ((frozenset({"initramfs8"}), True), (frozenset(), False)):
+        guard.require_unlock_entries(
+            backend, root, image.parent, tor=True, as_before=guard.AsBefore(kept, frozenset())
+        )
+        capsys.readouterr()
+        old_keys.advise(backend, root)
+        assert ("Run boot-update once more" in capsys.readouterr().out) is asks
 
 
 def test_a_run_that_is_undone_leaves_no_note(old_image, update, monkeypatch, capsys):

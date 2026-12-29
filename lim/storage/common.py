@@ -103,16 +103,18 @@ def _locked(name: str, mapper_path: str) -> bool:
 
 
 def close_mapping(name: str) -> None:
-    if not runner.succeeds(["cryptsetup", "status", name], sudo=True):
-        return
     mapper_path = f"{MAPPER_FOLDER}{name}"
+    reported = runner.succeeds(["cryptsetup", "status", name], sudo=True)
+    if not (reported or Path(mapper_path).exists()):
+        return
     if _locked(name, mapper_path):
         return
     runner.wait_for_partitions()
     if not _locked(name, mapper_path):
         raise LimError(
-            f"{mapper_path} stays open, because something still uses it. Unmount what lies on "
-            'it and end what uses it, then run "lim --type umount". Do not unplug it before.'
+            f"{mapper_path} stays open, because something still uses it or lim got no root "
+            "rights to close it. Unmount what lies on it and end what uses it, then run "
+            '"lim --type umount". Do not unplug it before.'
         )
 
 

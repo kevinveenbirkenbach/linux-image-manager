@@ -12,7 +12,11 @@ def _records_dir() -> Path:
 
 def _saved_records() -> tuple[dict[str, dict], list[str]]:
     loaded = {path.stem: unlock.read_record(path) for path in _records_dir().glob("*.json")}
-    readable = {name: loaded[name] for name in sorted(loaded) if loaded[name] is not None}
+    readable = {
+        name: loaded[name]
+        for name in sorted(loaded)
+        if loaded[name] is not None and unlock.RECORD_NAME.fullmatch(name)
+    }
     return readable, sorted(name for name in loaded if name not in readable)
 
 
@@ -58,6 +62,11 @@ def bound(luks_uuid: str) -> str | None:
     records, _ = _saved_records()
     names = _bound_names(records, luks_uuid)
     return names[0] if len(names) == 1 else None
+
+
+def possible(luks_uuid: str) -> list[str]:
+    records, _ = _saved_records()
+    return _candidates(records, luks_uuid)
 
 
 def select(unlock_target: str | None, luks_uuid: str, hostname: str) -> tuple[str, dict]:

@@ -137,7 +137,7 @@ def test_encrypted_system_asks_again_for_a_key_before_the_device_is_written(
     assert {command[0] for command in fake_runner.commands()} == {"lsblk"}
 
 
-@pytest.mark.parametrize("refused", ["root", "Anna", "two words", "1st"])
+@pytest.mark.parametrize("refused", ["root", "daemon", "www-data", "Anna", "two words", "1st"])
 def test_a_login_name_the_system_refuses_is_asked_again(answers, refused):
     answers(refused, "anna")
     assert questions.ask_login_user() == "anna"
