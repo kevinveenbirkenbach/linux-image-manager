@@ -10,8 +10,11 @@ from lim.image.session import CHROOT_SCRIPTS_PATH
 FIXTURES = Path(__file__).parents[4] / "fixtures/accounts"
 LOOK_UPS = ("id", "getent")
 RASPBERRY = "id pi 1000\ngetent pi 1000\n"
-RENAMING = ["usermod", "usermod", "groupmod", "useradd"]
-STEPS = [*RENAMING, "install", "chmod", "chown", "passwd", "install", "chmod"]
+NOBODY_YET = ""
+RENAMING = ["usermod", "usermod", "groupmod"]
+ACCESS = ["install", "chmod", "chown", "passwd", "install", "chmod"]
+RENAMED = [*RENAMING, *ACCESS]
+CREATED = ["useradd", *ACCESS]
 KEY = "ssh-ed25519 AAAA"
 
 
@@ -26,7 +29,7 @@ def homes(tmp_path):
 def set_up(tmp_path, homes):
     programs = tmp_path / "bin"
     programs.mkdir()
-    for names, source in ((LOOK_UPS, "look-up.sh"), (set(STEPS), "change.sh")):
+    for names, source in ((LOOK_UPS, "look-up.sh"), ({*RENAMED, *CREATED}, "change.sh")):
         for name in names:
             shutil.copyfile(FIXTURES / source, programs / name)
             (programs / name).chmod(0o755)
@@ -58,19 +61,28 @@ def _programs(changes):
     return [change.split()[0] for change in changes]
 
 
-def test_the_login_user_gets_the_key_and_sudo(set_up, homes, tmp_path):
-    done, changes = set_up("lim-keeper", RASPBERRY, "nothing")
+@pytest.mark.parametrize(
+    ("accounts", "steps"), [(RASPBERRY, RENAMED), (NOBODY_YET, CREATED)], ids=["pi", "nobody"]
+)
+def test_the_login_user_gets_the_key_and_sudo(set_up, homes, tmp_path, accounts, steps):
+    done, changes = set_up("lim-keeper", accounts, "nothing")
     assert done.returncode == 0, done.stderr
-    assert _programs(changes) == STEPS
+    assert _programs(changes) == steps
     assert (homes / "lim-keeper/.ssh/authorized_keys").read_text() == f"{KEY}\n"
     assert (tmp_path / "sudoers").read_text() == "lim-keeper ALL=(ALL:ALL) ALL\n"
 
 
-@pytest.mark.parametrize("failing", sorted(set(STEPS)))
-def test_a_step_that_fails_ends_the_set_up_with_an_error(set_up, failing):
-    done, changes = set_up("lim-keeper", RASPBERRY, failing)
+@pytest.mark.parametrize(
+    ("failing", "accounts", "steps"),
+    [
+        *((step, RASPBERRY, RENAMED) for step in sorted(set(RENAMED))),
+        ("useradd", NOBODY_YET, CREATED),
+    ],
+)
+def test_a_step_that_fails_ends_the_set_up_with_an_error(set_up, failing, accounts, steps):
+    done, changes = set_up("lim-keeper", accounts, failing)
     assert done.returncode != 0
-    assert _programs(changes) == STEPS[: STEPS.index(failing) + 1]
+    assert _programs(changes) == steps[: steps.index(failing) + 1]
 
 
 def test_a_key_that_cannot_be_written_ends_the_set_up_with_an_error(set_up, tmp_path):
