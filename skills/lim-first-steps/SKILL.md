@@ -81,8 +81,10 @@ does not replace the copied files, because nobody can simply open files in it.
   known. When lim refuses the disk because it is encrypted already, it prints a
   command that begins with `wipefs --all`. That command erases the disk at once
   and asks nothing: hand it over, with `sudo` in front, which runs it with the
-  rights of the administrator, only when the copied files have opened and its
-  path is the one of this disk.
+  rights of the administrator, only when its path is the one of this disk and
+  either the copied files have opened or the person is sure that nothing on this
+  disk is needed. "I don't know" is not sure: then the copy comes first. After
+  the command the person starts `lim --type single` again.
 
   ```text
   lim --type single

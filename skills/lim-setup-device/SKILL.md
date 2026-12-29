@@ -47,9 +47,12 @@ because lim asks for its name.
   already, such as one of an old RAID1, and prints a command for it that begins
   with `wipefs --all`. That command erases the disk at once and asks nothing.
   Hand it over, with `sudo` in front, which runs it with the rights of the
-  administrator, only when the copies have opened and the `lim-select-device`
-  skill has just shown that its path is the one of this disk. Do the same for
-  the other disk, then the user starts lim again.
+  administrator, only when the `lim-select-device` skill has just shown that its
+  path is the one of this disk and either the copies have opened or the user is
+  sure that nothing on this disk is needed. "I don't know" is not sure: then the
+  copy comes first. After the command the user starts lim again.
+  When lim now refuses the other disk, begin again for that one: its path, and
+  its own opened copy or its own sure "not needed". Then start lim once more.
 
 ## 3. Device
 

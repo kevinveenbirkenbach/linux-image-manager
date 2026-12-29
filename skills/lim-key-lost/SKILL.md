@@ -76,8 +76,20 @@ only on a disk that is plugged into the computer lim runs on, not over the
 network: the person switches the device off and plugs its card or disk into that
 computer. Run the `lim-boot-update` skill for this disk and say that the person
 asks for `--remove-tang-unlock`. lim names what it takes out, `Removing 1 Clevis
-keyslot(s)`: that is the key of the key host. From then on the device waits for
-the passphrase after each start, until it gets a new key host.
+keyslot(s)`: that is the key of the key host. This line only announces it. The
+key is out when lim ends without an error. When lim says instead that `removing
+the old Clevis keyslot(s)` failed, the key host can still open the disk. The
+same message names the numbers of its keys, called slots, and prints two whole
+commands with the name of the disk in them. The person copies them from there
+and runs them as root:
+
+- `clevis luks list -d <disk>` shows each slot that is left with the address of
+  its key host.
+- `clevis luks unbind -d <disk> -s <slot>` removes one. `<slot>` is a number
+  from the message, and only one that the list shows with the old key host.
+
+It is done when the list no longer shows that key host. From then on the device
+waits for the passphrase after each start, until it gets a new key host.
 
 A key host that was stolen can still open the disk of a device that somebody
 also holds. Take its key out today.

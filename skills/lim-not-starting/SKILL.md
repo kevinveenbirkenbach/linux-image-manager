@@ -134,8 +134,33 @@ the other:
      into it any more. The disk is looked at in another computer, after the
      copy: run the `lim-boot-update` skill, which first only checks the boot
      files. A file that is changed, though nobody changed it on purpose,
-     confirms it; files that are all current do not rule it out. Then the device
-     is set up again through the `lim-setup-device` skill, with a new
-     passphrase.
+     confirms it; files that are all current do not rule it out. Then get the
+     files out, see "Files of a tampered disk", and set the device up again
+     through the `lim-setup-device` skill, with a new passphrase.
    - Nobody can tell: ask whoever looks after the network, and type no
      passphrase until then.
+
+## Files of a tampered disk
+
+Whoever changed the system could have changed its programs too, so nothing on
+this disk is started: no `lim --type chroot` and not the `lim-rescue` skill,
+both run its programs with all rights on this computer. The files are only read.
+Ask for `lsblk -o NAME,SIZE,FSTYPE,TYPE`; `<partition>` is the part of this disk
+with `crypto_LUKS`, the encrypted one. In the person's own terminal, as root,
+which means with `sudo` in front, one after the other:
+
+```bash
+cryptsetup open <partition> tampered
+mkdir /mnt/tampered
+mount -o ro,nosuid,nodev,noexec /dev/mapper/tampered /mnt/tampered
+```
+
+The first line asks for the passphrase. The person copies pictures, documents
+and other files of their own from `/mnt/tampered` to another disk, no programs
+and no settings. Then ask: "Do the copied files open there?" After a yes, close
+the disk:
+
+```bash
+umount /mnt/tampered
+cryptsetup close tampered
+```

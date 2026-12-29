@@ -37,19 +37,25 @@ wait. A person who cannot tell them apart has answered both with yes.
 
 When both answers are yes, stop here: two such halves cannot be joined again,
 and trying it can destroy one of them. Do not plug in both together before the
-files of both are safe. When the other one can no longer be read, its files are
-lost: never plug it in again and go on with step 3 for the disk that is left.
-Otherwise each one can hold files that the other does not have, so first make
-the copy of step 3 from each of them, one after the other and each into a file
-of its own. Say before the first one that this takes the space of both disks.
-Without space for them the same rule counts: only when the person says so in
-words. Then open one alone as in step 4 and copy its files to another place.
-Wait until the person says that this is done, and ask in the next message: "Do
-some of the copied files open there?" Close the disk with `lim --type umount`,
-unplug it and do the same with the other one. Only after a yes for both halves
-is the RAID1 set up again, through the `lim-setup-device` skill: that erases
-both disks, so now both may be plugged in. They are encrypted already, so lim
-refuses them at first; that skill names the way on.
+files of both are safe. When the other one seems to be broken, a cable or a port
+can be the reason: with this one unplugged, let the person try it on another
+port with another cable. When it still cannot be read, do not plug it in again
+and go on with step 3 for the disk that is left. Say that the files only the
+other one held are out of reach here, that a company for data rescue may still
+get them, and that the disk is therefore not thrown away yet. Otherwise each one
+can hold files that the other does not have, so first make the copy of step 3
+from each of them, one after the other and each into a file of its own. Say
+before the first one that this takes the space of both disks. Without space for
+them the same rule counts: only when the person says so in words. Then open one
+alone as in step 4 and copy its files to another place. Wait until the person
+says that this is done, and ask in the next message: "Do some of the copied
+files open there?" Close the disk with `lim --type umount`, unplug it and do the
+same with the other one. Only after a yes for both halves is the RAID1 set up
+again, through the `lim-setup-device` skill: that erases both disks, so now both
+may be plugged in. They are encrypted already, so lim refuses them at first;
+that skill names the way on. The new RAID1 is empty: the person copies the files
+of both halves back. When both hold a file with the same name, each half gets a
+folder of its own there, and the person looks at the two and decides.
 
 When one of the answers is no, the halves still fit together. Say: "Keep it that
 way: never open both of them alone." The disk that nobody opened alone is the
@@ -115,10 +121,12 @@ It must be at least as large as the old one, and everything on it is erased. Run
 the `lim-select-device` skill for the new disk. Its fixed name, the path below
 `/dev/disk/by-id/`, replaces `/dev/sdX` in both commands: the short name can
 belong to another disk after a restart. When that is clear, ask as a question of
-its own whether something on this disk is still needed. The commands below do
-not check whether it is the right disk, so an error erases the last copy. Right
-before the first one, look at `lsblk -o NAME,SIZE,MODEL,FSTYPE` once more: size
-and model are those of the new disk.
+its own whether something on this disk is still needed. After a yes or an "I
+don't know" stop: take another disk, or copy its files to another place first
+and go on when they open there. The commands below do not check whether it is
+the right disk, so an error erases the last copy. Right before the first one,
+look at `lsblk -o NAME,SIZE,MODEL,FSTYPE` once more: size and model are those of
+the new disk.
 
 `<folder>` is the folder from step 4. As root, one after the other, and stop at
 the first error:
@@ -185,7 +193,10 @@ This is only for a disk that was away while files were saved on the other one.
 When both were opened alone, go back to step 1.
 
 1. Close everything: `lim --type umount`. Then unplug the older disk, the one
-   that nobody opened alone.
+   that nobody opened alone. When nobody opened either of them alone, it is the
+   one that was away, because nothing could be saved on it meanwhile. When the
+   person cannot say which one that was, change nothing: make the copy of step 3
+   from both and ask for help.
 2. Make the copy of step 3 from the disk that stays, which has the new files.
 3. Plug the older one in again and open both, see "Opening both disks".
 4. As root, with the folder that lim names:

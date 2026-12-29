@@ -23,6 +23,9 @@ Help the user repair a plugged-in lim disk from a shell inside it.
 3. When the user leaves the shell with `exit`, lim unmounts and locks the disk
    again. Ask for `lsblk` once more: below the disk no line of the type `crypt`,
    which is the opened encrypted part, and no folder in the last column may
-   remain. If one does, the disk stays plugged in: the warning that lim printed
-   names the command that closes it, such as `cryptsetup close` with a name. The
-   user runs it with `sudo` in front, and `lsblk` shows whether it helped.
+   remain. If one does, the disk stays plugged in. Folders come first: the user
+   closes every window and program that uses the folder and runs `sudo umount`
+   with its path. When no folder is left but the line `crypt` is, the warning
+   that lim printed names the command that closes it, `cryptsetup close` with a
+   name. The user runs it with `sudo` in front, and `lsblk` shows whether it
+   helped.

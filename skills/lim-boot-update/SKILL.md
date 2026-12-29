@@ -41,10 +41,11 @@ a sentence:
    It writes nothing and lists each boot file lim manages as current, changed or
    missing. Ask the user to show its output and explain it: changed means that
    the file is not the one this lim would write, because an older lim wrote it
-   or because somebody changed it. When the user wants `--remove-tang-unlock`,
-   add it here too: lim then says when Tang is the last way to unlock the disk
-   from afar, or that it cannot read the initramfs here. In the second case
-   treat Tang as the last way.
+   or because somebody changed it. For an initramfs it can also mean only that
+   more people than the administrator may read it; the update corrects that.
+   When the user wants `--remove-tang-unlock`, add it here too: lim then says
+   when Tang is the last way to unlock the disk from afar, or that it cannot
+   read the initramfs here. In the second case treat Tang as the last way.
 3. Ask whether the user wants the update. This question is a message of its own
    and does not show the command yet. Only after a yes, hand over:
 
@@ -83,11 +84,13 @@ a sentence:
 When lim stops with a tamper report, show it. A file whose name begins with
 `.lim-` can be left from a run that was killed; then the report itself says to
 delete it on the boot partition and to run the command again, and the user does
-that before the device starts. For every other file ask whether the user changed
-it. Add `--accept-boot-file PATH` (the path on the device, such as
+that before the device starts. For every file that the report does not name this
+way, also when it begins with `.lim-`, ask whether the user changed it. Add
+`--accept-boot-file PATH` (the path on the device, such as
 `/boot/firmware/config.txt`) only for a file the user changed on purpose;
 otherwise treat the disk as tampered with: nobody types the passphrase into that
-device any more, the user copies the files, and the device is set up again
+device any more, the user copies the files, see "Files of a tampered disk" in the
+`lim-not-starting` skill, and the device is set up again
 through the `lim-setup-device` skill, with a new passphrase. An initramfs named
 this way may stay as it was only in a run without `--add-tor-unlock`,
 `--authorized-key`, a rotation or an option for Tang, the program of a key host,
