@@ -7,9 +7,29 @@ description: >
   "boot-update", or an outdated unlock setup.
 ---
 
-Help the user update the boot side of one lim device. Steps 1 to 5 work on
-its plugged-in disk; for a device that keeps running, read the last section
-first.
+Help the user update the boot side of one lim device. Steps 1 to 5 work on its
+plugged-in disk; for a device that keeps running, read the last section first.
+Ask for one thing at a time and wait for the answer. A message holds one
+question mark at most. Explain a technical word where it first appears, in half
+a sentence:
+
+- The boot side is the small system that starts first and asks for the
+  passphrase.
+- The initramfs is the file that holds this small system.
+- dropbear is the login in it, so that somebody can type the passphrase from
+  another computer.
+- Tor is a network that reaches the device from anywhere, and an `.onion` name
+  is its address there.
+- A host key is how the device proves who it is.
+- An unlock record is the file in which lim keeps how to reach a device.
+- The boot partition is the small part of the disk that holds the boot side.
+- A private key is the secret half of a key; whoever has it can pass as its
+  owner.
+- SSH is the way to type commands on another device over the network.
+- The terminal is the window for typed commands. "As root" means with the rights
+  of the administrator: `sudo` stands in front of the command. Say so when you
+  first write it. It never stands in front of `lim`, which asks for these rights
+  itself.
 
 1. Run the `lim-select-device` skill to identify the plugged-in disk.
 2. Hand over the check first, for the user's own terminal:
@@ -18,12 +38,16 @@ first.
    lim --type boot-update --check
    ```
 
-   It writes nothing and lists each boot file lim manages as current,
-   changed or missing. Ask the user to show its output and explain it. When the
-   user wants `--remove-tang-unlock`, add it here too: lim then says when Tang
-   is the last way to unlock the disk from afar, or that it cannot read the
-   initramfs here. In the second case treat Tang as the last way.
-3. Only when the user confirms the update, hand over:
+   It writes nothing and lists each boot file lim manages as current, changed or
+   missing. Ask the user to show its output and explain it: changed means that
+   the file is not the one this lim would write, because an older lim wrote it
+   or because somebody changed it. For an initramfs it can also mean only that
+   more people than the administrator may read it; the update corrects that.
+   When the user wants `--remove-tang-unlock`, add it here too: lim then says
+   when Tang is the last way to unlock the disk from afar, or that it cannot
+   read the initramfs here. In the second case treat Tang as the last way.
+3. Ask whether the user wants the update. This question is a message of its own
+   and does not show the command yet. Only after a yes, hand over:
 
    ```text
    lim --type boot-update
@@ -57,13 +81,24 @@ first.
    named (as root, on the device after a `--remote` run): it holds the private
    keys of the old boot side.
 
-When lim stops with a tamper report, show it and ask whether the user changed
-the named files. Add `--accept-boot-file PATH` (the path on the device, such
-as `/boot/firmware/config.txt`) only for a file the user changed on purpose;
-otherwise treat the disk as tampered with and stop. An initramfs named this way
-may stay as it was only in a run without `--add-tor-unlock`,
-`--authorized-key`, a rotation or a Tang option other than
-`--remove-tang-unlock`.
+When lim stops with a tamper report, show it. A file whose name begins with
+`.lim-` can be left from a run that was killed. The report then names it and the
+way out, but lim cannot know whether that is what happened. So ask: "Was a run
+of lim on this disk cut off, for example because the computer went off or the
+window was closed?" Only after a yes the user deletes the named file on the boot
+partition and runs the command again, before the device starts. After a no or an
+"I don't know" delete nothing and treat the disk as tampered with, see below.
+For every file that the report does not name this way, also when it begins with
+`.lim-`, ask whether the user changed it. Add
+`--accept-boot-file PATH` (the path on the device, such as
+`/boot/firmware/config.txt`) only for a file the user changed on purpose;
+otherwise treat the disk as tampered with: nobody types the passphrase into that
+device any more, the user copies the files, see "Files of a tampered disk" in the
+`lim-not-starting` skill, and the device is set up again
+through the `lim-setup-device` skill, with a new passphrase. An initramfs named
+this way may stay as it was only in a run without `--add-tor-unlock`,
+`--authorized-key`, a rotation or an option for Tang, the program of a key host,
+other than `--remove-tang-unlock`.
 
 ## Running device
 
@@ -78,16 +113,19 @@ without it:
 lim --type boot-update --remote NAME --address HOST --remote-user USER --check
 ```
 
-The device must give that login a terminal over SSH, so `PermitTTY no` must not
-apply to it. lim opens several connections and never uses one that is already
-open, so a login with a password is asked for it each time; a key is better.
-Without a terminal in front of lim, sudo there must need no password, and a
-sudoers rule for `python3` alone is not enough: lim then starts it through
+The device must give that login a terminal over SSH, so `PermitTTY no`, a line
+in the settings of its SSH server, must not apply to it. lim opens several
+connections and never uses one that is already open, so a login with a password
+is asked for it each time; a key is better. Without a terminal in front of lim,
+sudo there must need no password, and a rule for `python3` alone in its sudoers
+file, the list of who may use sudo, is not enough: lim then starts it through
 `env`.
 
 There is no plan and no typed device name here, and lim refuses
-`--unlock-target` and `--accept-boot-file` together with `--remote`. It checks
-the host key pinned for that record and asks before it reboots the device.
-When it refuses because no key is pinned, hand over the command it names, with
-the disk plugged in. When the connection breaks during the update, hand over
-the same command again before the device reboots.
+`--accept-boot-file` and `--remove-tang-unlock` together with `--remote`: for
+these the disk has to be plugged in, see steps 1 to 5. Leave `--unlock-target`
+out, because NAME already names the record. lim checks the host key pinned for
+that record and asks before it reboots the device. When it refuses because no
+key is pinned, hand over the command it names, with the disk plugged in. When
+the connection breaks during the update, hand over the same command again before
+the device reboots.

@@ -72,7 +72,11 @@ Only the person, in their own terminal:
 - `cryptsetup luksAddKey`, which adds a passphrase to a disk that another key
   still opens, and `cryptsetup open --test-passphrase`, which tries it,
 - removing a key slot, a key file or a line of `crypttab`, after another key
-  has opened the disk.
+  has opened the disk,
+- `btrfs scrub`, which checks and repairs a mirror after a disk came back,
+- `ssh -i`, the first login with a new SSH key,
+- `wipefs --all`, which erases an encrypted disk so that lim can use it again,
+  only on the disk that lim names.
 
 ## Approach
 
@@ -119,58 +123,78 @@ flowchart TD
 
 ### All four skills
 
-- [ ] `skills/lim-first-steps`, `skills/lim-not-starting`,
+- [x] `skills/lim-first-steps`, `skills/lim-not-starting`,
   `skills/lim-raid-half-lost` and `skills/lim-key-lost` each hold a `SKILL.md`
   whose `name` equals the folder and whose `description` names the words a
-  person would use, in English and German.
+  person would use, in English and German (read in the front matter of the four
+  files, 2026-12-29).
 - [x] `make install-skills` links them as it links the other five
   (`tests/integration/test_install_skills_integration.py`).
-- [ ] Each text answers in the language of the person, explains a technical
-  word where it first appears and asks one question at a time.
-- [ ] No text asks for a passphrase, a private key or the content of an unlock
-  record.
-- [ ] Every command in a text stands in one of the two lists above, and a command
-  of the second is handed over, never run by the agent.
+- [x] Each text answers in the language of the person, explains a technical word
+  where it first appears and asks one question at a time (trial talks of
+  2026-12-29, one in German and one in English for each end; the texts were
+  repaired until no message of the last round held two questions; in five of its
+  54 talks the word sudo or Tor stayed without an explanation, and the texts now
+  ask for the one of sudo).
+- [x] No text asks for a passphrase, a private key or the content of an unlock
+  record (read in the four texts; no helper asked for one in any trial talk of
+  2026-12-29).
+- [x] Every command in a text stands in one of the two lists above, and a
+  command of the second is handed over, never run by the agent (read in the four
+  texts; in the trial talks of 2026-12-29 no helper ran a command of the second
+  list).
 - [x] Every skill that a text hands over to exists under `skills/`
   (`test_every_skill_calls_only_existing_skills` in `tests/lint/test_skills.py`).
 
 ### First steps
 
-- [ ] For a Raspberry Pi, a mini-PC, two disks for a RAID1 and one disk for data
-  the skill says what lim does, what it does not do (a mini-PC stays
-  unencrypted today) and what is needed: disk or card, cable, SSH key.
-- [ ] Before it hands over it says that the chosen disk is erased, and asks
-  whether anything on it is still needed.
-- [ ] One disk for data ends with `lim --type single`, because no profile covers
-  it; every other device goes on to `lim-setup-device`.
-- [ ] A device that lim does not know ends with that sentence and the link to
-  the part of the README that adds a profile.
+- [x] For a Raspberry Pi, a mini-PC, two disks for a RAID1 and one disk for data
+  the skill says what lim does, what it does not do (a mini-PC stays unencrypted
+  today) and what is needed: disk or card, cable, SSH key (read in the text;
+  trial talks "Raspberry Pi", "Mini-PC", "Two disks" and "One data disk" of
+  2026-12-29).
+- [x] Before it hands over it says that the chosen disk is erased, and asks
+  whether anything on it is still needed (trial talks of 2026-12-29: holiday
+  pictures on the card, a list of the club in the mini-PC and tax papers on the
+  stick were found by this question and copied first).
+- [x] One disk for data ends with `lim --type single`, because no profile covers
+  it; every other device goes on to `lim-setup-device` (trial talks "One data
+  disk", "Raspberry Pi", "Mini-PC" and "Two disks" of 2026-12-29).
+- [x] A device that lim does not know ends with that sentence and the link to
+  the part of the README that adds a profile (trial talks with an Android tablet
+  and an Orange Pi 5, 2026-12-29).
 
 ### Device does not start
 
-- [ ] The questions lead to exactly one of these ends: no power or no boot
+- [x] The questions lead to exactly one of these ends: no power or no boot
   files, waits for the passphrase, passphrase refused, starts but not in the
-  network, starts normally and only the login fails.
-- [ ] Waiting for the passphrase leads to `lim-unlock`; a changed boot file or a
+  network, starts normally and only the login fails (trial talks A to E of
+  2026-12-29, one in German and one in English each).
+- [x] Waiting for the passphrase leads to `lim-unlock`; a changed boot file or a
   failed update leads to `lim-boot-update` with `--check`; everything that needs
-  the disk in another computer leads to `lim-rescue`.
-- [ ] A host key that does not match ends the path with a warning; no text says
-  how to delete the pinned key.
+  the disk in another computer leads to `lim-rescue` (trial talks "It waits for
+  the passphrase", "After an update" and "Stops elsewhere" of 2026-12-29).
+- [x] A host key that does not match ends the path with a warning; no text says
+  how to delete the pinned key (trial talks "The host key does not match" of
+  2026-12-29; read in all nine texts: none says how to delete the key).
 
 ### Half a mirror is lost
 
-- [ ] The skill first finds out whether the disk is really gone or only
-  unplugged, and warns against writing to both halves separately.
-- [ ] The order is fixed: read what is there, copy it, mount the disk that is
+- [x] The skill first finds out whether the disk is really gone or only
+  unplugged, and warns against writing to both halves separately (trial talks
+  "Only unplugged" and "The disks went separate ways" of 2026-12-29).
+- [x] The order is fixed: read what is there, copy it, mount the disk that is
   left with the command that lim prints, add the new disk, copy the data to
   both, register again with `raid1-boot`, and remove the lines of the lost disk
-  only then.
-- [ ] The commands are the ones of the README; a text and the README that differ
-  are a finding of the review.
+  only then (trial talks "Lost" of 2026-12-29; the same order runs in
+  `test_a_replaced_raid1_disk_keeps_the_mount_folder`).
+- [x] The commands are the ones of the README; a text and the README that differ
+  are a finding of the review (compared line by line with "One Disk of a RAID1
+  Is Missing" and "A New Passphrase", 2026-12-29).
 
 ### Key lost
 
-- [ ] The skill asks which key is lost and names what still opens the disk:
+- [x] The skill asks which key is lost and names what still opens the disk:
   - an SSH key: the passphrase at the device itself; then `lim-boot-update`
     puts in a new key with `--authorized-key`,
   - the key host: the passphrase, by `lim-unlock` or at the device; then
@@ -181,12 +205,20 @@ flowchart TD
     start. It is reachable only then and lim has no way to add a passphrase with
     it, so the person copies the data while the device runs and sets it up again,
   - the passphrase and every other key: nothing; the disk can only be set up
-    again.
-- [ ] The README has a step that adds a passphrase with `cryptsetup luksAddKey`,
-  and the skill uses exactly that step.
-- [ ] An old key is removed only after a new one has opened the disk once.
-- [ ] A key that somebody else may have found counts as stolen: the skill says
-  so and names the replacement as the next step, also when everything works.
+    again (trial talks "Key lost" of 2026-12-29, all seven ends;
+    `test_ssh_key_lost_e2e.py`, `test_key_host_lost_e2e.py`,
+    `test_key_lost_e2e.py`).
+- [x] The README has a step that adds a passphrase with `cryptsetup luksAddKey`,
+  and the skill uses exactly that step (README "A New Passphrase", compared line
+  by line with the skill; `test_key_lost_e2e.py` in `tests/e2e/storage/survive/`
+  runs it on a test disk).
+- [x] An old key is removed only after a new one has opened the disk once (read
+  in the text: `luksRemoveKey` runs only after `open --test-passphrase` ended
+  without an error; trial talks "Passphrase stolen" of 2026-12-29).
+- [x] A key that somebody else may have found counts as stolen: the skill says
+  so and names the replacement as the next step, also when everything works
+  (trial talks with a stolen laptop, a stolen key host, a stolen note and a
+  passphrase that a colleague saw, 2026-12-29).
 
 ### Tests
 
@@ -196,9 +228,10 @@ flowchart TD
   - [x] The existing lint tests under `tests/lint/` cover the four new folders:
     every `lim --type` in a text is a command of lim, and every named skill
     exists (`tests/lint/test_skills.py`).
-  - [ ] Two trial talks per end of a path, one in German and one in English, with
-    an agent that plays the person; the record of each talk names the end that
-    was reached.
+  - [x] Two trial talks per end of a path, one in German and one in English,
+    with an agent that plays the person; the record of each talk names the end
+    that was reached (held on 2026-12-29 for all 27 ends; the pull request that
+    ticks this box sums them up).
 - E2E
   - [x] The order of the steps for half a RAID1 is run as root on test disks, and
     the data is the same before and after

@@ -37,26 +37,26 @@ Commands that erase a disk (`guided`, `image`, `single`, `raid1`, `restore`), `b
 
 ### Available Command Types
 
-| `--type`      | Description                                                                 |
-|---------------|-----------------------------------------------------------------------------|
-| `guided`      | Turn a Raspberry Pi card into an encrypted device you can unlock from afar. Runs when you type `lim` alone. |
-| `image`       | Download, verify and write a Linux image to a disk, incl. optional LUKS encryption and Raspberry Pi configuration. |
-| `single`      | Encrypt one disk with LUKS and Btrfs; erases it.                            |
-| `raid1`       | Encrypt two disks as one Btrfs RAID1; erases both.                          |
-| `profiles`    | List the bundled hardware profiles (no root); `--type guided --profile NAME` starts from one. |
-| `remote-unlock` | Unlock a saved device over SSH, directly or through Tor (no root).        |
-| `boot-update` | Update the boot files of an encrypted disk; with `--remote` over SSH.       |
-| `backup`      | Copy an unmounted disk to a new image file; never overwrites an image.      |
-| `restore`     | Write an image file back to a disk; erases it.                              |
-| `chroot`      | Mount an image and open a shell inside it.                                  |
-| `mount`       | Unlock and mount an encrypted disk; run it for both disks of a RAID1.       |
-| `umount`      | Unmount and lock an encrypted disk, for a RAID1 both.                       |
-| `single-boot` | Open an encrypted disk at every start of this machine.                      |
-| `raid1-boot`  | Open an encrypted RAID1 at every start of this machine.                     |
-| `unlock`      | Open the encrypted data folder (encfs).                                     |
-| `lock`        | Close the encrypted data folder (encfs).                                    |
-| `import`      | Copy personal data from this machine into the data folder.                  |
-| `export`      | Copy personal data from the data folder back to this machine.               |
+| `--type` | Description |
+| --- | --- |
+| `guided` | Turn a Raspberry Pi card into an encrypted device you can unlock from afar. Runs when you type `lim` alone. |
+| `image` | Download, verify and write a Linux image to a disk, incl. optional LUKS encryption and Raspberry Pi configuration. |
+| `single` | Encrypt one disk with LUKS and Btrfs; erases it. |
+| `raid1` | Encrypt two disks as one Btrfs RAID1; erases both. |
+| `profiles` | List the bundled hardware profiles (no root); `--type guided --profile NAME` starts from one. |
+| `remote-unlock` | Unlock a saved device over SSH, directly or through Tor (no root). |
+| `boot-update` | Update the boot files of an encrypted disk; with `--remote` over SSH. |
+| `backup` | Copy an unmounted disk to a new image file; never overwrites an image. |
+| `restore` | Write an image file back to a disk; erases it. |
+| `chroot` | Mount an image and open a shell inside it. |
+| `mount` | Unlock and mount an encrypted disk; run it for both disks of a RAID1. |
+| `umount` | Unmount and lock an encrypted disk, for a RAID1 both. |
+| `single-boot` | Open an encrypted disk at every start of this machine. |
+| `raid1-boot` | Open an encrypted RAID1 at every start of this machine. |
+| `unlock` | Open the encrypted data folder (encfs). |
+| `lock` | Close the encrypted data folder (encfs). |
+| `import` | Copy personal data from this machine into the data folder. |
+| `export` | Copy personal data from the data folder back to this machine. |
 
 ### Command-Line Options
 
@@ -237,7 +237,7 @@ everything behind the image keeps its old content; `lim` says how much.
 
 ## Project Structure 🗂️
 
-```
+```text
 main.py               # entry point (the `lim` alias)
 lim/
   cli.py              # argument parsing and command dispatch
@@ -391,10 +391,11 @@ initramfs lost its dropbear before: there Tang is the last way to unlock from
 afar, so lim says it and asks before the first change, and `--check
 --remove-tang-unlock` only says it, when it can read the initramfs there.
 Afterwards this disk opens only with the passphrase typed at the device
-itself. The transport config is
-private: lim refuses a file that group or others can read and deletes it after
-a successful bind. Protection of a stolen device rests on the release window of
-the watcher, not on the transport keys, which sit unencrypted in the initramfs.
+itself. With `boot-update`, all these options need the disk plugged in: lim
+refuses them together with `--remote`. The transport config is private: lim
+refuses a file that group or others can read and deletes it after a successful
+bind. Protection of a stolen device rests on the release window of the watcher,
+not on the transport keys, which sit unencrypted in the initramfs.
 
 The image also records the sha256 of every boot file and reports a mismatch
 after each unlock. A kernel or firmware update of the package manager raises no
@@ -427,7 +428,7 @@ unknown file.
 The unit suite mocks every tool that reads or changes the system, so it runs safely on any machine; a few tests start a small shell or Python script of their own in a temporary folder. The end-to-end tests run the real `lim` and are grouped by pytest markers, so local runs stay fast and CI runs everything except `make test-guided-arch` and `make test-guided-raspios`, which have a workflow of their own, on every pull request and every push to master:
 
 | Target | Marker | Runs |
-|---|---|---|
+| --- | --- | --- |
 | `make test-unit` | none | unit tests only |
 | `make test` | `e2e` | unit tests plus rootless, offline end-to-end tests (onion keygen, SSH host keys, their pinning and the SSH settings) |
 | `make test-e2e-root` | `e2e_root` | storage, boot registration, backup and the image flow against loop devices; uses `sudo` and changes `/etc/crypttab`, `/etc/fstab` and `/etc/luks-keys` (see [below](#storage-tests-and-your-own-key-files)) |

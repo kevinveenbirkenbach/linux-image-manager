@@ -285,49 +285,55 @@ flowchart TD
 
 ### lim-setup-device
 
-- [ ] The skill reads the profiles through `lim --type profiles`, offers them
-  as choices and proposes their answers before asking anything else (read in
-  the text of the skill;
+- [x] The skill reads the profiles through `lim --type profiles`, offers them as
+  choices and proposes their answers before asking anything else (read in the
+  text of the skill; trial talks "Raspberry Pi" of 2026-12-29;
   `test_profiles_lists_every_profile_without_root_or_prompt`).
-- [ ] The skill identifies the device through `lim-select-device`, which asks
-  for a `/dev/disk/by-id/` path, answers a kernel name such as `/dev/sda`
-  with the matching by-id paths and asks again (read in the text of the skill;
+- [x] The skill identifies the device through `lim-select-device`, which asks
+  for a `/dev/disk/by-id/` path, answers a kernel name such as `/dev/sda` with
+  the matching by-id paths and asks again (read in the text of the skill; trial
+  talk "Plugged-in card" of 2026-12-29;
   `test_every_skill_calls_only_existing_skills`).
 - [x] Neither skill implements the plan step or the root-disk refusal; both
   stay in lim.
-- [ ] For a profile whose command is `guided` the skill prints
-  `lim --type guided --profile <name>` and does not run it itself (read in the
-  text of the skill).
-- [ ] After lim reports that it saved the unlock record and pinned the host
-  key, the skill names the saved record and hands the first boot to
-  `lim-unlock`, which hands over `lim --type remote-unlock`; without one of
-  the two it shows lim's warning instead (read in the text of the skill).
-- [ ] A profile whose lim command is not `guided` stops the skill, names that
+- [x] For a profile whose command is `guided` the skill prints `lim --type
+  guided --profile <name>` and does not run it itself (read in the text of the
+  skill; trial talks "Raspberry Pi" of 2026-12-29).
+- [x] After lim reports that it saved the unlock record and pinned the host key,
+  the skill names the saved record and hands the first boot to `lim-unlock`,
+  which hands over `lim --type remote-unlock`; without one of the two it shows
+  lim's warning instead (read in the text of the skill; trial talks "Raspberry
+  Pi" of 2026-12-29: in English lim printed both, in German the warning).
+- [x] A profile whose lim command is not `guided` stops the skill, names that
   command and, for the x86 mini-PC profile, notes that encryption is Raspberry
-  Pi only today (read in the text of the skill).
+  Pi only today (read in the text of the skill; trial talks "Mini-PC" and "Two
+  disks" of 2026-12-29).
 
 ### Operations skills
 
-- [ ] `lim-unlock` hands over `lim --type remote-unlock` for a saved record and
+- [x] `lim-unlock` hands over `lim --type remote-unlock` for a saved record and
   lists the saved names in `~/.config/lim/unlocks/` when the name is unknown
-  (read in the text of the skill).
+  (read in the text of the skill; trial talks "The passphrase is refused" of
+  2026-12-29, where the name was unknown).
 - [x] `lim-rescue` names `lim --type chroot` as its only lim command, read at
   acceptance; a lint test pinning that text is a text-presence test, which
   the repository's quality check refuses.
 - [x] After `lim --type chroot` ends, `lsblk` lists no LUKS mapper and no
   mount that it opened (`test_chroot_closes_the_disk_when_its_shell_ends`).
-- [ ] `lim-boot-update` hands over `lim --type boot-update --check` first and
-  asks for its output (read in the text of the skill).
-- [ ] `lim-boot-update` hands over the offline update only after the user
-  confirms, and that run prints the plan step and asks for the typed device
-  name (read in the text of the skill;
+- [x] `lim-boot-update` hands over `lim --type boot-update --check` first and
+  asks for its output (read in the text of the skill; trial talks "After an
+  update" and "Plugged-in card" of 2026-12-29).
+- [x] `lim-boot-update` hands over the offline update only after the user
+  confirms, and that run prints the plan step and asks for the typed device name
+  (read in the text of the skill; trial talks "Plugged-in card" of 2026-12-29;
   `test_a_wrong_typed_name_stops_the_update_before_decrypting`).
-- [ ] For a running device `lim-boot-update` names `lim --type boot-update
+- [x] For a running device `lim-boot-update` names `lim --type boot-update
   --remote NAME --address HOST --remote-user USER`, first with `--check` and
-  only after the user confirms without it (read in the text of the skill).
-- [ ] `lim-boot-update` says that the unlock record was updated only when lim
+  only after the user confirms without it (read in the text of the skill; trial
+  talks "Running device" of 2026-12-29).
+- [x] `lim-boot-update` says that the unlock record was updated only when lim
   reports the record as saved and the host key as pinned (read in the text of
-  the skill).
+  the skill; trial talk "Running device: new address" of 2026-12-29).
 
 ### Tests
 
